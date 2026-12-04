@@ -103,6 +103,10 @@ export const EN = {
   // 设置
   '语言（Language）': 'Language（语言）', '界面语言': 'Display language', '跟随浏览器': 'Same as browser', '简体中文': '简体中文',
   '移出': 'Remove', '移出 {name}': 'Remove {name}', '还没有。在个人页点「批量取关时跳过」，就会加到这里。': 'Nobody yet. Use “Skip in batch unfollows” on a person’s page to add them.',
+  '默认 15 分钟，不建议改得太低，容易触发 X 限速。': 'Default: 15 minutes. Setting it too low may trigger X’s rate limits.', '默认 30 分钟，不建议改得太低，容易触发 X 限速。': 'Default: 30 minutes. Setting it too low may trigger X’s rate limits.',
+  '扫描': 'Scan', '扫描冷却时间': 'Scan cooldown', '扫完开始倒计时，结束前不能再扫。快速扫描之后，可以马上接一次完整扫描。填 0 就不冷却，改了马上生效。': 'Starts after each scan. No new scan until it ends, except that a full scan can follow a quick scan right away. Enter 0 to turn it off. Changes apply at once.',
+  'X 每 15 分钟只让读一定页数。扫得太勤，扫到一半会停下来等，往来簿会自动接着扫。': 'X limits how many pages can be read every 15 minutes. If you scan too often, a scan may pause halfway. It continues on its own.',
+  '冷却 {t}': 'Wait {t}', '还在冷却，{t} 后才能扫描': 'Cooling down. You can scan again in {t}',
   '批量操作': 'Batch actions', '冷却时间': 'Cooldown', '分钟': 'minutes', '每批做完开始倒计时，结束前不能再批量回关或取关。填 0 就不冷却。改动从下一批起算。': 'Starts after each batch. No batch follows or unfollows until it ends. Enter 0 to turn it off. Changes apply from the next batch.',
   '单次上限在名册底部改，回关和取关分开记，最多 200 个。': 'Change the batch limit at the bottom of People. Follow back and unfollow have separate limits, up to 200.', '每个间隔 5 到 8 秒，每 15 分钟最多 15 个，满了自动等。X 一报错就停。': 'Actions run 5 to 8 seconds apart, up to 15 every 15 minutes, then wait. Any error from X stops the batch.',
   'X 的规则不允许批量或自动关注、取关，做多了账号可能被限制。这些限速只能降低风险。': 'X’s rules do not allow bulk or automated follows and unfollows. Overuse may get your account limited. These limits only lower the risk.', '使用风险由你自己承担。账号被限制或封禁，与开发者无关。': 'You use this at your own risk. The developer is not liable if your account is limited or suspended.',

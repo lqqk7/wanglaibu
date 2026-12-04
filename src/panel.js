@@ -40,6 +40,8 @@ let state = R.emptyState();
 let caps = { follow: R.CAP_DEFAULT, unfollow: R.CAP_DEFAULT };
 let cool = R.COOL_DEFAULT; // 每批之间隔几分钟
 let coolUntil = 0; // 当前账号冷却到什么时候
+let scanCool = R.SCAN_COOL_DEFAULT; // 两次扫描之间隔几分钟
+let lastScan = null; // 当前账号上次扫描 { at, quick }
 let view = 'today';
 let from = 'today'; // 个人页返回哪
 let fromY = 0; // 返回时滚到原来的位置
@@ -52,6 +54,7 @@ let stopWork = null;
 const picked = new Set();
 const stateKey = () => 'state_' + me.viewerId;
 const coolKey = () => 'cool_' + me.viewerId;
+const scanKey = () => 'scan_' + me.viewerId;
 const save = () => store.set({ [stateKey()]: state });
 
 function say(text, bad = false) {
@@ -96,7 +99,7 @@ async function connect() {
   if (me && !hi?.ok && t && (await chrome.tabs.get(t.id).catch(() => null))?.status === 'loading') return;
   $('scan').disabled = false;
   if (!hi?.ok || !hi.viewerId) {
-    if (hi?.ok) { me = null; coolUntil = 0; state = R.emptyState(); picked.clear(); }
+    if (hi?.ok) { me = null; coolUntil = 0; lastScan = null; state = R.emptyState(); picked.clear(); }
     $('account').textContent = T(!t ? '还没打开 X' : hi?.ok ? 'X 还没登录' : 'X 页面需要刷新一次');
     $('scan').textContent = T(!t ? '打开 X' : hi?.ok ? '去登录' : '刷新 X 页面');
     $('scan').dataset.go = !t ? 'open' : hi?.ok ? 'login' : 'reload';
@@ -109,6 +112,7 @@ async function connect() {
   me = hi;
   state = R.withGap({ ...R.emptyState(), ...(await store.get(stateKey()))[stateKey()] });
   coolUntil = (await store.get(coolKey()))[coolKey()] || 0;
+  lastScan = (await store.get(scanKey()))[scanKey()] || null;
   if (switched && view === 'person') return go('today');
   render();
 }
@@ -154,6 +158,12 @@ async function scan(quick = false) {
   let stopped = false;
   const first = !state.based;
   quick &&= R.canQuick(state);
+  lastScan = (await store.get(scanKey()))[scanKey()] || null; // 别的窗口可能刚扫过
+  if (busy || !me) return;
+  const wait = R.scanWait(lastScan, scanCool, quick, Date.now());
+  if (wait) { render(); return say(T('还在冷却，{t} 后才能扫描', { t: R.clock(wait) }), true); }
+  // 开始读粉丝就算一次，中途停止或关掉侧边栏也算；读失败不算
+  const noteScan = (on) => { lastScan = on ? { at: Date.now(), quick } : null; return on ? store.set({ [scanKey()]: lastScan }) : store.remove(scanKey()); };
   if (!state.history.length && state.counts) state.history = S.noteTotal([], state.followersAt, state.counts.followers);
   setBusy(true);
   $('hold').hidden = false;
@@ -184,7 +194,9 @@ async function scan(quick = false) {
       showProgress(quick ? '扫描新粉丝' : '扫描粉丝', 0);
       if (!(await openList(t.id, 'followers'))) throw new Error(T('打不开粉丝页，「正在关注」的结果已保存'));
       const known = quick ? Object.keys(state.known) : undefined;
+      await noteScan(true);
       r = await run({ type: 'scroll', op: 'Followers', known }, quick ? '扫描新粉丝' : '扫描粉丝');
+      await noteScan(r.ok);
       if (!r.ok) throw new Error(T('读取粉丝失败：{e}', { e: reason(r.error) }));
       counts = r.counts || counts;
       const full = R.isComplete(r.end, r.users.length, counts?.followers);
@@ -449,13 +461,22 @@ function cell(e) {
     : T(l?.at === e.at && !l.confirmed ? '待下次扫描确认' : R.isRestricted(u) ? '账号被 X 限制了' : u.iFollow ? '你还关注着 TA' : '你没关注 TA');
   return el('button', { type: 'button', onclick: () => openPerson(e.id) }, nameOf(u), el('small', { textContent: why }));
 }
+function renderScan() {
+  const on = me && !$('scan').dataset.go;
+  const can = R.canQuick(state);
+  const wait = (quick) => R.scanWait(lastScan, scanCool, quick, Date.now());
+  if (on) {
+    $('scan').textContent = wait(can) ? T('冷却 {t}', { t: R.clock(wait(can)) }) : T(can ? '快速扫描' : state.followingAt ? '再扫一次' : '开始扫描');
+    $('scan').disabled = wait(can) > 0;
+  }
+  $('scan').hidden = busy;
+  $('scanFull').hidden = busy || !on || !can || wait(false) > 0;
+}
 function renderToday() {
   if (me && !$('scan').dataset.go) {
     $('account').replaceChildren(el('span', { className: 'handle', textContent: '@' + (me.handle || me.viewerId) }), ...(state.counts ? [' ', fansOf(state.counts.followers)] : []), state.followersAt ? '\n' + T('{t} 扫过', { t: when(state.followersAt) }) : '');
-    $('scan').textContent = T(R.canQuick(state) ? '快速扫描' : state.followingAt ? '再扫一次' : '开始扫描');
   }
-  $('scan').hidden = busy;
-  $('scanFull').hidden = busy || !me || !!$('scan').dataset.go || !R.canQuick(state);
+  renderScan();
   const box = $('days');
   const list = R.days(state);
   const today = R.dayOf(Date.now());
@@ -464,7 +485,7 @@ function renderToday() {
   const fans = new Set(R.lists(state).fan.map((u) => u.id));
   const n = fresh.filter((id) => fans.has(id)).length;
   const todo = (text, go, onclick, disabled = false) => out.push(el('button', { type: 'button', className: 'todo', onclick, disabled }, el('span', { textContent: text }), el('span', { textContent: T(go) })));
-  if (state.unseen) todo(T(state.unseen < 0 ? '有 {n} 人走了，快速扫描认不出是谁' : '粉丝总数多了 {n} 人，快速扫描没找到', { n: Math.abs(state.unseen) }), '完整扫描', () => scan(), busy || !!$('scan').dataset.go);
+  if (state.unseen) todo(T(state.unseen < 0 ? '有 {n} 人走了，快速扫描认不出是谁' : '粉丝总数多了 {n} 人，快速扫描没找到', { n: Math.abs(state.unseen) }), '完整扫描', () => scan(), busy || !!$('scan').dataset.go || R.scanWait(lastScan, scanCool, false, Date.now()) > 0);
   if (n) todo(T('这 7 天有 {n} 个新粉丝你没关注', { n }), '去看看', () => openGroup('fan'));
   const late = S.overdue(state, 7, Date.now()).length;
   if (late) todo(T('{n} 个人关注满 7 天还没回关', { n: late }), '去看看', () => openGroup('noback', 7));
@@ -718,7 +739,8 @@ function renderSettings() {
   $('kept').replaceChildren(...kept.map((u) => el('li', { className: 'row' }, el('button', { type: 'button', className: 'who', onclick: () => openPerson(u.id) }, el('span', {}, nameOf(u), el('small', { textContent: '@' + u.handle }))), el('button', { type: 'button', textContent: T('移出'), ariaLabel: T('移出 {name}', { name: u.name }), disabled: busy, onclick: () => toggleKeep(u.id) }))));
   if (!kept.length) $('kept').append(el('li', { className: 'empty', textContent: T('还没有。在个人页点「批量取关时跳过」，就会加到这里。') }));
   if (document.activeElement !== $('cool')) $('cool').value = cool;
-  $('cool').disabled = $('wipe').disabled = $('backup').disabled = $('restore').disabled = busy;
+  if (document.activeElement !== $('scanCool')) $('scanCool').value = scanCool;
+  $('cool').disabled = $('scanCool').disabled = $('wipe').disabled = $('backup').disabled = $('restore').disabled = busy;
 }
 
 const RENDER = { consent() {}, today: renderToday, roster: renderRoster, person: renderPerson, stats: renderStats, hot: renderHot, settings: renderSettings };
@@ -780,12 +802,13 @@ $('cap').onchange = async () => {
   render();
 };
 $('lang').onchange = () => store.set({ lang: $('lang').value });
-$('cool').onchange = async () => {
-  const n = R.cleanCool($('cool').value);
-  say(String(n) === $('cool').value.trim() ? '' : T('冷却时间填 0 到 {max} 的整数，已改成 {n}', { max: R.COOL_MAX, n }), true);
-  $('cool').value = cool = n;
-  await store.set({ cool });
+const readCool = (id, fallback) => {
+  const n = R.cleanCool($(id).value, fallback);
+  say(String(n) === $(id).value.trim() ? '' : T('冷却时间填 0 到 {max} 的整数，已改成 {n}', { max: R.COOL_MAX, n }), true);
+  return ($(id).value = n);
 };
+$('cool').onchange = () => store.set({ cool: (cool = readCool('cool', R.COOL_DEFAULT)) });
+$('scanCool').onchange = () => store.set({ scanCool: (scanCool = readCool('scanCool', R.SCAN_COOL_DEFAULT)) });
 $('pick').onclick = () => {
   picked.clear();
   for (const u of current().filter((x) => R.actionFor(state, group, x.id)).slice(0, caps[batchAction()])) picked.add(u.id);
@@ -851,6 +874,8 @@ $('wipe').onclick = async () => {
   caps = { follow: R.CAP_DEFAULT, unfollow: R.CAP_DEFAULT };
   cool = R.COOL_DEFAULT;
   coolUntil = 0;
+  scanCool = R.SCAN_COOL_DEFAULT;
+  lastScan = null;
   chosen = null;
   $('blue').value = '';
   me = null;
@@ -860,6 +885,13 @@ $('wipe').onclick = async () => {
 
 // 冷却倒计时；别的窗口做了一批，这里也跟着冷却
 setInterval(() => { if (view === 'roster' && coolUntil) { if (coolUntil <= Date.now()) coolUntil = 0; renderBatch(); } }, 1000);
+let waiting = false;
+setInterval(() => {
+  if (view !== 'today' || busy || !me) return;
+  const was = waiting;
+  waiting = R.scanWait(lastScan, scanCool, true, Date.now()) > 0;
+  if (waiting) renderScan(); else if (was) render(); // 到点了，提醒里的按钮也要恢复
+}, 1000);
 store.onChanged.addListener((c) => {
   if (c.lang) { useLang(c.lang.newValue); say(''); connect(); render(); }
   if (c.consent) { // 点了同意，或者清空了数据；别的窗口也跟着变
@@ -870,6 +902,9 @@ store.onChanged.addListener((c) => {
   }
   if (c.analyticsZh) $('analyticsZh').checked = !!c.analyticsZh.newValue;
   if (c.cool) cool = c.cool.newValue ?? R.COOL_DEFAULT;
+  if (c.scanCool) scanCool = c.scanCool.newValue ?? R.SCAN_COOL_DEFAULT;
+  if (me && c[scanKey()]) lastScan = c[scanKey()].newValue || null;
+  if (view === 'today' && (c.scanCool || (me && c[scanKey()]))) render();
   if (me && c[coolKey()]) { coolUntil = c[coolKey()].newValue || 0; if (view === 'roster') renderBatch(); }
 });
 
@@ -877,12 +912,13 @@ chrome.tabs.onActivated.addListener(connect);
 chrome.tabs.onUpdated.addListener((_, c, t) => c.status === 'complete' && t.url?.startsWith('https://x.com/') && connect());
 chrome.tabs.onRemoved.addListener(connect);
 db.prune().catch(console.error);
-const saved = await store.get(['caps', 'cool', 'consent', 'lang', 'analyticsZh']);
+const saved = await store.get(['caps', 'cool', 'scanCool', 'consent', 'lang', 'analyticsZh']);
 agreed = !!saved.consent;
 useLang(saved.lang);
 document.body.hidden = false;
 caps = { ...caps, ...saved.caps };
 cool = saved.cool ?? R.COOL_DEFAULT;
+scanCool = saved.scanCool ?? R.SCAN_COOL_DEFAULT;
 store.remove('blue'); // 旧版会记住蓝 V 筛选
 $('analyticsZh').checked = !!saved.analyticsZh;
 go('today');

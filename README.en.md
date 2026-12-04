@@ -47,7 +47,7 @@ After updating the source, reload the extension on the extensions page and refre
 | Person | Your history with one person, a private note, follow or unfollow, skip in batch unfollows |
 | Stats | Daily posts, replies, views, net follows, qualified views and rate, with a summary as text or an image. Follower count over time, with who came and left on any day you pick. A 7-day summary image to copy or download. People who left and came back, and how often |
 | Hot | Tracks posts you have seen and estimates whether they are still rising. Off by default, and not a ranking of all of X |
-| Settings | Display language, Chinese text for X Analytics, skip list, cooldown, backup and restore, clear local data |
+| Settings | Display language, Chinese text for X Analytics, skip list, scan and batch cooldowns, backup and restore, clear local data |
 
 | People | Batch actions |
 | --- | --- |
@@ -89,6 +89,8 @@ The interface is available in English and Simplified Chinese. It follows Chrome�
 - **Full scan** reads every account you follow and every follower. It is the most complete, and takes longer on larger accounts. The first scan is always a full scan.
 - **Quick scan** reads every account you follow, but only the top of your follower list. It stops after 40 known followers in a row. If someone you don’t follow unfollows you, a quick scan cannot tell who it was. The extension checks against the follower count X shows and suggests a full scan when the numbers differ. One new follower and one unfollow cancel out and cannot be caught this way, so run a full scan from time to time.
 
+**Scans have a cooldown.** The default is 15 minutes, adjustable from 0 to 1440 in Settings. Enter 0 to turn it off. Low values are not recommended. X limits how many pages can be read in 15 minutes, so scanning too often makes a scan pause until the limit resets. A full scan can follow a quick scan right away.
+
 Only the X page itself can load the follower list, so the page scrolls on its own during a scan. The extension reads the list data the page receives. It does not take screenshots. Keep that X page visible during a scan. Don’t switch tabs, minimize the window or close the side panel. The scan pauses while the page is hidden and continues when you return. Closing the side panel stops it.
 
 **Follow dates are not always exact.** X does not provide them, so the extension shows:
@@ -103,7 +105,7 @@ The 7-day, 100-day and anniversary reminders use these dates. If someone followe
 
 - The batch limit is 1–200, 15 by default, set separately for follow back and unfollow.
 - Actions run 5–8 seconds apart, up to 15 every 15 minutes, then wait automatically.
-- A cooldown follows each batch. The default is 30 minutes, adjustable from 0 to 1440. Enter 0 to turn it off.
+- A cooldown follows each batch. The default is 30 minutes, adjustable from 0 to 1440. Enter 0 to turn it off. Low values are not recommended, as they may trigger X’s rate limits.
 - Any error from X stops the batch. You can also stop it at any time.
 
 ## Risk and disclaimer

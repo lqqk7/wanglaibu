@@ -141,7 +141,7 @@ test('仅蓝 V、仅非蓝 V、都不勾', () => {
 });
 
 test('冷却时间：0 是不冷却，乱填回到默认；倒计时格式', () => {
-  assert.deepEqual(['0', '45', '9999', '', 'abc', '-3'].map(R.cleanCool), [0, 45, R.COOL_MAX, R.COOL_DEFAULT, R.COOL_DEFAULT, R.COOL_DEFAULT]);
+  assert.deepEqual(['0', '45', '9999', '', 'abc', '-3'].map((v) => R.cleanCool(v)), [0, 45, R.COOL_MAX, R.COOL_DEFAULT, R.COOL_DEFAULT, R.COOL_DEFAULT]);
   assert.deepEqual([0, 500, 61e3, 3661e3].map(R.clock), ['00:00', '00:01', '01:01', '1:01:01']);
 });
 
@@ -291,13 +291,13 @@ test('转化率：两次记录之间的有效曝光 ÷ 同期曝光，缺一天�
 test('备份：能原样恢复，带不走限速和同意，坏文件不收', () => {
   let s = R.applyFollowers(R.emptyState(), [U(1, { followsMe: true, blue: true })], full(1));
   s = { ...s, notes: { 1: '备注' }, counts: { followers: 1, following: 2 }, history: [{ at: 1, n: 1 }], gap: 0, daily: { '2026-12-01': { posts: 1, replies: 2, views: 3, blue: null, in: 4, out: 5 } }, dailyAt: 7, marks: [{ at: 1, n: 2, views: 3 }], lost: { 5: { at: 3, confirmed: false } } };
-  const saved = { state_9: s, caps: { follow: 999, unfollow: 5 }, cool: 10, lang: 'en', blue: 'yes', consent: 1, capture: true, cool_9: 5, actions_9: [1] };
+  const saved = { state_9: s, caps: { follow: 999, unfollow: 5 }, cool: 10, scanCool: 9999, scan_9: { at: 1, quick: true }, lang: 'en', blue: 'yes', consent: 1, capture: true, cool_9: 5, actions_9: [1] };
   const p = { id: '7', uid: '1', handle: 'user1', name: 'x', text: '帖', postedAt: 1, seenAt: 2, views: 3, snaps: [{ t: 2, v: 3 }, { t: 'x' }] };
   const file = B.make(saved, [p], [{ id: '8', me: '9', uid: '1', at: 4 }], 100);
-  assert.doesNotMatch(JSON.stringify(file), /consent|capture|actions_|cool_/);
+  assert.doesNotMatch(JSON.stringify(file), /consent|capture|actions_|cool_|scan_/);
   const d = B.read(JSON.stringify(file));
   assert.deepEqual(d.accounts['9'], JSON.parse(JSON.stringify(s)));
-  assert.deepEqual(d.settings, { caps: { follow: R.CAP_MAX, unfollow: 5 }, cool: 10, lang: 'en' });
+  assert.deepEqual(d.settings, { caps: { follow: R.CAP_MAX, unfollow: 5 }, cool: 10, scanCool: R.COOL_MAX, lang: 'en' });
   assert.deepEqual([d.posts[0].snaps, d.replies.length], [[{ t: 2, v: 3 }], 1]);
   for (const bad of ['', '[]', 'null', '{"app":"别的"}', '{"app":"wanglaibu","version":1,"accounts":{"x":{}}}']) assert.equal(B.read(bad), null);
   const evil = B.read('{"app":"wanglaibu","version":1,"accounts":{"9":{"users":{"__proto__":{"handle":"a"},"1":{"handle":"../x"},"2":{"handle":"ok","avatar":"https://evil.com/a.png","followers":"9"}},"events":[{"id":"1","at":"x","type":"in"},null],"known":"abc","followingIds":[{}]}}}').accounts['9'];
@@ -320,4 +320,13 @@ test('战报：7 天合计只算连着的 7 天；不是当天的粉丝总数和
   const old = S.report({ ...s, marks: [{ ...s.marks[0], at: Date.parse('2026-12-04T10:00Z') }], history: [{ at: Date.parse('2026-12-04T09:00Z'), n: 1 }] });
   assert.deepEqual([old.earned, old.fans], [null, null]);
   assert.equal(S.report(R.emptyState()), null);
+});
+
+test('扫描冷却：扫完要等；快速扫描后能马上完整扫描；填 0 不等', () => {
+  const min = 6e4;
+  assert.equal(R.scanWait(null, 15, true, 0), 0);
+  assert.deepEqual([true, false].map((q) => R.scanWait({ at: 0, quick: false }, 15, q, 5 * min)), [10 * min, 10 * min]);
+  assert.deepEqual([true, false].map((q) => R.scanWait({ at: 0, quick: true }, 15, q, 5 * min)), [10 * min, 0]);
+  assert.deepEqual([[15, 15 * min], [0, 1]].map(([m, now]) => R.scanWait({ at: 0, quick: false }, m, true, now)), [0, 0]);
+  assert.equal(R.cleanCool('', R.SCAN_COOL_DEFAULT), 15);
 });

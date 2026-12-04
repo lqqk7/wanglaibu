@@ -1,5 +1,5 @@
 // 备份文件的生成和检查，纯函数。文件可能被改过，读进来的每个字段都要核对类型。
-import { cleanCap, cleanCool, emptyState } from './relations.js';
+import { SCAN_COOL_DEFAULT, cleanCap, cleanCool, emptyState } from './relations.js';
 const ID = /^\d{1,25}$/;
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -55,8 +55,8 @@ const cleanReply = (v) => { const r = obj(v); return ID.test(r.id) && ID.test(r.
 // 同意记录、记帖开关、冷却和操作次数不进备份：换电脑要重新同意，恢复也不能绕过限速
 export function make(saved, posts, replies, at) {
   const accounts = Object.fromEntries(Object.entries(saved).filter(([k]) => /^state_\d+$/.test(k)).map(([k, v]) => [k.slice(6), v]));
-  const { caps, cool, lang, analyticsZh } = saved;
-  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, lang, analyticsZh }, accounts, posts, replies };
+  const { caps, cool, scanCool, lang, analyticsZh } = saved;
+  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh }, accounts, posts, replies };
 }
 
 // 不是往来簿的备份，返回 null
@@ -70,6 +70,7 @@ export function read(text) {
   const settings = {};
   if (set.caps) settings.caps = { follow: cleanCap(obj(set.caps).follow), unfollow: cleanCap(obj(set.caps).unfollow) };
   if (set.cool != null) settings.cool = cleanCool(set.cool);
+  if (set.scanCool != null) settings.scanCool = cleanCool(set.scanCool, SCAN_COOL_DEFAULT);
   if (['auto', 'zh', 'en'].includes(set.lang)) settings.lang = set.lang;
   if (typeof set.analyticsZh === 'boolean') settings.analyticsZh = set.analyticsZh;
   return { at: num(d.at) || 0, accounts, settings, posts: arr(d.posts).map(cleanPost).filter(Boolean), replies: arr(d.replies).map(cleanReply).filter(Boolean) };
