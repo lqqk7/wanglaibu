@@ -8,8 +8,8 @@
   <img src="https://img.shields.io/github/manifest-json/v/lqqk7/wanglaibu?label=version&color=C0281B" alt="version">
   <img src="https://img.shields.io/badge/Chrome-123%2B-1B55C4?logo=googlechrome&logoColor=white" alt="Chrome 123+">
   <img src="https://img.shields.io/badge/Manifest-V3-646A73" alt="Manifest V3">
-  <img src="https://img.shields.io/badge/dependencies-0-15171A?logo=javascript&logoColor=F7DF1E" alt="JavaScript, zero dependencies">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-15171A" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/dependencies-0-8A5200?logo=javascript&logoColor=F7DF1E" alt="JavaScript, zero dependencies">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6B35B0" alt="MIT license"></a>
 </p>
 
 <p><a href="README.md">简体中文</a> · <strong>English</strong></p>
