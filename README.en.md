@@ -24,7 +24,9 @@
 
 ## Install
 
-**Chrome Web Store**: not listed yet. The link will be added here once it is.
+**Chrome Web Store**: [Wanglaibu](https://chromewebstore.google.com/detail/flmgdcaippgapkggomckmikjbegcbhcg)
+
+> Currently under review. You can install it from this link once it is approved and published.
 
 Until then, install from source. Chrome 123 or later is required.
 

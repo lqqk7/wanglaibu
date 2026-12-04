@@ -24,7 +24,9 @@
 
 ## 安装
 
-**Chrome 应用商店**：尚未上架，上架后在此提供链接。
+**Chrome 应用商店**：[往来簿](https://chromewebstore.google.com/detail/flmgdcaippgapkggomckmikjbegcbhcg)
+
+> 正在上架审核中，审核通过并发布后即可从上述链接安装。
 
 上架前可以从源码安装，需要 Chrome 123 或更高版本：
 
