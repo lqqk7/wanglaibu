@@ -11,6 +11,7 @@
   --in: light-dark(#1B55C4, #8DB4FF);
   --out: light-dark(#C0281B, #FF9A8C);
   --fans: light-dark(#8F4E00, #EDB264);
+  --name: light-dark(#6A35B0, #C7A6FA);
   --on: light-dark(#FFFFFF, #10131A); /* 实心按钮上的字 */
   accent-color: var(--in);
 }
@@ -35,10 +36,11 @@ button:disabled { opacity: .5; cursor: default; }
 .solid { background: var(--in); border-color: var(--in); color: var(--on); }
 .danger { color: var(--out); border-color: currentColor; }
 .back { margin-bottom: 16px; color: var(--in); border-color: var(--in); }
-.handle + .fans, strong + .fans, a + .fans, .v { margin-left: 4px; }
+.handle + .fans, strong + .fans, a + .fans { margin-left: 4px; }
 .handle { color: var(--ink); }
+.who strong, .hot strong, #pName { color: var(--name); }
 .fans { color: var(--fans); font-weight: 600; }
-.v { color: var(--in); font-weight: 600; }
+.v { width: 1.15em; height: 1.15em; margin-left: 4px; vertical-align: -.2em; fill: #1D9BF0; }
 .wide { display: flex; width: calc(100% - 40px); margin: 16px 20px; }
 :focus-visible { outline: 3px solid var(--in); outline-offset: 2px; }
 a { color: inherit; }
@@ -50,9 +52,9 @@ a { color: inherit; }
 #message:not(:empty) { padding: 10px 20px; border-bottom: 1px solid var(--rule); }
 #message.bad { color: var(--out); font-weight: 700; }
 
-.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px; }
+header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px; }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
-.top .btns { flex-wrap: nowrap; }
+header.top .btns { flex-wrap: nowrap; }
 .person { padding: 16px 20px 20px; }
 .person h1 { font-size: 28px; }
 #pMeta a { color: var(--in); }
@@ -99,7 +101,11 @@ small { font-size: 12px; color: var(--dim); }
 .who { display: flex; flex: 1; min-width: 0; justify-content: space-between; gap: 12px; min-height: 60px; padding: 8px 0; border: 0; border-radius: 0; background: none; text-align: left; font-weight: 400; }
 .who span { min-width: 0; }
 .who span + span { flex: none; text-align: right; }
-.who small, .row > span small { display: block; }
+.who small { display: block; overflow: hidden; text-overflow: ellipsis; }
+/* 名字最多约 12 个汉字，超出省略；蓝 V 图标在省略号后面，不会被截掉 */
+.who strong { display: flex; align-items: center; }
+.name { max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
+.who .v { flex: none; }
 #batch { position: sticky; bottom: 52px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 20px; background: var(--band); border-top: 1px solid var(--rule); }
 #bulk { font-variant-numeric: tabular-nums; }
 #batch label { flex: 1 0 auto; }

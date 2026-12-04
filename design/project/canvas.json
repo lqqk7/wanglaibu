@@ -46,8 +46,16 @@
    "x": 1920,
    "y": 0,
    "w": 400,
-   "h": 860,
+   "h": 1040,
    "title": "设置",
+   "is_interactive": true
+  },
+  "Consent.dc.html": {
+   "x": 2400,
+   "y": 0,
+   "w": 400,
+   "h": 860,
+   "title": "首次打开",
    "is_interactive": true
   }
  },
@@ -56,7 +64,8 @@
   "Roster.dc.html",
   "Person.dc.html",
   "Hot.dc.html",
-  "Settings.dc.html"
+  "Settings.dc.html",
+  "Consent.dc.html"
  ],
  "notes": {
   "t1": {
@@ -64,7 +73,7 @@
    "y": -300,
    "text": "往来簿：浏览器侧边栏",
    "kind": "title1",
-   "maxW": 2320
+   "maxW": 2800
   },
   "n1": {
    "x": 0,

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>首次打开</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&display=swap">
+<style>
+body{margin:0;background:#F5F6F7}
+a{color:#15171A}a:hover{color:#1B55C4}
+button,select,textarea,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #1B55C4;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 400px; height: 860px; box-sizing: border-box; display: flex; flex-direction: column; background: #F5F6F7; color: #3B4048; font-family: 'Noto Sans SC', sans-serif; font-size: 14px; line-height: 1.5">
+
+<header style="padding: 16px 20px 20px"><h1 style="color: #15171A; margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700">用之前，先说清楚</h1></header>
+<h2 style="margin: 0; padding: 8px 20px; font-size: 13px; font-weight: 500; color: #646A73; background: #ECEEF0; border-top: 1px solid #E2E4E8">会读取和保存什么</h2><div style="padding: 16px 20px 8px"><p style="margin: 0 0 8px"><strong style="color: #15171A">你的 X 账号：</strong>账号编号、用户名、关注数和粉丝数。</p><p style="margin: 0 0 8px"><strong style="color: #15171A">关注和粉丝名单：</strong>对方的用户名、昵称、头像地址、简介、粉丝数等公开资料，还有你们谁关注了谁。</p><p style="margin: 0 0 8px"><strong style="color: #15171A">来往记录：</strong>谁来了、谁走了，你在这里点的关注和取关，还有你写的备注。</p><p style="margin: 0 0 8px"><strong style="color: #15171A">刷到的帖子和收到的回复：</strong>默认不记，在「在火」里打开才记。</p></div>
+<h2 style="margin: 0; padding: 8px 20px; font-size: 13px; font-weight: 500; color: #646A73; background: #ECEEF0; border-top: 1px solid #E2E4E8">用来做什么</h2><div style="padding: 16px 20px 8px"><p style="margin: 0 0 8px">只用来显示名单、关注变化、来往经过和帖子热度。扫描、关注和取关时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。</p></div>
+<h2 style="margin: 0; padding: 8px 20px; font-size: 13px; font-weight: 500; color: #646A73; background: #ECEEF0; border-top: 1px solid #E2E4E8">存在哪里</h2><div style="padding: 16px 20px 8px"><p style="margin: 0 0 8px">只存在这台电脑的浏览器里，不传给开发者，也不给第三方。在设置里点「清空本机数据」，会全部删除并撤回同意。</p></div>
+<div style="padding: 16px 20px"><a href="Main.dc.html" style="display: inline-flex; align-items: center; height: 44px; box-sizing: border-box; padding: 0 16px; border-radius: 4px; background: #1B55C4; color: #FFFFFF; font-weight: 700; text-decoration: none">同意并开始使用</a><p style="margin: 8px 0 0; font-size: 13px; color: #646A73">不同意就关掉侧边栏，往来簿不会读取你的 X 数据。</p></div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":400,"height":860}}'>
+class Component extends DCLogic {
+
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

@@ -44,7 +44,8 @@ export function applyFollowing(prev, users, { complete, now }) {
   const s = structuredClone(prev);
   const before = new Set(s.followingIds);
   for (const u of users) {
-    if (prev.followingDone && !before.has(u.id)) log(s, u.id, now, 'follow');
+    // 上次扫全了没有他，或者上次看到时还没关注，才算新关注
+    if (!before.has(u.id) && (prev.followingDone || prev.users[u.id]?.iFollow === false)) log(s, u.id, now, 'follow');
     if (u.followsMe) came(s, u, now);
     else if (s.known[u.id]) {
       s.lost[u.id] = { at: now, confirmed: true };
@@ -106,7 +107,7 @@ export function afterAction(prev, id, action, now) {
   // 对方锁了账号时，关注只是发出申请
   if (u) on && u.locked ? (u.requested = true) : (u.iFollow = on);
   s.followingIds = s.followingIds.filter((x) => x !== id);
-  if (on && !u?.locked) s.followingIds.push(id);
+  if (on && !u?.locked) s.followingIds.unshift(id); // 名单是最近的在前
   log(s, id, now, action);
   return s;
 }
@@ -148,9 +149,18 @@ export function awayDays(s, e) {
   return out ? Math.max(1, Math.round((e.at - out.at) / 864e5)) : 0;
 }
 
+// 关注时间。X 不给日期：扫描后新出现的、在这里点的，有记录；更早的只知道在第一次扫到之前
+export function since(s, id, mine) {
+  const [on, off] = mine ? ['follow', 'unfollow'] : ['in', 'out'];
+  const e = s.events.findLast((x) => x.id === id && (x.type === on || x.type === off));
+  if (e?.type === on) return { at: e.at, exact: true };
+  return s.met[id] ? { at: s.met[id], exact: false } : null;
+}
+
 export function filterUsers(users, { q = '', blue = '', sort = 'default' } = {}) {
   const k = q.trim().toLowerCase().replace(/^@/, '');
   const out = users.filter((u) => (!k || u.handle.toLowerCase().includes(k) || u.name.toLowerCase().includes(k)) && (!blue || u.blue === (blue === 'yes')));
+  if (sort === 'oldest') out.reverse();
   if (sort === 'most') out.sort((a, b) => (b.followers ?? -1) - (a.followers ?? -1));
   if (sort === 'least') out.sort((a, b) => (a.followers ?? Infinity) - (b.followers ?? Infinity));
   return out;

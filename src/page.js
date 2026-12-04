@@ -11,7 +11,8 @@
   const meta = { Followers: { version: 0 }, Following: { version: 0 } };
   let limitedUntil = 0;
   let counts = null;
-  let capture = null; // null：开关状态还没传过来，先把首屏帖子攒着
+  let agreed = null; // 用户同意过数据说明没有。null：还没传过来，先压着不读
+  let capture = false;
   let early = [];
   let job = null; // 当前扫描的 { reqId, stop }
 
@@ -40,21 +41,22 @@
     } else if (op === 'UserByScreenName') {
       const u = normUser(body()?.data?.user?.result);
       if (u && u.id === viewerId()) counts = { followers: u.followers, following: u.following };
-    } else if (capture !== false && FEEDS.has(op)) {
+    } else if (capture && FEEDS.has(op)) {
       const me = viewerId();
       const posts = parsePosts(body()).map(({ replyTo, ...p }) => (me && replyTo === me ? { ...p, toMe: me } : p));
-      if (capture === null) early = [...early, ...posts].slice(-200);
-      else if (posts.length) send('posts', { posts });
+      if (posts.length) send('posts', { posts });
     }
   }
   const safely = (f) => { try { f(); } catch { /* 不能影响 X 页面本身 */ } };
+  // 没同意就不读；还不知道同没同意，先压着
+  const gate = (f) => { if (agreed) safely(f); else if (agreed === null && early.length < 50) early.push(f); };
 
   const { open, setRequestHeader } = XMLHttpRequest.prototype;
   XMLHttpRequest.prototype.open = function (method, url) {
     const u = String(url);
     if (u.includes('/graphql/'))
       this.addEventListener('load', () =>
-        safely(() => onResponse(u, this.status, this.getResponseHeader('x-rate-limit-reset'), () => (this.responseType === 'json' ? this.response : JSON.parse(this.responseText))))
+        gate(() => onResponse(u, this.status, this.getResponseHeader('x-rate-limit-reset'), () => (this.responseType === 'json' ? this.response : JSON.parse(this.responseText))))
       );
     return open.apply(this, arguments);
   };
@@ -66,8 +68,8 @@
   window.fetch = async function (input) {
     const res = await rawFetch.apply(this, arguments);
     const u = String(input?.url || input);
-    if (u.includes('/graphql/'))
-      res.clone().json().catch(() => null).then((j) => safely(() => onResponse(u, res.status, res.headers.get('x-rate-limit-reset'), () => j)));
+    if (agreed !== false && u.includes('/graphql/'))
+      res.clone().json().catch(() => null).then((j) => gate(() => onResponse(u, res.status, res.headers.get('x-rate-limit-reset'), () => j)));
     return res;
   };
 
@@ -186,12 +188,13 @@
   window.addEventListener('message', async (e) => {
     const d = e.data;
     if (e.source !== window || d?.from !== 'wanglaibu-content') return;
-    if (d.type === 'capture') {
-      capture = !!d.on;
-      if (capture && early.length) send('posts', { posts: early });
-      early = [];
+    if (d.type === 'allow') {
+      agreed = !!d.agreed;
+      capture = agreed && !!d.capture;
+      for (const f of early.splice(0)) gate(f);
+      if (!agreed) for (const list of Object.values(seen)) list.clear();
     } else if (d.type === 'stop') { if (job?.reqId === d.reqId) job.stop = true; }
-    else if (Object.hasOwn(handlers, d.type)) {
+    else if (agreed && Object.hasOwn(handlers, d.type)) {
       const r = await Promise.resolve(handlers[d.type](d)).catch((err) => ({ ok: false, halt: true, error: String(err) }));
       send('done', { reqId: d.reqId, result: r });
     }

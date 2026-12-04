@@ -16,6 +16,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ME = '999';
 const people = new Map();
 for (let i = 1; i <= 120; i++) people.set(i, { iFollow: i <= 70, followsMe: i > 20, blue: i % 3 === 0, bio: i === 1 ? '<img src=x onerror=alert(1)>' : '简介' });
+people.get(3).name = '徐老师的AI工具铺｜Agent 实战与 AI 落地，名字特别特别长';
 // 1-20 未回关我；21-70 互关；71-120 我未回关
 const calls = { destroy: [], create: [], direct404: 0, limited: 0 };
 let failNext = null;
@@ -119,7 +120,24 @@ try {
   const checked = () => p.run("document.querySelectorAll('#people input:checked').length");
 
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, p.sessionId);
+  // 没同意之前：只有说明页，不连 X，X 页面里的脚本也不应答、不记帖子
+  await p.until("!document.getElementById('view-consent').hidden", '数据说明页');
+  await p.shot('0-数据说明');
+  const posts = "new Promise(r=>{const q=indexedDB.open('wanglaibu');q.onsuccess=()=>{const c=q.result.transaction('posts').objectStore('posts').count();c.onsuccess=()=>r(c.result)}})";
+  await p.run('chrome.storage.local.set({capture: true})');
+  await x.run("location.href='/home'");
+  await sleep(1500);
+  assert.equal(await p.run(posts), 0, '没同意就记了帖子');
+  const hello = `(async()=>{const [t]=await chrome.tabs.query({url:'https://x.com/*'});return new Promise(r=>{const c=chrome.tabs.connect(t.id,{name:'panel',frameId:0});c.onMessage.addListener(m=>r(m.type));c.postMessage({type:'hello'});setTimeout(()=>r('没应答'),1500)})})()`;
+  assert.equal(await p.run(hello), '没应答');
+  assert.equal(await p.run("document.getElementById('nav').hidden"), true);
+  assert.equal(await text('#account'), '正在连接 X…');
+  await p.run("chrome.storage.local.remove('capture')");
+  await click('#agree');
   await p.until("/@me_test/.test(document.getElementById('account').textContent)", '连接 X');
+  assert.equal(await p.run(hello), 'done');
+  assert.equal(await p.run("document.getElementById('nav').hidden"), false);
+  step('数据说明：同意之前不连 X、不读数据，同意后才开始');
   await p.shot('0-首次打开');
   assert.equal(await p.run('getComputedStyle(document.body).fontSize'), '14px');
   step('面板连上 X，识别当前账号');
@@ -190,7 +208,15 @@ try {
   assert.ok(blues > 0 && blues < before);
   const rows = await p.run("[...document.querySelectorAll('#people li')].map(e=>e.textContent)");
   assert.equal(rows.length, blues);
-  assert.ok(rows.every((t) => t.includes('蓝 V')));
+  // 名字再长也不压到右边的粉丝数，蓝 V 图标完整露出来
+  const fits = `[...document.querySelectorAll('#people li')].every(li=>{const r=(s)=>li.querySelector(s).getBoundingClientRect();return r('strong svg').width>10&&r('strong svg').right<=r('.who > span + span').left&&r('.name').right<=r('strong svg').left})`;
+  assert.ok(await p.run("(()=>{const n=[...document.querySelectorAll('.name')].find(e=>e.textContent.startsWith('徐老师'));return n.scrollWidth>n.clientWidth&&n.title===n.textContent})()"), '长名字要省略，悬停看全名');
+  for (const w of [320, 400]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 760, deviceScaleFactor: 2, mobile: false }, p.sessionId);
+    assert.ok(await p.run(fits), `${w} 宽时名字和粉丝数重叠`);
+  }
+  assert.equal(await p.run("document.querySelectorAll('#people li strong svg.v[aria-label=\"蓝 V\"]').length"), blues);
+  assert.ok(rows.every((t) => /\d+日前关注$/.test(t)), '第一次扫描就有的，写某日前关注');
   await click('#pick');
   assert.equal(await checked(), Math.min(3, blues));
   assert.equal(await p.run("chrome.storage.local.get('blue').then(x=>x.blue)"), 'yes');
@@ -204,7 +230,7 @@ try {
   await pickBlue('no');
   assert.equal(await checked(), 0);
   assert.equal(await p.run(groupSize), before - blues);
-  assert.ok(await p.run("[...document.querySelectorAll('#people li')].every(e=>!e.textContent.includes('蓝 V'))"));
+  assert.ok(await p.run("[...document.querySelectorAll('#people li')].every(e=>!e.textContent.includes('蓝 V') && !e.querySelector('.v'))"));
   await click('#pick');
   assert.equal(await checked(), 3);
   assert.equal(await p.run("chrome.storage.local.get('blue').then(x=>x.blue)"), 'no');
@@ -213,6 +239,14 @@ try {
   assert.equal(await p.run(groupSize), before);
   assert.equal(await p.run("chrome.storage.local.get('blue').then(x=>x.blue)"), '');
   await click('#pick');
+  const names = () => p.run("[...document.querySelectorAll('#people strong')].map(e=>e.textContent)");
+  const setSort = (v) => p.run(`(()=>{const b=document.getElementById('sort');b.value='${v}';b.dispatchEvent(new Event('input'))})()`);
+  const order = await names();
+  await setSort('oldest');
+  assert.deepEqual(await names(), order.toReversed());
+  await setSort('default');
+  await click('#pick');
+  step('名册：蓝 V 显示图标、非蓝 V 不标，长名字省略，有关注时间，最近的可以排在后面');
   step('蓝 V 下拉：名单、人数和批量选择都跟着变，重开后还记着');
 
   await click('#bulk');
@@ -249,6 +283,10 @@ try {
   await p.shot('4-等待限速');
   await said(/回关成功 2 个/, '批量回关');
   assert.equal(calls.create.length, 2);
+  await pickGroup(4);
+  assert.ok(await p.run("[...document.querySelectorAll('#people li')].slice(0,2).every(e=>/日关注$/.test(e.textContent))"), '刚回关的排最前，有确切日期');
+  await p.shot('3-互相关注');
+  await pickGroup(3);
   step('批量回关 2 个；满 15 次时自动等待，再接着做');
 
   await click('#pick');
@@ -324,7 +362,7 @@ try {
   await p.until("!document.getElementById('bulk').disabled && document.getElementById('bulk').textContent === '回关选中 1 个'", '冷却结束');
   step('冷却：倒计时结束前不能批量，改设置和重开都绕不过，到点恢复');
 
-  const count = "new Promise(r=>{const q=indexedDB.open('wanglaibu');q.onsuccess=()=>{const c=q.result.transaction('posts').objectStore('posts').count();c.onsuccess=()=>r(c.result)}})";
+  const count = posts;
   await tab('hot');
   await x.run("location.href='/home'");
   await sleep(1500);
@@ -351,12 +389,12 @@ try {
   await p.run("document.getElementById('openSettings').click()");
   await p.until("document.getElementById('rewardImg').complete", '赞赏码读取');
   assert.equal(await p.run("document.getElementById('reward').hidden"), !existsSync(root + '/src/reward.png'));
-  await p.run("document.getElementById('rewardImg').src = '../icons/128.png'");
-  await p.until("!document.getElementById('reward').hidden", '有图时显示赞赏');
   await p.run("document.getElementById('reward').scrollIntoView()");
   await p.shot('6-赞赏');
   await p.run("document.getElementById('rewardImg').src = 'none.png'");
   await p.until("document.getElementById('reward').hidden", '没图时隐藏赞赏');
+  await p.run("document.getElementById('rewardImg').src = 'reward.png'");
+  await p.until("!document.getElementById('reward').hidden", '有图时显示赞赏');
   step('赞赏：有图才显示，没图整块隐藏');
 
   await tab('today');
@@ -380,9 +418,21 @@ try {
   await said(/已清空/, '清空');
   assert.deepEqual(await p.run('chrome.storage.local.get().then(Object.keys)'), []);
   assert.equal(await p.run(count), 0);
-  step('清空本机数据');
+  assert.equal(await p.run("document.getElementById('view-consent').hidden"), false);
+  assert.equal(await p.run(hello), '没应答');
+  step('清空本机数据，同时撤回同意');
 
+  // 扩展更新或重新加载后，没刷新的 X 标签页里还留着旧脚本，不能报错
+  await click('#agree');
+  await p.run('chrome.storage.local.set({capture: true})');
+  await sleep(500);
+  await p.run('setTimeout(() => chrome.runtime.reload(), 50), 1');
+  await sleep(1500);
+  await x.run("get('HomeTimeline',{}).then(()=>1)");
+  await x.run("get('HomeTimeline',{}).then(()=>1)");
+  await sleep(500);
   assert.deepEqual(errors, []);
+  step('扩展重新加载后，旧的 X 标签页不报错');
   step('全程没有脚本报错');
 } catch (e) {
   failed = true;

@@ -135,3 +135,27 @@ test('冷却时间：0 是不冷却，乱填回到默认；倒计时格式', () 
   assert.deepEqual(['0', '45', '9999', '', 'abc', '-3'].map(R.cleanCool), [0, 45, R.COOL_MAX, R.COOL_DEFAULT, R.COOL_DEFAULT, R.COOL_DEFAULT]);
   assert.deepEqual([0, 500, 61e3, 3661e3].map(R.clock), ['00:00', '00:01', '01:01', '1:01:01']);
 });
+
+test('关注时间：有记录给日期，没记录给第一次扫到的时间', () => {
+  const u = (id, o = {}) => ({ id, handle: id, name: id, followsMe: false, iFollow: true, ...o });
+  let s = R.applyFollowing(R.emptyState(), [u('a')], { complete: true, now: 100 });
+  assert.deepEqual(R.since(s, 'a', true), { at: 100, exact: false });
+  s = R.applyFollowing(s, [u('b'), u('a')], { complete: true, now: 200 });
+  assert.deepEqual(R.since(s, 'b', true), { at: 200, exact: true });
+  s = R.afterAction(s, 'a', 'unfollow', 300);
+  s = R.afterAction(s, 'a', 'follow', 400);
+  assert.deepEqual(R.since(s, 'a', true), { at: 400, exact: true });
+  assert.deepEqual(s.followingIds, ['a', 'b'], '刚关注的排最前');
+  assert.equal(R.since(s, 'nobody', true), null);
+  // 没扫全过「正在关注」，但上次看到时还没关注他：也算新关注，不能说成更早
+  let t = R.applyFollowers(R.emptyState(), [u('c', { followsMe: true, iFollow: false })], { complete: true, now: 100 });
+  t = R.applyFollowing(t, [u('c', { followsMe: true })], { complete: false, now: 200 });
+  assert.deepEqual(R.since(t, 'c', true), { at: 200, exact: true });
+  assert.deepEqual(R.since(t, 'c', false), { at: 100, exact: false });
+});
+
+test('排序：最近的在后就是倒过来', () => {
+  const list = ['a', 'b', 'c'].map((h) => ({ handle: h, name: h }));
+  assert.deepEqual(R.filterUsers(list, { sort: 'oldest' }).map((u) => u.handle), ['c', 'b', 'a']);
+  assert.equal(list[0].handle, 'a');
+});
