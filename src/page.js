@@ -130,11 +130,14 @@
   }
 
   // 滚动列表页，数据由 X 自己加载，上面的监听负责读取
-  async function scrollList(me, op) {
+  // known：已知的粉丝。新的排在前面，连着碰到 40 个老粉丝，后面就不用翻了
+  async function scrollList(me, op, known) {
     const list = seen[op];
     const m = meta[op];
     let idle = 0;
-    while (!me.stop && !m.end && idle < 10) {
+    const old = known && new Set(known);
+    const caught = () => { const tail = old ? [...list.keys()].slice(-40) : []; return tail.length === 40 && tail.every((id) => old.has(id)); };
+    while (!me.stop && !m.end && idle < 10 && !caught()) {
       if (Date.now() < limitedUntil) {
         await waitLimit(me, list.size);
         // 限流后 X 会停在「重试」按钮上
@@ -150,14 +153,14 @@
       send('progress', { reqId: me.reqId, got: list.size, total: op === 'Followers' ? counts?.followers : counts?.following, hidden: document.hidden });
       await sleep(400 + Math.random() * 600);
     }
-    return { ok: true, end: !!m.end, stopped: me.stop, users: [...list.values()], counts };
+    return { ok: true, end: !!m.end, caught: caught(), stopped: me.stop, users: [...list.values()], counts };
   }
 
   async function runScan(d) {
     if (job) return { ok: false, error: '已经有一个扫描在跑', users: [] };
     const me = (job = { reqId: d.reqId, stop: false });
     try {
-      return d.type === 'following' ? await readFollowing(me) : await scrollList(me, d.op === 'Following' ? 'Following' : 'Followers');
+      return d.type === 'following' ? await readFollowing(me) : await scrollList(me, d.op === 'Following' ? 'Following' : 'Followers', d.known);
     } finally {
       job = null;
     }

@@ -40,11 +40,12 @@ After updating the source, reload the extension on the extensions page and refre
 
 | Page | What it does |
 | --- | --- |
-| Today | Lists new followers and unfollows by day |
-| People | Four lists: unfollowed me, don’t follow me, I don’t follow, mutual. Search, verification filter, sorting, batch actions and CSV export |
+| Today | Lists new followers and unfollows by day. Reminds you of new followers to follow back, people who haven’t followed back after 7 days, and mutuals reaching 100 days or an anniversary |
+| People | Four lists: unfollowed me, don’t follow me, I don’t follow, mutual. Search, verification filter, time-since-follow filter, sorting, batch actions and CSV export |
 | Person | Your history with one person, a private note, follow or unfollow, skip in batch unfollows |
+| Stats | Follower count over time, with who came and left on any day you pick. A 7-day summary image to copy or download. People who left and came back, and how often |
 | Hot | Tracks posts you have seen and estimates whether they are still rising. Off by default, and not a ranking of all of X |
-| Settings | Display language, skip list, cooldown, clear local data |
+| Settings | Display language, Chinese text for X Analytics, skip list, cooldown, backup and restore, clear local data |
 
 | People | Batch actions |
 | --- | --- |
@@ -54,19 +55,34 @@ After updating the source, reload the extension on the extensions page and refre
 | --- | --- |
 | ![Person](store/en/4-person.png) | ![Hot](store/en/5-hot.png) |
 
+| Follower count | Weekly summary |
+| --- | --- |
+| ![Follower count](store/en/6-stats.png) | ![Weekly summary](store/en/7-week.png) |
+
 Accounts, posts and numbers in the screenshots are samples.
 
 The interface is available in English and Simplified Chinese. It follows Chrome’s language by default and can be changed in Settings.
 
+**X Analytics in Chinese**: much of X’s own [Analytics page](https://x.com/i/account_analytics) has no Chinese translation. A switch in Settings shows that text in Chinese. Post text and numbers are unchanged, and turning it off restores the page. It is off by default. CSV files downloaded from that page stay in English.
+
 ## Before you use it
 
 **Changes appear from the second scan.** The first scan only saves your starting point. It cannot recover earlier follows or unfollows.
+
+**There are two kinds of scan:**
+
+- **Full scan** reads every account you follow and every follower. It is the most complete, and takes longer on larger accounts. The first scan is always a full scan.
+- **Quick scan** reads every account you follow, but only the top of your follower list. It stops after 40 known followers in a row. If someone you don’t follow unfollows you, a quick scan cannot tell who it was. The extension checks against the follower count X shows and suggests a full scan when the numbers differ. One new follower and one unfollow cancel out and cannot be caught this way, so run a full scan from time to time.
+
+Only the X page itself can load the follower list, so the page scrolls on its own during a scan. The extension reads the list data the page receives. It does not take screenshots.
 
 **Follow dates are not always exact.** X does not provide them, so the extension shows:
 
 - the day of the action, for follows made in the extension;
 - the day the scan found it, for follows that appeared between two scans. The real time may be slightly earlier;
 - “Followed before” a date, for follows that already existed at the first scan.
+
+The 7-day, 100-day and anniversary reminders use these dates. If someone followed you before the first scan, the date is unknown and there is no anniversary reminder.
 
 **Batch actions are limited:**
 
@@ -85,11 +101,11 @@ Wanglaibu is developed by an individual. It is not affiliated with, endorsed by 
 
 ## Privacy
 
-The extension reads X data only after you agree to the terms and data use notice. Lists, history and notes stay in your local browser and can be cleared in Settings. See the [privacy policy](PRIVACY.md#english-version).
+The extension reads X data only after you agree to the terms and data use notice. Lists, history and notes stay in your local browser and can be cleared or backed up in Settings. Backup files are not encrypted, so keep them safe. See the [privacy policy](PRIVACY.md#english-version).
 
 ## Feedback
 
-[Open an issue](https://github.com/lqqk7/wanglaibu/issues) for problems or suggestions. Please hide any account details you do not want to make public in screenshots.
+[Open an issue](https://github.com/lqqk7/wanglaibu/issues) or email [mail@liqq.me](mailto:mail@liqq.me) for problems or suggestions. Please hide any account details you do not want to make public in screenshots.
 
 ## Tips
 
@@ -112,8 +128,9 @@ node tools/store.mjs  # creates store images in both languages
 | --- | --- |
 | `src/page.js` | Reads lists and posts on X pages, and performs follows and unfollows |
 | `src/content.js` | Passes messages between the X page and the side panel |
+| `src/analytics.js` | Chinese text for X Analytics. The dictionary is in `src/lib/analytics-zh.js` |
 | `src/panel.*` | Side panel interface |
-| `src/lib/` | Parsing, relationship comparison, post momentum and local storage |
+| `src/lib/` | Parsing, relationship comparison, stats, post momentum, backups and local storage |
 | `src/lib/i18n.js` | English dictionary and language selection. `_locales/` holds the translated extension name and description |
 | `design/` | Design files and the script that generates them |
 

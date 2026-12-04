@@ -54,15 +54,17 @@ a { color: inherit; }
 
 header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px; }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
-header.top .btns { flex-wrap: nowrap; }
 .person { padding: 16px 20px 20px; }
 .person h1 { font-size: 28px; }
 #pMeta a { color: var(--in); }
 #pSay { margin-top: 12px; color: var(--ink); font-size: 16px; font-weight: 600; white-space: pre-line; }
 .band { padding: 8px 20px; background: var(--band); border-top: 1px solid var(--rule); color: var(--dim); font-size: 13px; font-weight: 500; }
 .sheet + .band, .ledger + .band, .todo + .band { border-top: 0; }
-#account { white-space: pre-line; }
-.axis { display: flex; justify-content: space-between; }
+#account { white-space: pre-line; overflow-wrap: anywhere; }
+#account .fans { white-space: nowrap; }
+header.top > :first-child { min-width: 0; }
+header.top > .btns { flex: none; flex-wrap: nowrap; margin-left: auto; }
+header.top > .btns button { padding: 0 12px; }
 .sheet { background: var(--sheet); border-bottom: 1px solid var(--rule); }
 .block { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 20px; }
 .block.btns { flex-direction: row; padding-top: 0; }
@@ -80,16 +82,18 @@ textarea { width: 100%; padding: 10px 12px; resize: vertical; }
 .left b, .left strong { color: var(--out); }
 .ledger button, .ledger .blank { display: block; width: 100%; height: 56px; padding: 7px 12px 7px 20px; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; background: none; text-align: left; font-weight: 400; }
 .ledger button:focus-visible, .who:focus-visible { outline-offset: -3px; }
-.ledger strong, .ledger small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ledger small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 small { font-size: 12px; color: var(--dim); }
 .todo { display: flex; width: 100%; height: auto; min-height: 52px; gap: 12px; white-space: normal; text-align: left; justify-content: space-between; padding: 0 20px; border-width: 1px 0; border-radius: 0; background: none; }
+.todo + .todo { border-top: 0; }
 .todo span + span { flex: none; text-decoration: underline; }
 
 #groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--rule); }
 #groups button { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; height: auto; white-space: normal; padding: 10px 4px 10px 12px; border: 0; border-radius: 0; text-align: left; font-weight: 400; font-size: 13px; outline-offset: -3px; }
 /* 英文比中文长 */
-:lang(en) #groups button { padding: 10px 2px 10px 10px; font-size: 12px; }
+:lang(en) nav button { font-size: 13px; }
 :lang(en) header.top { flex-wrap: wrap; }
+:lang(en) #groups button { padding: 10px 2px 10px 10px; font-size: 12px; }
 #groups b { display: block; font-size: 22px; line-height: 1.2; font-weight: 700; }
 #groups button { color: var(--dim); border-bottom: 3px solid transparent; }
 #groups b { color: var(--ink); }
@@ -106,9 +110,9 @@ small { font-size: 12px; color: var(--dim); }
 .who span + span { flex: none; text-align: right; }
 .who small { display: block; overflow: hidden; text-overflow: ellipsis; }
 /* 名字最多约 12 个汉字，超出省略；蓝 V 图标在省略号后面，不会被截掉 */
-.who strong { display: flex; align-items: center; }
-.name { max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
-.who .v { flex: none; }
+.who strong, .ledger strong { display: flex; align-items: center; }
+.name { max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who .v, .ledger .v { flex: none; }
 #batch { position: sticky; bottom: 52px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 20px; background: var(--band); border-top: 1px solid var(--rule); }
 #bulk { font-variant-numeric: tabular-nums; }
 #batch label { flex: 1 0 auto; }
@@ -121,20 +125,32 @@ small { font-size: 12px; color: var(--dim); }
 #pLog .in { color: var(--in); font-weight: 700; }
 #pLog .out { color: var(--out); font-weight: 700; }
 
+/* 统计 */
+#curve svg { display: block; touch-action: pan-y; cursor: pointer; }
+#curve svg:focus-visible { outline-offset: -3px; }
+#curve text { font-size: 12px; fill: var(--dim); }
+#curve .grid { stroke: var(--rule); }
+#curve .cross { stroke: var(--edge); }
+#curve .trend { fill: none; stroke: var(--in); stroke-width: 2; stroke-linejoin: round; }
+#curve .dot { fill: var(--in); stroke: var(--sheet); stroke-width: 2; }
+.read { padding: 14px 20px 4px; }
+.read b { color: var(--fans); font-size: 24px; line-height: 1.2; }
+#week { display: block; width: 100%; height: auto; border: 1px solid var(--rule); }
+
+.block label.check { padding: 0; font-weight: 400; }
 .check { display: flex; align-items: baseline; gap: 8px; padding: 0 20px; }
+#hotList { border-top: 1px solid var(--rule); }
 .hot { padding: 14px 20px; border-bottom: 1px solid var(--rule); }
 .hot .line { display: flex; justify-content: space-between; gap: 12px; }
 .hot .line b { flex: none; }
-.hot .text { margin: 4px 0 10px; color: var(--ink); font-size: 15px; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
-.span { height: 11px; margin-bottom: 6px; border-bottom: 1px solid var(--edge); }
-.span i { display: block; height: 10px; min-width: 3px; background: currentColor; }
+.hot .text { margin: 4px 0 6px; color: var(--ink); font-size: 15px; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .up { color: var(--in); }
 .off, .unknown { color: var(--dim); }
 
 #rewardImg { display: block; width: 240px; max-width: 100%; height: auto; background: #fff; }
 
-nav { position: sticky; bottom: 0; z-index: 1; display: grid; grid-template-columns: repeat(3, 1fr); height: 52px; border-top: 1px solid var(--rule); background: var(--sheet); }
-nav button { min-height: 0; border: 0; border-radius: 0; font-size: 15px; font-weight: 500; outline-offset: -5px; }
+nav { position: sticky; bottom: 0; z-index: 1; display: grid; grid-template-columns: repeat(5, 1fr); height: 52px; border-top: 1px solid var(--rule); background: var(--sheet); }
+nav button { min-height: 0; padding: 0; border: 0; border-radius: 0; font-size: 15px; font-weight: 500; outline-offset: -5px; }
 nav button { color: var(--dim); border-top: 3px solid transparent; }
 nav [aria-current] { color: var(--in); border-top-color: var(--in); font-weight: 700; }
 

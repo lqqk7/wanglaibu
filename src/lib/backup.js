@@ -1,0 +1,73 @@
+// 备份文件的生成和检查，纯函数。文件可能被改过，读进来的每个字段都要核对类型。
+import { cleanCap, cleanCool, emptyState } from './relations.js';
+const ID = /^\d{1,25}$/;
+const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const arr = (v) => (Array.isArray(v) ? v : []);
+const str = (v, max = 500) => (typeof v === 'string' ? v.slice(0, max) : '');
+const num = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
+const ids = (v) => [...new Set(arr(v).filter((x) => typeof x === 'string' && ID.test(x)))];
+const map = (v, f) => Object.fromEntries(Object.entries(obj(v)).filter(([k]) => ID.test(k)).map(([k, x]) => [k, f(x, k)]).filter(([, x]) => x));
+const HANDLE = /^\w{1,30}$/;
+
+function cleanUser(v, id) {
+  const u = obj(v);
+  if (!HANDLE.test(u.handle)) return null;
+  return {
+    id, handle: u.handle, name: str(u.name, 200) || u.handle, avatar: /^https:\/\/pbs\.twimg\.com\//.test(u.avatar) ? u.avatar : '', blue: !!u.blue, followers: num(u.followers), following: num(u.following),
+    bio: str(u.bio), followsMe: !!u.followsMe, iFollow: !!u.iFollow, requested: !!u.requested, locked: !!u.locked, notice: str(u.notice, 50),
+  };
+}
+export function cleanState(v) {
+  const s = obj(v);
+  const counts = obj(s.counts);
+  return {
+    ...emptyState(),
+    users: map(s.users, cleanUser),
+    followingIds: ids(s.followingIds), followingAt: num(s.followingAt) || 0, followingDone: !!s.followingDone,
+    followerIds: ids(s.followerIds), followersAt: num(s.followersAt) || 0, followersDone: !!s.followersDone,
+    based: !!s.based,
+    known: map(s.known, (x) => x === true),
+    lost: map(s.lost, (x) => num(obj(x).at) && { at: x.at, confirmed: !!x.confirmed }),
+    keep: map(s.keep, (x) => x === true),
+    notes: map(s.notes, (x) => str(x)),
+    met: map(s.met, num),
+    events: arr(s.events).filter((e) => ID.test(obj(e).id) && num(e.at) && ['in', 'out', 'follow', 'unfollow'].includes(e.type)).map((e) => ({ id: String(e.id), at: e.at, type: e.type })).sort((a, b) => a.at - b.at).slice(-5000),
+    counts: num(counts.followers) == null ? null : { followers: counts.followers, following: num(counts.following) },
+    history: arr(s.history).filter((h) => num(obj(h).at) && num(h.n) != null).map((h) => ({ at: h.at, n: h.n })).sort((a, b) => a.at - b.at).slice(-3000),
+    gap: Number.isFinite(s.gap) ? s.gap : null,
+    unseen: Number.isFinite(s.unseen) ? s.unseen : 0,
+  };
+}
+function cleanPost(v) {
+  const p = obj(v);
+  if (!ID.test(p.id) || !ID.test(p.uid) || !HANDLE.test(p.handle) || !num(p.postedAt) || !num(p.seenAt)) return null;
+  return {
+    id: String(p.id), uid: String(p.uid), handle: p.handle, name: str(p.name, 200) || p.handle, avatar: '', blue: !!p.blue, followers: num(p.followers), text: str(p.text, 30000), postedAt: p.postedAt, seenAt: p.seenAt,
+    views: num(p.views), likes: num(p.likes), reposts: num(p.reposts), replies: num(p.replies), bookmarks: num(p.bookmarks),
+    snaps: arr(p.snaps).filter((x) => num(obj(x).t) && num(x.v) != null).map((x) => ({ t: x.t, v: x.v })).slice(-12),
+  };
+}
+const cleanReply = (v) => { const r = obj(v); return ID.test(r.id) && ID.test(r.me) && ID.test(r.uid) && num(r.at) ? { id: String(r.id), me: String(r.me), uid: String(r.uid), at: r.at } : null; };
+
+// 同意记录、记帖开关、冷却和操作次数不进备份：换电脑要重新同意，恢复也不能绕过限速
+export function make(saved, posts, replies, at) {
+  const accounts = Object.fromEntries(Object.entries(saved).filter(([k]) => /^state_\d+$/.test(k)).map(([k, v]) => [k.slice(6), v]));
+  const { caps, cool, lang, analyticsZh } = saved;
+  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, lang, analyticsZh }, accounts, posts, replies };
+}
+
+// 不是往来簿的备份，返回 null
+export function read(text) {
+  let d;
+  try { d = obj(JSON.parse(text)); } catch { return null; }
+  if (d.app !== 'wanglaibu' || d.version !== 1) return null;
+  const accounts = map(d.accounts, cleanState);
+  if (!Object.keys(accounts).length) return null;
+  const set = obj(d.settings);
+  const settings = {};
+  if (set.caps) settings.caps = { follow: cleanCap(obj(set.caps).follow), unfollow: cleanCap(obj(set.caps).unfollow) };
+  if (set.cool != null) settings.cool = cleanCool(set.cool);
+  if (['auto', 'zh', 'en'].includes(set.lang)) settings.lang = set.lang;
+  if (typeof set.analyticsZh === 'boolean') settings.analyticsZh = set.analyticsZh;
+  return { at: num(d.at) || 0, accounts, settings, posts: arr(d.posts).map(cleanPost).filter(Boolean), replies: arr(d.replies).map(cleanReply).filter(Boolean) };
+}

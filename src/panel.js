@@ -1,5 +1,7 @@
 import * as R from './lib/relations.js';
 import { hotPosts } from './lib/heat.js';
+import * as S from './lib/stats.js';
+import * as B from './lib/backup.js';
 import * as db from './lib/db.js';
 import { t as T, setLang, pickLang, locale } from './lib/i18n.js';
 
@@ -25,6 +27,9 @@ function blueTag() {
   svg.append(make('path', { d: BADGE }));
   return svg;
 }
+
+// 名字超长省略，蓝 V 图标排在省略号后面
+const nameOf = (u) => el('strong', {}, el('span', { className: 'name', title: u.name, textContent: u.name }), u.blue ? blueTag() : '');
 
 const GROUPS = { lost: '取关了我', noback: '没回关我', fan: '我没回关', mutual: '互相关注' };
 const VERB = { follow: '回关', unfollow: '取关' };
@@ -100,9 +105,9 @@ async function connect() {
   }
   delete $('scan').dataset.go;
   const switched = me?.viewerId !== hi.viewerId;
-  if (switched) picked.clear();
+  if (switched) { picked.clear(); chosen = null; }
   me = hi;
-  state = { ...R.emptyState(), ...(await store.get(stateKey()))[stateKey()] };
+  state = R.withGap({ ...R.emptyState(), ...(await store.get(stateKey()))[stateKey()] });
   coolUntil = (await store.get(coolKey()))[coolKey()] || 0;
   if (switched && view === 'person') return go('today');
   render();
@@ -135,7 +140,8 @@ async function openList(tabId, path) {
   return false;
 }
 
-async function scan() {
+// quick：粉丝只翻到碰见老粉丝为止
+async function scan(quick = false) {
   if (busy || !me) return;
   if (!me.handle) {
     await connect(); // 连接时 X 可能还没画出导航栏
@@ -144,6 +150,8 @@ async function scan() {
   }
   let stopped = false;
   const first = !state.based;
+  quick &&= R.canQuick(state);
+  if (!state.history.length && state.counts) state.history = S.noteTotal([], state.followersAt, state.counts.followers);
   setBusy(true);
   say('');
   const t = await findTab();
@@ -157,9 +165,9 @@ async function scan() {
   stopWork = () => (stopped = true);
   const notes = [];
   try {
-    showProgress('正在关注', 0);
-    let r = await run({ type: 'following' }, '正在关注');
-    if (!r.ok && !stopped && (await openList(t.id, 'following'))) r = await run({ type: 'scroll', op: 'Following' }, '正在关注');
+    showProgress('扫描正在关注', 0);
+    let r = await run({ type: 'following' }, '扫描正在关注');
+    if (!r.ok && !stopped && (await openList(t.id, 'following'))) r = await run({ type: 'scroll', op: 'Following' }, '扫描正在关注');
     if (!r.ok) throw new Error(T('读取「正在关注」失败：{e}', { e: reason(r.error) }));
     const fullFollowing = !!r.end;
     state = R.applyFollowing(state, r.users, { complete: fullFollowing, now: Date.now() });
@@ -169,18 +177,22 @@ async function scan() {
 
     let counts = r.counts;
     if (!stopped) {
-      showProgress('粉丝', 0);
+      showProgress(quick ? '扫描新粉丝' : '扫描粉丝', 0);
       if (!(await openList(t.id, 'followers'))) throw new Error(T('打不开粉丝页，「正在关注」的结果已保存'));
-      r = await run({ type: 'scroll', op: 'Followers' }, '粉丝');
+      const known = quick ? Object.keys(state.known) : undefined;
+      r = await run({ type: 'scroll', op: 'Followers', known }, quick ? '扫描新粉丝' : '扫描粉丝');
       if (!r.ok) throw new Error(T('读取粉丝失败：{e}', { e: reason(r.error) }));
       counts = r.counts || counts;
       const full = R.isComplete(r.end, r.users.length, counts?.followers);
-      state = R.applyFollowers(state, r.users, { complete: full, now: Date.now() });
-      if (!full) notes.push(T('粉丝没扫全（{n}），这次只更新能确定的', { n: r.users.length + (counts?.followers ? ' / ' + counts.followers : '') }));
+      const fast = quick && !full;
+      state = R.applyFollowers(state, r.users, { complete: full, quick: fast, now: Date.now() });
+      state = R.reconcile(state, counts?.followers, full);
+      if (fast && !r.caught && !stopped) notes.push(T('粉丝列表没翻够，新粉丝可能漏了'));
+      if (!full && !fast) notes.push(T('粉丝没扫全（{n}），这次只更新能确定的', { n: r.users.length + (counts?.followers ? ' / ' + counts.followers : '') }));
     }
-    if (counts) state.counts = counts;
+    if (counts) { state.counts = counts; state.history = S.noteTotal(state.history, Date.now(), counts.followers); }
     await save();
-    say(T(stopped ? '已停止。' : '扫描完成。') + (first && state.based ? T('现状已记下，下次扫描起能看到谁来了、谁走了。') : '') + notes.join(T('；')));
+    say(T(stopped ? '已停止。' : quick ? '快速扫描完成。' : '扫描完成。') + (first && state.based ? T('现状已记下，下次扫描起能看到谁来了、谁走了。') : '') + notes.join(T('；')));
   } catch (e) {
     say(e.message, true);
   } finally {
@@ -263,28 +275,29 @@ async function askAct(ids, action, batch = false) {
 }
 
 // ---------- 页面切换 ----------
-const VIEWS = ['consent', 'today', 'roster', 'person', 'hot', 'settings'];
+const VIEWS = ['consent', 'today', 'roster', 'person', 'stats', 'hot', 'settings'];
 function go(to, focus = false) {
   if (!agreed) to = 'consent';
   $('nav').hidden = !agreed;
   view = to;
   for (const v of VIEWS) $('view-' + v).hidden = v !== to;
   const at = to === 'person' ? from : to;
-  const tab = at === 'settings' ? 'today' : at;
-  for (const b of document.querySelectorAll('nav button')) b.dataset.go === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  for (const b of document.querySelectorAll('nav button')) b.dataset.go === at ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   render();
   scrollTo(0, 0);
   if (focus) $('view-' + to).querySelector('h1').focus();
 }
 function openPerson(id) {
   if (view !== 'person') { from = view; fromY = scrollY; }
-  $('back').textContent = T({ roster: '← 返回名册', settings: '← 返回设置' }[from] || '← 返回今日');
+  $('back').textContent = T({ roster: '← 返回名册', stats: '← 返回统计', settings: '← 返回设置' }[from] || '← 返回今日');
   person = id;
   $('pNote').value = state.notes[id] || '';
   go('person', true);
 }
-function openGroup(g) {
+function openGroup(g, age = 0) {
   group = g;
+  $('q').value = $('blue').value = '';
+  $('age').value = age || '';
   shown = 100;
   picked.clear();
   go('roster', true);
@@ -298,14 +311,15 @@ function cell(e) {
   const back = e.type === 'in' && R.awayDays(state, e);
   const why = e.type === 'in' ? (back ? T('隔了 {n} 天又回来', { n: back }) : T(u.iFollow ? '你也关注了 TA' : '你没关注 TA'))
     : T(l?.at === e.at && !l.confirmed ? '待下次扫描确认' : R.isRestricted(u) ? '账号被 X 限制了' : u.iFollow ? '你还关注着 TA' : '你没关注 TA');
-  return el('button', { type: 'button', onclick: () => openPerson(e.id) }, el('strong', { textContent: u.name }), el('small', { textContent: why }));
+  return el('button', { type: 'button', onclick: () => openPerson(e.id) }, nameOf(u), el('small', { textContent: why }));
 }
 function renderToday() {
   if (me && !$('scan').dataset.go) {
     $('account').replaceChildren(el('span', { className: 'handle', textContent: '@' + (me.handle || me.viewerId) }), ...(state.counts ? [' ', fansOf(state.counts.followers)] : []), state.followersAt ? '\n' + T('{t} 扫过', { t: when(state.followersAt) }) : '');
-    $('scan').textContent = T(state.followingAt ? '再扫一次' : '开始扫描');
+    $('scan').textContent = T(R.canQuick(state) ? '快速扫描' : state.followingAt ? '再扫一次' : '开始扫描');
   }
   $('scan').hidden = busy;
+  $('scanFull').hidden = busy || !me || !!$('scan').dataset.go || !R.canQuick(state);
   const box = $('days');
   const list = R.days(state);
   const today = R.dayOf(Date.now());
@@ -313,24 +327,36 @@ function renderToday() {
   const fresh = [...new Set(state.events.filter((e) => e.type === 'in' && Date.now() - e.at < 7 * 864e5).map((e) => e.id))];
   const fans = new Set(R.lists(state).fan.map((u) => u.id));
   const n = fresh.filter((id) => fans.has(id)).length;
-  if (n) out.push(el('button', { type: 'button', className: 'todo', onclick: () => openGroup('fan') }, el('span', { textContent: T('这 7 天有 {n} 个新粉丝你没关注', { n }) }), el('span', { textContent: T('去看看') })));
-  if (!list.length) out.push(el('p', { className: 'empty', textContent: T(!me ? '连上 X 后开始扫描。' : !state.based ? '第一次扫描先记下现状。下次扫描起，这里会写谁来了、谁走了。' : '扫过了，还没有人来，也没有人走。') }));
-  for (const d of list.slice(0, shownDays)) {
-    const col = (type, cls, label) => {
-      const cells = d[type].map(cell).filter(Boolean);
-      return [cells, el('div', { className: cls }, el('div', { className: 'sum' }, T(label), el('b', { textContent: cells.length })), ...cells)];
-    };
-    const [a, left] = col('in', 'came', '来了');
-    const [b, right] = col('out', 'left', '走了');
-    for (let i = Math.min(a.length, b.length); i < Math.max(a.length, b.length); i++) (a.length < b.length ? left : right).append(el('div', { className: 'blank' }));
-    out.push(el('h2', { className: 'band', textContent: d.day === today ? T('{d}，今天', { d: date(d.day + 'T00:00') }) : date(d.day + 'T00:00') }), el('div', { className: 'ledger' }, left, right));
+  const todo = (text, go, onclick, disabled = false) => out.push(el('button', { type: 'button', className: 'todo', onclick, disabled }, el('span', { textContent: text }), el('span', { textContent: T(go) })));
+  if (state.unseen) todo(T(state.unseen < 0 ? '有 {n} 人走了，快速扫描认不出是谁' : '粉丝总数多了 {n} 人，快速扫描没找到', { n: Math.abs(state.unseen) }), '完整扫描', () => scan(), busy || !!$('scan').dataset.go);
+  if (n) todo(T('这 7 天有 {n} 个新粉丝你没关注', { n }), '去看看', () => openGroup('fan'));
+  const late = S.overdue(state, 7, Date.now()).length;
+  if (late) todo(T('{n} 个人关注满 7 天还没回关', { n: late }), '去看看', () => openGroup('noback', 7));
+  for (const m of S.milestones(state, Date.now()).slice(0, 3)) {
+    const name = [...m.u.name].length > 12 ? [...m.u.name].slice(0, 12).join('') + '…' : m.u.name;
+    todo(m.days ? T('{name} 关注你满 {n} 天', { name, n: m.days }) : T('{name} 关注你满 {n} 年', { name, n: m.years }), '去看看', () => openPerson(m.u.id));
   }
+  if (!list.length) out.push(el('p', { className: 'empty', textContent: T(!me ? '连上 X 后开始扫描。' : !state.based ? '第一次扫描先记下现状。下次扫描起，这里会写谁来了、谁走了。' : '扫过了，还没有人来，也没有人走。') }));
+  for (const d of list.slice(0, shownDays)) out.push(el('h2', { className: 'band', textContent: d.day === today ? T('{d}，今天', { d: date(d.day + 'T00:00') }) : date(d.day + 'T00:00') }), ledger(d));
   box.replaceChildren(...out);
   $('moreDays').hidden = list.length <= shownDays;
 }
+// 一天的来和走，左右两栏补齐
+function ledger(d, max = Infinity) {
+  const col = (type, cls, label) => {
+    const all = d[type].map(cell).filter(Boolean);
+    const cells = all.slice(0, max);
+    return [cells, el('div', { className: cls }, el('div', { className: 'sum' }, T(label), el('b', { textContent: all.length })), ...cells)];
+  };
+  const [a, left] = col('in', 'came', '来了');
+  const [b, right] = col('out', 'left', '走了');
+  for (let i = Math.min(a.length, b.length); i < Math.max(a.length, b.length); i++) (a.length < b.length ? left : right).append(el('div', { className: 'blank' }));
+  return el('div', { className: 'ledger' }, left, right);
+}
 
 // ---------- 名册 ----------
-const current = () => R.filterUsers(R.lists(state)[group], { q: $('q').value, blue: $('blue').value, sort: $('sort').value });
+const inGroup = () => (group === 'noback' && $('age').value ? S.overdue(state, +$('age').value, Date.now()) : R.lists(state)[group]);
+const current = () => R.filterUsers(inGroup(), { q: $('q').value, blue: $('blue').value, sort: $('sort').value });
 const batchAction = () => (group === 'fan' ? 'follow' : 'unfollow');
 
 function fact(u) {
@@ -355,7 +381,7 @@ function personRow(u) {
       renderBatch();
     } }),
     el('button', { type: 'button', className: 'who', onclick: () => openPerson(u.id) },
-      el('span', {}, el('strong', {}, el('span', { className: 'name', title: u.name, textContent: u.name }), u.blue ? blueTag() : ''), el('small', { textContent: fact(u) })),
+      el('span', {}, nameOf(u), el('small', { textContent: fact(u) })),
       el('span', {}, fansOf(u.followers), el('small', { textContent: sinceText(u) }))));
 }
 function renderBatch() {
@@ -377,6 +403,7 @@ function renderRoster() {
     b.firstChild.textContent = R.filterUsers(all[k], { blue: $('blue').value }).length;
   });
   const list = current();
+  $('age').hidden = group !== 'noback';
   $('note').textContent = T(!state.followingAt ? '' : group === 'fan' && !state.followersDone ? '粉丝列表没扫全，这里可能少人。' : group !== 'fan' && !state.followingDone ? '「正在关注」没扫全，这里可能少人。' : '');
   $('people').replaceChildren(...list.slice(0, shown).map(personRow));
   if (!list.length) $('people').append(el('li', { className: 'empty', textContent: T(!me || !state.followingAt ? '先回「今日」扫描一次。' : all[group].length ? '没有符合筛选的账号。' : '没有人。') }));
@@ -435,33 +462,145 @@ async function renderHot() {
   const list = hotPosts(posts, { hours, sort: $('hSort').value, maxFollowers: max, now });
   $('capture').checked = !!capture;
   $('hotNote').textContent = T('来自你刷到的 {n} 条帖子，不是全站', { n: posts.length }) + (max ? T('。只看 {n} 粉以下', { n: fmt(max) }) : '');
-  $('axisFrom').textContent = T('{t}前', { t: hours === 24 ? T('{n} 小时', { n: 24 }) : T('{n} 天', { n: hours / 24 }) });
   $('hotList').replaceChildren(...list.slice(0, 100).map((p) => {
-    const start = Math.max(0, 100 - ((now - p.postedAt) / (hours * 36e5)) * 100);
-    const end = 100 - ((now - p.seenAt) / (hours * 36e5)) * 100;
     const stale = now - p.seenAt > 2 * 36e5 && p.trend !== 'unknown' && p.trend !== 'off';
-    const bar = el('i');
-    bar.style.cssText = `margin-left:${start}%;width:${Math.max(0, end - start)}%`;
     return el('li', { className: 'hot' },
       el('div', { className: 'line' }, el('span', {}, el('strong', { textContent: p.name }), ' ', fansOf(p.followers)), el('b', { className: p.trend, textContent: stale ? T('{t}前{trend}', { t: ago(now - p.seenAt), trend: T(TREND[p.trend]) }) : T(TREND[p.trend]) })),
       el('p', { className: 'text', textContent: p.text }),
-      el('div', { className: 'span ' + p.trend }, bar),
       el('div', { className: 'line' }, el('small', { textContent: T('发了 {t}，{views} 曝光，{saves} 收藏', { t: ago(now - p.postedAt), views: fmt(p.views), saves: fmt(p.bookmarks) }) }),
         el('a', { href: `https://x.com/${encodeURIComponent(p.handle)}/status/${p.id}`, target: '_blank', rel: 'noopener', textContent: T('看原帖') })));
   }));
   if (!list.length) $('hotList').append(el('li', { className: 'empty', textContent: T(capture ? '去 X 上刷一会儿再回来看。' : '先勾选上面的记录开关，再去刷 X。') }));
 }
 
+// ---------- 统计 ----------
+let chosen = null; // 曲线上选中的那天；null 就是最近一次
+let statSeq = 0;
+const svg = (tag, attrs, ...kids) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) n.setAttribute(k, attrs[k]); n.append(...kids); return n; };
+function renderStats() {
+  renderCurve();
+  renderWeek();
+  const list = S.bouncers(state);
+  $('bounce').replaceChildren(...list.slice(0, 50).map((b) => {
+    const u = state.users[b.id];
+    return el('li', { className: 'row' }, el('button', { type: 'button', className: 'who', onclick: () => openPerson(u.id) },
+      el('span', {}, nameOf(u), el('small', { textContent: T('走了 {n} 次，回来 {m} 次', { n: b.outs, m: b.backs }) })),
+      el('span', {}, fansOf(u.followers), el('small', { textContent: T(state.known[u.id] ? '现在关注着你' : '现在没关注你') }))));
+  }));
+  if (!list.length) $('bounce').append(el('li', { className: 'empty', textContent: T('还没有走了又回来的人。') }));
+}
+function renderCurve() {
+  const pts = state.history;
+  const box = $('curve');
+  $('curveDay').replaceChildren();
+  if (pts.length < 2) {
+    box.replaceChildren(el('p', { className: 'empty', textContent: T(pts.length ? '已经记下第一天：{n} 粉丝。换一天再扫一次，就能画出曲线。' : '扫描后开始记粉丝总数，一天记一次。', { n: fmt(pts[0]?.n) }) }));
+    return;
+  }
+  const W = Math.max(240, box.clientWidth), H = 180, top = 12, bottom = 26;
+  const marks = S.ticks(Math.min(...pts.map((p) => p.n)), Math.max(...pts.map((p) => p.n)));
+  const label = (n) => n.toLocaleString(locale());
+  const left = 20 + Math.max(...marks.map((m) => label(m).length)) * 7 + 8, right = 20;
+  const [lo, hi] = [marks[0], marks.at(-1)];
+  const [t0, t1] = [pts[0].at, pts.at(-1).at];
+  const x = (t) => left + ((t - t0) / (t1 - t0)) * (W - left - right);
+  const y = (n) => top + (1 - (n - lo) / (hi - lo)) * (H - top - bottom);
+  const found = pts.findIndex((p) => p.at === chosen);
+  const at = found < 0 ? pts.length - 1 : found;
+  const line = svg('line', { class: 'cross', y1: top, y2: H - bottom });
+  const dot = svg('circle', { class: 'dot', r: 5 });
+  const chart = svg('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, tabindex: 0, role: 'slider', 'aria-label': T('粉丝总数，左右方向键选日子'), 'aria-valuemin': 1, 'aria-valuemax': pts.length },
+    ...marks.map((m) => svg('g', {}, svg('line', { class: 'grid', x1: left, x2: W - right, y1: y(m), y2: y(m) }), svg('text', { x: left - 8, y: y(m) + 4, 'text-anchor': 'end' }, label(m)))),
+    svg('text', { x: left, y: H - 6 }, date(t0)), svg('text', { x: W - right, y: H - 6, 'text-anchor': 'end' }, date(t1)),
+    line, svg('path', { class: 'trend', d: 'M' + pts.map((p) => `${x(p.at).toFixed(1)} ${y(p.n).toFixed(1)}`).join('L') }), dot);
+  const read = el('p', { className: 'read' });
+  const show = (i) => {
+    const p = pts[i];
+    const diff = i ? p.n - pts[i - 1].n : 0;
+    line.setAttribute('x1', x(p.at)); line.setAttribute('x2', x(p.at));
+    dot.setAttribute('cx', x(p.at)); dot.setAttribute('cy', y(p.n));
+    const change = !i ? T('第一次记录') : T(diff > 0 ? '比 {d}多 {n}' : diff < 0 ? '比 {d}少 {n}' : '和 {d}一样', { d: date(pts[i - 1].at), n: label(Math.abs(diff)) });
+    read.replaceChildren(el('b', { textContent: label(p.n) }), ' ', el('span', { className: 'dim', textContent: `${date(p.at)}${T('，')}${change}` }));
+    chart.setAttribute('aria-valuenow', i + 1);
+    chart.setAttribute('aria-valuetext', read.textContent);
+  };
+  const pick = (i) => {
+    chosen = i === pts.length - 1 ? null : pts[i].at;
+    sel = i;
+    show(i);
+    const d = R.days(state).find((v) => v.day === R.dayOf(pts[i].at));
+    const more = d && Math.max(d.in.length, d.out.length) > 5 && el('button', { type: 'button', className: 'wide', textContent: T('展开这天全部'), onclick: () => $('curveDay').replaceChildren(ledger(d)) });
+    $('curveDay').replaceChildren(...(d ? [ledger(d, 5), more || ''] : [el('p', { className: 'empty', textContent: T('这天没有记到谁来谁走。') })]));
+  };
+  let sel = at;
+  const near = (e) => { const px = e.clientX - chart.getBoundingClientRect().left; return pts.reduce((b, p, i) => (Math.abs(x(p.at) - px) < Math.abs(x(pts[b].at) - px) ? i : b), 0); };
+  chart.onpointermove = (e) => show(near(e));
+  chart.onpointerleave = () => show(sel);
+  chart.onclick = (e) => pick(near(e));
+  chart.onkeydown = (e) => {
+    const to = { ArrowLeft: sel - 1, ArrowDown: sel - 1, ArrowRight: sel + 1, ArrowUp: sel + 1, Home: 0, End: pts.length - 1 }[e.key];
+    if (to == null) return;
+    e.preventDefault();
+    pick(Math.min(pts.length - 1, Math.max(0, to)));
+  };
+  box.replaceChildren(read, chart);
+  pick(at);
+}
+
+// 周小结图：固定白底 1200×675，直接能发
+async function renderWeek() {
+  const seq = ++statSeq;
+  $('weekBox').hidden = !state.based;
+  $('weekNone').hidden = state.based;
+  if (!state.based) return;
+  const now = Date.now();
+  const replies = await db.repliesSince(me?.viewerId || '', S.weekStart(now)).catch(() => []);
+  const icon = new Image();
+  icon.src = '../icons/128.png';
+  await icon.decode().catch(() => {});
+  if (seq !== statSeq || view !== 'stats') return;
+  const w = S.week(state, replies, now);
+  const c = $('week').getContext('2d');
+  const text = (s, x, y, size, color, { bold = false, align = 'left', max = 520 } = {}) => {
+    c.font = `${bold ? 700 : 400} ${size}px "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif`;
+    c.fillStyle = color;
+    c.textAlign = align;
+    c.fillText(s, x, y, max);
+  };
+  const [ink, dim, blue, red] = ['#15171A', '#646A73', '#1B55C4', '#C0281B'];
+  c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, 1200, 675);
+  c.fillStyle = ink; c.fillRect(0, 0, 1200, 120);
+  text(T('这一周，谁来谁走'), 60, 78, 48, '#FFFFFF', { bold: true, max: 640 });
+  text(`${date(w.from)} – ${date(now)}`, 1140, 76, 32, '#C9CDD3', { align: 'right', max: 420 });
+  c.fillStyle = red; c.fillRect(594, 120, 4, 380); c.fillRect(602, 120, 4, 380);
+  text(T('来了'), 60, 200, 44, ink, { bold: true });
+  text(w.in.toLocaleString(locale()), 54, 430, 220, blue, { bold: true, max: 500 });
+  text(T('走了'), 660, 200, 44, ink, { bold: true });
+  text(w.out.toLocaleString(locale()), 654, 430, 220, red, { bold: true, max: 480 });
+  c.fillStyle = '#E2E4E8'; c.fillRect(0, 500, 1200, 2);
+  if (state.counts) text(T('现在 {n} 粉丝', { n: state.counts.followers.toLocaleString(locale()) }), 60, 570, 36, ink, { bold: true });
+  if (w.top) text(T('回我最多：{who}，{n} 次', { who: '@' + w.top.u.handle, n: w.top.n }), 60, 626, 30, dim, { max: 700 });
+  text(T('往来簿 for X'), 1140, 626, 30, dim, { align: 'right', max: 320 });
+  if (icon.naturalWidth) c.drawImage(icon, 1084, 530, 56, 56);
+  $('week').ariaLabel = T('最近 7 天：来了 {a} 人，走了 {b} 人', { a: w.in, b: w.out });
+}
+const weekBlob = () => new Promise((r) => $('week').toBlob(r, 'image/png'));
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  el('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 // ---------- 设置 ----------
 function renderSettings() {
   const kept = Object.keys(state.keep).map((id) => state.users[id]).filter(Boolean);
-  $('kept').replaceChildren(...kept.map((u) => el('li', { className: 'row' }, el('button', { type: 'button', className: 'who', onclick: () => openPerson(u.id) }, el('span', {}, el('strong', {}, el('span', { className: 'name', title: u.name, textContent: u.name })), el('small', { textContent: '@' + u.handle }))), el('button', { type: 'button', textContent: T('移出'), ariaLabel: T('移出 {name}', { name: u.name }), disabled: busy, onclick: () => toggleKeep(u.id) }))));
+  $('kept').replaceChildren(...kept.map((u) => el('li', { className: 'row' }, el('button', { type: 'button', className: 'who', onclick: () => openPerson(u.id) }, el('span', {}, nameOf(u), el('small', { textContent: '@' + u.handle }))), el('button', { type: 'button', textContent: T('移出'), ariaLabel: T('移出 {name}', { name: u.name }), disabled: busy, onclick: () => toggleKeep(u.id) }))));
   if (!kept.length) $('kept').append(el('li', { className: 'empty', textContent: T('还没有。在个人页点「批量取关时跳过」，就会加到这里。') }));
   if (document.activeElement !== $('cool')) $('cool').value = cool;
-  $('cool').disabled = $('wipe').disabled = busy;
+  $('cool').disabled = $('wipe').disabled = $('backup').disabled = $('restore').disabled = busy;
 }
 
-const RENDER = { consent() {}, today: renderToday, roster: renderRoster, person: renderPerson, hot: renderHot, settings: renderSettings };
+const RENDER = { consent() {}, today: renderToday, roster: renderRoster, person: renderPerson, stats: renderStats, hot: renderHot, settings: renderSettings };
 const render = () => RENDER[view]();
 
 // ---------- 语言 ----------
@@ -480,30 +619,33 @@ function useLang(setting) {
 }
 
 // ---------- 事件 ----------
-for (const b of document.querySelectorAll('nav button')) b.onclick = () => { if (!busy) say(''); go(b.dataset.go, true); };
+for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
+  if (!busy) say('');
+  // 每次从别的页进名册，筛选都从「全部」开始
+  if (b.dataset.go === 'roster' && !busy && view !== 'roster' && !(view === 'person' && from === 'roster') && ($('blue').value || $('age').value)) { $('blue').value = $('age').value = ''; picked.clear(); }
+  go(b.dataset.go, true);
+};
 $('agree').onclick = async () => { await store.set({ consent: Date.now() }); say(''); };
-$('openSettings').onclick = () => go('settings', true);
 
 // 赞赏码：放了 src/reward.png 才显示这一块
 const showReward = () => { $('reward').hidden = !$('rewardImg').naturalWidth; };
 $('rewardImg').onload = $('rewardImg').onerror = showReward;
 showReward();
-$('backToday').onclick = () => go('today', true);
 $('back').onclick = () => { go(from, true); scrollTo(0, fromY); };
 $('moreDays').onclick = () => { shownDays += 14; render(); };
 $('scan').onclick = async () => {
   const to = $('scan').dataset.go;
-  if (!to) return scan();
+  if (!to) return scan(true);
   const t = await findTab();
   if (to === 'open' || !t) await chrome.tabs.create({ url: 'https://x.com/home' });
   else if (to === 'login') await chrome.tabs.update(t.id, { url: 'https://x.com/login', active: true });
   else await chrome.tabs.reload(t.id);
 };
+$('scanFull').onclick = () => scan();
 $('stop').onclick = () => { $('progressText').textContent = T('正在停止…'); stopWork?.(); };
 const refilter = () => { shown = 100; if (!busy) picked.clear(); render(); };
-for (const id of ['q', 'blue', 'sort']) $(id).oninput = refilter;
+for (const id of ['q', 'blue', 'sort', 'age']) $(id).oninput = refilter;
 $('morePeople').onclick = () => { shown += 100; render(); };
-$('blue').onchange = () => store.set({ blue: $('blue').value });
 
 $('cap').onchange = async () => {
   const a = batchAction();
@@ -533,9 +675,7 @@ $('pick').onclick = () => {
 $('bulk').onclick = () => askAct([...picked], batchAction(), true);
 $('csv').onclick = () => {
   const rows = current().map((u) => [u.handle, u.name, T(u.blue ? '是' : '否'), u.followers, u.following, u.bio, state.notes[u.id], `https://x.com/${u.handle}`]);
-  const url = URL.createObjectURL(new Blob([R.toCsv([['用户名', '昵称', '蓝V', '粉丝', '正在关注', '简介', '备注', '主页'].map((x) => T(x)), ...rows])], { type: 'text/csv' }));
-  el('a', { href: url, download: `${T('往来簿')}-${T(GROUPS[group])}-${R.dayOf(Date.now())}.csv` }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  download(new Blob([R.toCsv([['用户名', '昵称', '蓝V', '粉丝', '正在关注', '简介', '备注', '主页'].map((x) => T(x)), ...rows])], { type: 'text/csv' }), `${T('往来簿')}-${T(GROUPS[group])}-${R.dayOf(Date.now())}.csv`);
 };
 $('pNote').oninput = () => {
   const v = $('pNote').value;
@@ -544,7 +684,40 @@ $('pNote').oninput = () => {
   if (me) save();
 };
 for (const id of ['hSize', 'hHours', 'hSort']) $(id).oninput = renderHot;
+$('analyticsZh').onchange = (e) => store.set({ analyticsZh: e.target.checked });
 $('capture').onchange = (e) => store.set({ capture: e.target.checked }).then(renderHot);
+$('weekSave').onclick = async () => download(await weekBlob(), `${T('往来簿')}-${R.dayOf(Date.now())}.png`);
+$('weekCopy').onclick = async () => {
+  try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': weekBlob() })]); say(T('图片已复制，去 X 发帖框里粘贴')); } catch { say(T('复制失败，用「下载图片」吧'), true); }
+};
+let wide = innerWidth;
+addEventListener('resize', () => { if (view === 'stats' && innerWidth !== wide) renderCurve(); wide = innerWidth; });
+$('backup').onclick = async () => {
+  const data = B.make(await store.get(), await db.allPosts(), await db.allReplies(), Date.now());
+  if (!Object.keys(data.accounts).length) return say(T('还没有数据可以备份，先扫描一次'), true);
+  download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `${T('往来簿')}-${T('备份')}-${R.dayOf(Date.now())}.json`);
+  say(T('备份已下载'));
+};
+$('restore').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const f = $('file').files[0];
+  $('file').value = '';
+  if (!f || busy) return;
+  say('');
+  const d = B.read(await f.text());
+  if (!d) return say(T('这不是往来簿的备份文件，或者文件坏了'), true);
+  const who = Object.keys(d.accounts).length;
+  if (!(await confirmBox(T('从备份恢复？'), T('备份时间 {t}，有 {n} 个账号的记录。这些账号现在的名单、来往记录和备注会被备份替换，刷到的帖子会合并。', { t: when(d.at), n: who }), T('恢复'))) || busy) return;
+  await store.set({ ...d.settings, ...Object.fromEntries(Object.entries(d.accounts).map(([id, s]) => ['state_' + id, s])) });
+  await db.restore(d.posts, d.replies);
+  if (d.settings.caps) caps = d.settings.caps;
+  chosen = null;
+  picked.clear();
+  await connect();
+  if (me) state = R.withGap({ ...R.emptyState(), ...(await store.get(stateKey()))[stateKey()] });
+  render();
+  say(T('恢复好了'));
+};
 $('wipe').onclick = async () => {
   if (busy || !(await confirmBox(T('清空本机数据？'), T('名单、来往记录、备注、设置和刷到的帖子都会删除，不能恢复。'), T('清空')))) return;
   await store.clear();
@@ -553,6 +726,7 @@ $('wipe').onclick = async () => {
   caps = { follow: R.CAP_DEFAULT, unfollow: R.CAP_DEFAULT };
   cool = R.COOL_DEFAULT;
   coolUntil = 0;
+  chosen = null;
   $('blue').value = '';
   me = null;
   state = R.emptyState();
@@ -569,6 +743,7 @@ store.onChanged.addListener((c) => {
     go('today', true);
     connect();
   }
+  if (c.analyticsZh) $('analyticsZh').checked = !!c.analyticsZh.newValue;
   if (c.cool) cool = c.cool.newValue ?? R.COOL_DEFAULT;
   if (me && c[coolKey()]) { coolUntil = c[coolKey()].newValue || 0; if (view === 'roster') renderBatch(); }
 });
@@ -577,12 +752,13 @@ chrome.tabs.onActivated.addListener(connect);
 chrome.tabs.onUpdated.addListener((_, c, t) => c.status === 'complete' && t.url?.startsWith('https://x.com/') && connect());
 chrome.tabs.onRemoved.addListener(connect);
 db.prune().catch(console.error);
-const saved = await store.get(['caps', 'blue', 'cool', 'consent', 'lang']);
+const saved = await store.get(['caps', 'cool', 'consent', 'lang', 'analyticsZh']);
 agreed = !!saved.consent;
 useLang(saved.lang);
 document.body.hidden = false;
 caps = { ...caps, ...saved.caps };
 cool = saved.cool ?? R.COOL_DEFAULT;
-$('blue').value = saved.blue || '';
+store.remove('blue'); // 旧版会记住蓝 V 筛选
+$('analyticsZh').checked = !!saved.analyticsZh;
 go('today');
 connect();

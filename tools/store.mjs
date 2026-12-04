@@ -30,7 +30,8 @@ function demo() {
     return id;
   };
   const fill = (n, tag) => Array.from({ length: n }, (_, i) => add(`示例 ${tag}${i + 1}`, `demo_${tag}_${i + 1}`, 500 + i));
-  const s = { users, followingIds: [], followingAt: NOW, followingDone: true, followerIds: [], followersAt: NOW, followersDone: true, based: true, known: {}, lost: {}, keep: {}, notes: {}, met: {}, events: [], counts: { followers: 1842, following: 466 } };
+  const s = { users, followingIds: [], followingAt: NOW, followingDone: true, followerIds: [], followersAt: NOW, followersDone: true, based: true, known: {}, lost: {}, keep: {}, notes: {}, met: {}, events: [], counts: { followers: 1842, following: 466 }, unseen: 0,
+    history: [[41, 1706], [36, 1712], [31, 1709], [26, 1731], [21, 1748], [17, 1744], [13, 1779], [9, 1802], [6, 1825], [3, 1836], [2, 1839], [1, 1840], [0, 1842]].map(([d, n]) => ({ at: NOW - d * day, n })) };
   const ev = (id, ago, type) => s.events.push({ id, at: NOW - ago * day, type });
 
   const zhou = add('老周聊产品', 'laozhou_demo', 5480);
@@ -50,8 +51,9 @@ function demo() {
   for (const id of s.followerIds) { s.known[id] = true; users[id].followsMe = true; }
   for (const id of s.followingIds) users[id].iFollow = true;
   for (const id of Object.keys(users)) s.met[id] = NOW - 27 * day;
+  s.gap = s.counts.followers - s.followerIds.length;
   s.lost = { [zhou]: { at: NOW, confirmed: true }, [ye]: { at: NOW, confirmed: false }, [qiang]: { at: NOW - day, confirmed: true } };
-  ev(zhou, 27, 'follow'); ev(zhou, 26, 'in'); ev(momo, 41, 'out');
+  ev(zhou, 27, 'follow'); ev(zhou, 26, 'in'); ev(momo, 41, 'out'); ev(seven, 38, 'out'); ev(mumu, 36, 'out'); ev(qiang, 34, 'out'); ev(qiang, 20, 'in');
   noback.slice(1, 5).forEach((id, i) => ev(id, 3 + i * 4, 'follow'));
   ev(seven, 1, 'in'); ev(mumu, 1, 'in'); ev(qiang, 1, 'out');
   for (const id of [momo, aze, hippo, lin]) ev(id, 0, 'in');
@@ -63,7 +65,7 @@ function demo() {
   const tab = { id: 1, url: 'https://x.com/home', status: 'complete' };
   window.chrome = {
     runtime: {}, i18n: { getUILanguage: () => (en ? 'en-US' : 'zh-CN') },
-    storage: { local: { get: async (k) => structuredClone(Object.fromEntries([k].flat().map((x) => [x, data[x]]).filter((x) => x[1] !== undefined))), set: async (o) => void Object.assign(data, o), onChanged: none } },
+    storage: { local: { get: async (k) => structuredClone(Object.fromEntries([k].flat().map((x) => [x, data[x]]).filter((x) => x[1] !== undefined))), set: async (o) => void Object.assign(data, o), remove: async (k) => void delete data[k], onChanged: none } },
     tabs: { query: async () => [tab], get: async () => tab, onActivated: none, onUpdated: none, onRemoved: none,
       connect: () => { let cb; return { onMessage: { addListener: (f) => (cb = f) }, onDisconnect: none, disconnect() {}, postMessage: () => setTimeout(() => cb({ type: 'done', result: { ok: true, viewerId: '999', handle: 'me_demo' } })) }; } },
   };
@@ -77,6 +79,7 @@ function demo() {
       post('3', noback[5], '我用一个周末把书房改成了录音棚，总共 860 块', 22, 730, [[12, 86000], [0.5, 91000]]),
       post('4', aze, '别再收藏提示词了，说说我只留下的三条', 3, 288, [[1.5, 6000], [0.1, 16000]]),
     ]) for (const [ago, views] of snaps) await db.savePosts([{ ...p, views }], NOW - ago * h);
+    for (const [i, age] of [20, 50, 90].entries()) await db.savePosts([{ id: 'r' + i, uid: lin, toMe: '999', text: '', postedAt: NOW - age * h }], NOW);
     await db.savePosts([{ id: '9', uid: zhou, toMe: '999', text: tr('同意，需求文档最怕写给自己看'), postedAt: NOW - 15 * day }], NOW);
   };
 }
@@ -87,6 +90,8 @@ const SHOTS = {
   '3-batch': ['批量处理，<br>上限你定', '单次数量和冷却时间自己设，<br>动手前先确认，随时能停。', `go('roster');await t(300);d.getElementById('pick').click();await t(100);d.getElementById('bulk').click()`],
   '4-person': ['每个人，<br>都有来往经过', '哪天关注，哪天走的，<br>再写句只有你看得到的备注。', `[...d.querySelectorAll('.ledger .left button')].find(b=>/老周|Leo/.test(b.textContent)).click()`],
   '5-hot': ['刷到的帖子，<br>还在涨吗', '只统计你自己刷到的，不是全站。<br>默认不记录，打开才记。', `go('hot')`],
+  '6-stats': ['粉丝涨跌，<br>点开看是谁', '每次扫描记下总数，连成一条线。<br>点某一天，看谁来谁走。', `go('stats')`],
+  '7-week': ['一周小结，<br>一张图发出去', '来了几个，走了几个，谁回你最多。<br>走了又回来的人也记着。', `go('stats');await t(500);d.getElementById('weekBox').previousElementSibling.previousElementSibling.scrollIntoView();await t(200)`],
 };
 const EN = {
   '1-today': ['Who came,<br>who left', 'One scan, one page.<br>New on the left, gone on the right.'],
@@ -94,6 +99,8 @@ const EN = {
   '3-batch': ['Batches with<br>your limits', 'Set the batch size and cooldown. Confirm first, stop any time.'],
   '4-person': ['A history for<br>every person', 'When they followed, when they left, and a note only you can see.'],
   '5-hot': ['Is that post<br>still rising?', 'Only posts you have seen, not all of X. Off until you turn it on.'],
+  '6-stats': ['Your follower<br>count, by day', 'Each scan saves the total. Pick a day to see who came and who left.'],
+  '7-week': ['Your week in<br>one image', 'New followers, unfollows, and who replied to you most. Ready to post.'],
 };
 const FONT = `font-family:"PingFang SC","Noto Sans SC",sans-serif`;
 const shotPage = ([title, sub, js], en) => `<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0;width:1280px;height:800px;overflow:hidden;background:#fff;color:#15171A;${FONT}}

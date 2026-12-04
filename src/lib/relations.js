@@ -18,6 +18,9 @@ export const emptyState = () => ({
   met: {}, // id -> 第一次扫到的时间
   events: [], // { id, at, type }，type：in 来了、out 走了、follow 我关注、unfollow 我取关
   counts: null, // X 显示的 { followers, following }
+  history: [], // 粉丝总数 { at, n }，一天一条
+  gap: null, // 完整扫描时，X 显示的总数比扫到的多几个
+  unseen: 0, // 快速扫描后对不上的人数：负数是走了，正数是来了
 });
 
 export function dayOf(t) {
@@ -66,7 +69,8 @@ export function applyFollowing(prev, users, { complete, now }) {
 }
 
 // 粉丝列表只能靠「不见了」推断，所以：没扫全不推断；第一次不见标为待确认；我关注的人交给上面那个函数判断
-export function applyFollowers(prev, users, { complete, now }) {
+// quick：只翻了最前面几页，名单本来扫全过，就还算全
+export function applyFollowers(prev, users, { complete, now, quick = false }) {
   const s = structuredClone(prev);
   const seen = new Set(users.map((u) => u.id));
   for (const u of users) {
@@ -84,14 +88,24 @@ export function applyFollowers(prev, users, { complete, now }) {
     }
     s.based = true;
   }
-  s.followerIds = complete ? [...seen] : [...new Set([...s.followerIds, ...seen])];
+  s.followerIds = complete ? [...seen] : [...new Set(quick ? [...seen, ...s.followerIds] : [...s.followerIds, ...seen])];
   s.followersAt = now;
-  s.followersDone = complete;
+  s.followersDone = complete || (quick && prev.followersDone);
   return prune(s);
 }
 
 // X 给的总数包含已冻结的账号，允许少 3%
 export const isComplete = (end, got, expected) => !!end && expected != null && got >= Math.floor(expected * 0.97);
+
+// X 显示的总数和扫到的人数本来就差几个（比如被冻结的账号）。完整扫描时记下差多少，快速扫描后再比，多出来的差额就是没认出来的人
+const gapOf = (s) => (s.counts ? s.counts.followers - Object.keys(s.known).length : null);
+export const withGap = (s) => (s.gap == null && s.followersDone ? { ...s, gap: gapOf(s) } : s); // 老版本存的数据没有这一项
+export const canQuick = (s) => s.based && s.followersDone && s.gap != null;
+export function reconcile(s, followers, full) {
+  const now = followers == null ? null : followers - Object.keys(s.known).length;
+  if (full) return { ...s, gap: now, unseen: 0 };
+  return { ...s, unseen: now == null || s.gap == null ? s.unseen : now - s.gap };
+}
 
 function prune(s) {
   s.events = s.events.slice(-5000);

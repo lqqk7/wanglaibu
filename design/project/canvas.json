@@ -34,8 +34,16 @@
    "title": "一个人",
    "is_interactive": true
   },
-  "Hot.dc.html": {
+  "Stats.dc.html": {
    "x": 1440,
+   "y": 0,
+   "w": 400,
+   "h": 1200,
+   "title": "统计",
+   "is_interactive": true
+  },
+  "Hot.dc.html": {
+   "x": 1920,
    "y": 0,
    "w": 400,
    "h": 860,
@@ -43,15 +51,15 @@
    "is_interactive": true
   },
   "Settings.dc.html": {
-   "x": 1920,
+   "x": 2400,
    "y": 0,
    "w": 400,
-   "h": 1160,
+   "h": 1440,
    "title": "设置",
    "is_interactive": true
   },
   "Consent.dc.html": {
-   "x": 2400,
+   "x": 2880,
    "y": 0,
    "w": 400,
    "h": 960,
@@ -63,6 +71,7 @@
   "Main.dc.html",
   "Roster.dc.html",
   "Person.dc.html",
+  "Stats.dc.html",
   "Hot.dc.html",
   "Settings.dc.html",
   "Consent.dc.html"

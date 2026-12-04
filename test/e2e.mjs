@@ -18,7 +18,7 @@ const people = new Map();
 for (let i = 1; i <= 120; i++) people.set(i, { iFollow: i <= 70, followsMe: i > 20, blue: i % 3 === 0, bio: i === 1 ? '<img src=x onerror=alert(1)>' : '简介' });
 people.get(3).name = '徐老师的AI工具铺｜Agent 实战与 AI 落地，名字特别特别长';
 // 1-20 未回关我；21-70 互关；71-120 我未回关
-const calls = { destroy: [], create: [], direct404: 0, limited: 0 };
+const calls = { destroy: [], create: [], direct404: 0, fans: 0, limited: 0 };
 let failNext = null;
 const page = `<!doctype html><title>X</title><body style="margin:0"><a data-testid="AppTabBar_Profile_Link" href="/me_test">我</a>
 <div data-testid="primaryColumn"><section><div id="list"></div></section></div><script src="/client-web/main.js"></script>`;
@@ -37,7 +37,7 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
   const vars = JSON.parse(u.searchParams.get('variables') || '{}');
   const op = u.pathname.split('/').at(-1);
   const list = (keep, size) => {
-    const ids = [...people.keys()].filter((i) => people.get(i)[keep]);
+    const ids = [...people.keys()].filter((i) => people.get(i)[keep]).sort((a, b) => (people.get(b).at || 0) - (people.get(a).at || 0)); // 新的在前
     const at = Number((vars.cursor || '').split('|')[1] || 0);
     const next = at + size;
     return json(userPage(ids.slice(at, next).map((i) => user(i, people.get(i))), next >= ids.length ? `0|${next}` : `c|${next}`));
@@ -45,6 +45,7 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
   if (u.pathname === '/client-web/main.js') return res.writeHead(200, { 'content-type': 'text/javascript' }).end(main);
   if (op === 'Following') return req.headers['x-csrf-token'] === 'csrf' ? list('iFollow', 50) : json({}, 403);
   if (op === 'Followers') {
+    calls.fans++;
     if (!req.headers['x-client-transaction-id']) { calls.direct404++; return json({}, 404); }
     if (vars.cursor && !calls.limited++) return json({}, 429, { 'x-rate-limit-reset': String(Math.ceil(Date.now() / 1000) + 2) });
     return list('followsMe', 20);
@@ -108,7 +109,7 @@ try {
   const p = await newPage(`chrome-extension://${id}/src/panel.html`, 400, 780);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 400, height: 760, deviceScaleFactor: 2, mobile: false }, p.sessionId);
   const click = (sel) => p.run(`document.querySelector(${JSON.stringify(sel)}).click()`);
-  const scan = async () => { await click('#scan'); await p.until("!document.getElementById('scan').hidden", '扫描结束', 90000); return p.run("document.getElementById('message').textContent"); };
+  const scan = async (quick) => { await click(quick || (await p.run("document.getElementById('scanFull').hidden")) ? '#scan' : '#scanFull'); await p.until("!document.getElementById('scan').hidden", '扫描结束', 90000); return p.run("document.getElementById('message').textContent"); };
   const confirm = async (yes = true) => { await p.until("document.getElementById('confirm').open", '确认框'); await click(yes ? '#confirmYes' : '#confirm button'); };
 
   const text = (sel) => p.run(`document.querySelector(${JSON.stringify(sel)}).textContent`);
@@ -151,6 +152,7 @@ try {
   assert.equal(await p.run("document.querySelectorAll('#people img').length"), 0);
   step('首次扫描只记现状：没回关我 20，我没回关 50，互关 50；中途 429 自动等待');
 
+  people.get(30).name = '用户30，名字特别特别特别特别特别长';
   people.get(30).followsMe = false; // 互关的人取关我
   people.get(100).followsMe = false; // 单向粉丝取关我
   people.set(121, { iFollow: false, followsMe: true, blue: false }); // 新粉丝
@@ -160,7 +162,9 @@ try {
   assert.deepEqual(await p.run("[...document.querySelectorAll('.ledger .sum b')].map(b => b.textContent)"), ['2', '2']);
   assert.match(await text('.came'), /用户5你也关注了 TA/);
   assert.match(await text('.came'), /用户121你没关注 TA/);
-  assert.match(await text('.left'), /用户30你还关注着 TA/);
+  assert.ok(await p.run("(()=>{const b=[...document.querySelectorAll('.left button')].find(x=>/用户30/.test(x.textContent));const n=b.querySelector('.name'),v=b.querySelector('.v').getBoundingClientRect();return n.scrollWidth>n.clientWidth&&v.left>=n.getBoundingClientRect().right&&v.right<=b.getBoundingClientRect().right&&v.width>10})()"), '今日：长名字省略，蓝 V 图标完整');
+  assert.equal(await p.run("document.querySelectorAll('.came .v').length"), 0);
+  assert.match(await text('.left'), /用户30，名字特别特别特别特别特别长你还关注着 TA/);
   assert.match(await text('.left'), /用户100待下次扫描确认/);
   assert.match(await text('.todo'), /1 个新粉丝/);
   await p.shot('1-今日');
@@ -219,25 +223,29 @@ try {
   assert.ok(rows.every((t) => /\d+日前关注$/.test(t)), '第一次扫描就有的，写某日前关注');
   await click('#pick');
   assert.equal(await checked(), Math.min(3, blues));
-  assert.equal(await p.run("chrome.storage.local.get('blue').then(x=>x.blue)"), 'yes');
   await p.shot('3-仅蓝V');
   await p.run('setTimeout(() => location.reload(), 50), 1');
   await sleep(1000);
-  await p.until("document.getElementById('blue')?.value === 'yes' && !document.getElementById('scan').disabled", '重开后还记着');
+  await p.until("document.getElementById('blue')?.value === '' && !document.getElementById('scan').disabled", '重开后是全部');
   await tab('roster');
   await pickGroup(2);
-  assert.equal(await p.run(groupSize), blues);
+  assert.equal(await p.run(groupSize), before);
+  await pickBlue('yes');
+  await click('#people .who');
+  await click('#back');
+  assert.equal(await p.run(groupSize), blues, '看完一个人返回，筛选还在');
+  await tab('today');
+  await tab('roster');
+  assert.equal(await p.run(groupSize), before, '从别的页进名册，回到全部');
   await pickBlue('no');
   assert.equal(await checked(), 0);
   assert.equal(await p.run(groupSize), before - blues);
   assert.ok(await p.run("[...document.querySelectorAll('#people li')].every(e=>!e.textContent.includes('蓝 V') && !e.querySelector('.v'))"));
   await click('#pick');
   assert.equal(await checked(), 3);
-  assert.equal(await p.run("chrome.storage.local.get('blue').then(x=>x.blue)"), 'no');
   await p.shot('3-仅非蓝V');
   await pickBlue('');
   assert.equal(await p.run(groupSize), before);
-  assert.equal(await p.run("chrome.storage.local.get('blue').then(x=>x.blue)"), '');
   await click('#pick');
   const names = () => p.run("[...document.querySelectorAll('#people strong')].map(e=>e.textContent)");
   const setSort = (v) => p.run(`(()=>{const b=document.getElementById('sort');b.value='${v}';b.dispatchEvent(new Event('input'))})()`);
@@ -386,7 +394,7 @@ try {
   step('在火：收录、热度判断、小号筛选正常，广告不收录');
 
   await tab('today');
-  await p.run("document.getElementById('openSettings').click()");
+  await tab('settings');
   await p.until("document.getElementById('rewardImg').complete", '赞赏码读取');
   assert.equal(await p.run("document.getElementById('reward').hidden"), !existsSync(root + '/src/reward.png'));
   await p.run("document.getElementById('reward').scrollIntoView()");
@@ -397,34 +405,144 @@ try {
   await p.until("!document.getElementById('reward').hidden", '有图时显示赞赏');
   step('赞赏：有图才显示，没图整块隐藏');
 
+  // 快速扫描：补 60 个老粉丝，让名单长到不用翻完
+  for (let i = 201; i <= 260; i++) people.set(i, { iFollow: false, followsMe: true, blue: false });
   await tab('today');
-  await click('#openSettings');
+  assert.equal(await scan(), '扫描完成。');
+  const slow = calls.fans;
+  people.set(301, { iFollow: false, followsMe: true, blue: true, at: 9, name: '用户301' });
+  people.get(250).followsMe = false; // 没关注的人走了，快速扫描认不出来
+  await sleep(300);
+  calls.fans = 0;
+  assert.equal(await text('#scan'), '快速扫描');
+  assert.equal(await scan(true), '快速扫描完成。');
+  assert.ok(calls.fans <= 4, '快速扫描翻了 ' + calls.fans + ' 页');
+  assert.match(await text('.came'), /用户301/);
+  assert.doesNotMatch(await text('.left'), /用户250/);
+  assert.match(await text('#days'), /有 1 人走了，快速扫描认不出是谁/);
+  await p.shot('7-快速扫描');
+  await p.run("[...document.querySelectorAll('.todo')].find(b=>/认不出/.test(b.textContent)).click()");
+  await sleep(300);
+  await p.until("!document.getElementById('scan').hidden", '提醒里点完整扫描', 90000);
+  assert.match(await text('.left'), /用户250/);
+  assert.doesNotMatch(await text('#days'), /认不出/);
+  step('快速扫描：翻到老粉丝就停，总数对不上会提醒，完整扫描补上');
+
+  // 把记录拨早，造出几天的历史
+  await p.run(`(async()=>{const k='state_${ME}';const s=(await chrome.storage.local.get(k))[k];const D=864e5,n=Date.now();s.history=[[40,90],[30,96],[21,93],[12,110],[5,131],[1,158],[0,s.counts.followers]].map(([d,v])=>({at:n-d*D,n:v}));
+    for(const id in s.met)s.met[id]-=8*D;const m=s.followingIds.filter(i=>s.known[i]);s.events.unshift({id:m[5],at:n-100*D,type:'in'},{id:m[1],at:n-20*D,type:'in'},{id:m[1],at:n-18*D,type:'out'},{id:m[1],at:n-5*D,type:'in'},{id:'301',at:n-D,type:'in'});s.events.sort((a,b)=>a.at-b.at);await chrome.storage.local.set({[k]:s});setTimeout(()=>location.reload(),50)})()`);
+  await sleep(1000);
+  await p.until("/个人关注满 7 天还没回关/.test(document.getElementById('days').textContent)", '回关期限提醒');
+  assert.match(await text('#days'), /关注你满 100 天/);
+  await p.shot('7-提醒');
+  await p.run("[...document.querySelectorAll('.todo')].find(b=>/满 7 天/.test(b.textContent)).click()");
+  const lateN = await p.run("document.querySelectorAll('#people li.row').length");
+  assert.ok(lateN > 0);
+  assert.equal(await p.run("document.getElementById('age').value"), '7');
+  await p.shot('7-回关期限');
+  await pickGroup(3);
+  assert.equal(await p.run("document.getElementById('age').hidden"), true);
+  await pickGroup(2);
+  await p.run("(()=>{const b=document.getElementById('age');b.value='30';b.dispatchEvent(new Event('input'))})()");
+  assert.equal(await p.run("document.querySelectorAll('#people li.row').length"), 0);
+  await p.run("(()=>{const b=document.getElementById('age');b.value='';b.dispatchEvent(new Event('input'))})()");
+  step('回关期限：今日提醒，点进去只剩满 7 天没回关的；互关满 100 天有提醒');
+
+  await tab('stats');
+  await p.until("document.querySelector('#curve .trend') && document.getElementById('week').ariaLabel", '统计页');
+  assert.match(await text('#bounce'), /走了 1 次，回来 1 次/);
+  const nowRead = await text('.read');
+  await p.run("document.querySelector('#curve svg').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft'}))");
+  assert.notEqual(await text('.read'), nowRead);
+  assert.match(await text('.read'), /^158/);
+  assert.match(await text('#curveDay'), /用户301/);
+  await p.run("(()=>{const s=document.querySelector('#curve svg'),r=s.getBoundingClientRect();s.dispatchEvent(new MouseEvent('click',{clientX:r.left+60,clientY:r.top+50}))})()");
+  assert.match(await text('.read'), /^90/);
+  await p.run("document.querySelector('#curve svg').dispatchEvent(new KeyboardEvent('keydown',{key:'End'}))");
+  await p.shot('7-统计');
+  await p.run("document.getElementById('week').scrollIntoView()");
+  await p.shot('7-统计下');
+  if (shots) writeFileSync(shots + '/7-小结图.png', Buffer.from((await p.run("document.getElementById('week').toDataURL()")).split(',')[1], 'base64'));
+  step('统计：粉丝曲线能点能按方向键，看得到当天谁来谁走；走了又回来；周小结图');
+
+  // 备份：导出，清掉备注，再恢复
+  await tab('settings');
+  await p.run("window.files=[];URL.createObjectURL=(b)=>(files.push(b),'blob:x');HTMLAnchorElement.prototype.click=function(){window.lastName=this.download}");
+  await click('#backup');
+  await said(/备份已下载/, '导出备份');
+  assert.match(await p.run('lastName'), /^往来簿-备份-.*\.json$/);
+  const putFile = (js) => p.run(`(async()=>{const t=new DataTransfer();t.items.add(new File([${js}],'b.json'));const f=document.getElementById('file');f.files=t.files;f.dispatchEvent(new Event('change'))})()`);
+  await putFile("'乱写的'");
+  await said(/不是往来簿的备份/, '坏文件');
+  const key = 'state_' + ME;
+  const stateOf = () => p.run(`chrome.storage.local.get('${key}').then(r=>JSON.stringify(Object.entries(r['${key}']).sort()))`);
+  const backed = await stateOf();
+  await p.run(`(async()=>{const s=(await chrome.storage.local.get('${key}'))['${key}'];s.notes={};s.events=[];await chrome.storage.local.set({'${key}':s})})()`);
+  await putFile('files[0]');
+  await p.until("document.getElementById('confirm').open", '恢复确认');
+  await p.shot('7-恢复确认');
+  await confirm();
+  await said(/恢复好了/, '恢复');
+  assert.deepEqual(JSON.parse(await stateOf()).map(([k, v]) => [k, JSON.stringify(v).length]), JSON.parse(backed).map(([k, v]) => [k, JSON.stringify(v).length]));
+  assert.match(await stateOf(), /约了年后聊/);
+  step('备份：导出后能恢复，坏文件拒收');
+
+  await tab('settings');
   assert.match(await text('#kept'), /用户30/);
   await p.shot('8-设置');
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }, p.sessionId);
   await tab('today');
   await p.shot('9-深色');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 2, mobile: false }, p.sessionId);
-  for (const v of ['today', 'roster', 'hot']) {
+  for (const v of ['today', 'roster', 'stats', 'hot', 'settings']) {
     await tab(v);
     await sleep(200);
     assert.ok(await p.run('document.documentElement.scrollWidth <= innerWidth'), v + ' 在 320 宽时横向溢出');
   }
+  await tab('today');
+  for (const w of [320, 360, 375, 400]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 400, deviceScaleFactor: 2, mobile: false }, p.sessionId);
+    await p.run("(()=>{const h=document.querySelector('#account .handle');h.textContent=" + (w === 360 ? "'@abcdefghijklmno'" : "'@litutu0208'") + ";document.querySelector('#account .fans').textContent='1,845 粉丝'})()");
+    await sleep(150);
+    await p.shot('今日-' + w);
+    assert.deepEqual(await p.run("(()=>{const r=(s)=>document.querySelector(s).getBoundingClientRect(),a=r('#scanFull'),b=r('#scan');return [a.top===b.top,Math.round(document.documentElement.clientWidth-b.right),r('#account').right<=a.left,document.querySelector('#account .fans').getClientRects().length]})()"), [true, 20, true, 1], w + ' 宽时扫描按钮没贴右边');
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 2, mobile: false }, p.sessionId);
   step('320 宽不横向溢出');
+
+  // X 分析页汉化：开了才换，只换分析页，用户写的内容不动，关掉还原
+  await x.run("document.body.insertAdjacentHTML('beforeend','<main id=an><b>Impressions</b><button aria-label=\"Download CSV\">7D</button><div dir=auto>Likes</div></main>');history.pushState({},'','/home')");
+  const an = "document.getElementById('an').innerHTML";
+  const raw = await x.run(an);
+  await tab('settings');
+  await click('#analyticsZh');
+  await sleep(300);
+  assert.equal(await x.run(an), raw, '别的页面不该动');
+  await x.run("history.pushState({},'','/i/account_analytics/overview');document.getElementById('an').append('')");
+  await x.until(`${an} === '<b>曝光</b><button aria-label="下载 CSV">7 天</button><div dir="auto">Likes</div>'`, '汉化', 5000);
+  await x.run("document.querySelector('#an b').firstChild.data='12 views'");
+  await x.until("document.querySelector('#an b').textContent === '12 次观看'", '后来变的字也换', 5000);
+  await x.run("document.querySelector('#an b').firstChild.data='Impressions'");
+  await sleep(200);
+  await click('#analyticsZh');
+  await x.until(`${an} === ${JSON.stringify(raw)}`, '关掉还原', 5000);
+  await click('#analyticsZh');
+  assert.equal(await p.run("document.querySelector('#view-settings a[href^=mailto]').href"), 'mailto:mail@liqq.me');
+  await p.run("document.querySelector('#view-settings a[href^=mailto]').scrollIntoView()");
+  await p.shot('8-设置底');
+  step('X 分析页汉化：只换分析页，开关当场生效，关掉还原；反馈邮箱');
 
   // 切到英文：当场生效，各页不剩中文，窄屏也放得下
   const setLang = (v) => p.run(`(()=>{const b=document.getElementById('lang');b.value='${v}';b.dispatchEvent(new Event('change'))})()`);
-  const leftover = `(()=>{const out=[];for(const w=document.createTreeWalker(document.body,5);w.nextNode();){const n=w.currentNode;if((n.nodeType===3?n.parentElement:n).closest('[hidden]'))continue;const all=n.nodeType===3?[n.nodeValue]:[...n.attributes].map(a=>a.value);for(const v of all)if(/[\\u4e00-\\u9fff]/.test(v)&&!/用户\\d|徐老师|大号帖子|小号爆款|简体中文|语言/.test(v))out.push(v)}return out})()`;
+  const leftover = `(()=>{const out=[];for(const w=document.createTreeWalker(document.body,5);w.nextNode();){const n=w.currentNode;if((n.nodeType===3?n.parentElement:n).closest('[hidden],dialog:not([open])'))continue;const all=n.nodeType===3?[n.nodeValue]:[...n.attributes].map(a=>a.value);for(const v of all)if(/[\\u4e00-\\u9fff]/.test(v)&&!/用户\\d|徐老师|大号帖子|小号爆款|简体中文|语言/.test(v))out.push(v)}return out})()`;
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, p.sessionId);
-  await tab('today');
-  await click('#openSettings');
+  await tab('settings');
   await setLang('en');
   await p.until("document.documentElement.lang === 'en-US' && document.querySelector('#view-settings h1').textContent === 'Settings'", '切到英文');
   for (const w of [320, 400]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 760, deviceScaleFactor: 2, mobile: false }, p.sessionId);
-    for (const v of ['settings', 'today', 'roster', 'person', 'hot']) {
-      if (v === 'settings') { await tab('today'); await click('#openSettings'); }
-      else if (v === 'person') await click('#people .who');
+    for (const v of ['settings', 'today', 'roster', 'person', 'stats', 'hot']) {
+      if (v === 'person') await click('#people .who');
       else await tab(v);
       await sleep(300);
       assert.deepEqual(await p.run(leftover), [], v + ' 还有中文');
@@ -442,12 +560,11 @@ try {
   await confirm(false);
   await p.run('setTimeout(() => location.reload(), 50), 1');
   await sleep(1000);
-  await p.until("document.querySelector('#openSettings')?.textContent === 'Settings'", '重开后还是英文');
+  await p.until("document.querySelector('nav [data-go=settings]')?.textContent === 'Settings'", '重开后还是英文');
   await setLang('auto');
-  await p.until("document.querySelector('#openSettings').textContent === '设置' && document.documentElement.lang === 'zh-CN'", '跟随浏览器');
+  await p.until("document.querySelector('nav [data-go=settings]').textContent === '设置' && document.documentElement.lang === 'zh-CN'", '跟随浏览器');
   step('英文：设置里切换当场生效，各页没有漏翻，重开后还记着；改回跟随浏览器恢复中文');
-  await tab('today');
-  await click('#openSettings');
+  await tab('settings');
   await click('#wipe');
   await confirm();
   await said(/已清空/, '清空');

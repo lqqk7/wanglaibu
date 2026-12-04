@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../src/lib/parse.js';
 import * as R from '../src/lib/relations.js';
+import * as S from '../src/lib/stats.js';
+import * as B from '../src/lib/backup.js';
 import { addSnap, hotPosts, trend } from '../src/lib/heat.js';
 import { user, userPage, post, feed } from './fixtures.mjs';
 
@@ -186,4 +188,76 @@ test('英文：界面里每一句中文都有英文，占位符对得上', async
   setLang('zh');
   assert.equal(t('隔了 {n} 天又回来', { n: 1 }), '隔了 1 天又回来');
   assert.deepEqual([['auto', 'zh-CN'], ['auto', 'zh-TW'], [undefined, 'en-GB'], ['auto', 'ja'], ['zh', 'en'], ['en', 'zh-CN']].map((a) => pickLang(...a)), ['zh', 'zh', 'en', 'en', 'zh', 'en']);
+});
+
+test('快速扫描：只翻前几页不动老名单；总数核对得出没认出来的人', () => {
+  const us = [1, 2, 3, 4].map((i) => U(i, { followsMe: true }));
+  let s = R.applyFollowers(R.emptyState(), us, full(1));
+  assert.equal(R.canQuick(s), false, '没对过总数不能快速扫描');
+  s = R.reconcile({ ...s, counts: { followers: 5 } }, 5, true); // X 多显示 1 个，是常态
+  assert.deepEqual([s.gap, s.unseen, R.canQuick(s)], [1, 0, true]);
+  const quick = (n, list) => R.reconcile(R.applyFollowers(s, list, { complete: false, quick: true, now: 2 }), n, false);
+  const a = quick(6, [U(9, { followsMe: true }), us[0]]);
+  assert.deepEqual([a.unseen, types(a), a.followersDone, a.followerIds[0], R.lists(a).fan.length], [0, ['in9'], true, '9', 5]);
+  assert.equal(quick(4, [U(9, { followsMe: true }), us[0]]).unseen, -2, '来 1 个，走 2 个没认出来');
+  assert.equal(quick(7, [us[0]]).unseen, 2);
+  assert.equal(quick(null, [us[0]]).unseen, 0);
+  const old = { ...s, gap: null, counts: { followers: 5 } };
+  assert.equal(R.withGap(old).gap, 1, '老版本的数据补上差额');
+});
+
+test('回关期限：从关注那天算，重新关注重新算，已回关的不算', () => {
+  const day = 864e5, now = 100 * day;
+  let s = R.applyFollowing(R.emptyState(), [U(1, { iFollow: true }), U(2, { iFollow: true, followsMe: true })], full(now - 10 * day));
+  s = R.applyFollowing(s, [U(3, { iFollow: true }), U(1, { iFollow: true }), U(2, { iFollow: true, followsMe: true })], full(now - 3 * day));
+  assert.deepEqual([ids(S.overdue(s, 7, now)), ids(S.overdue(s, 3, now))], [['1'], ['3', '1']]);
+  s = R.afterAction(R.afterAction(s, '1', 'unfollow', now - day), '1', 'follow', now - day);
+  assert.deepEqual(ids(S.overdue(s, 7, now)), []);
+});
+
+test('走了又回来、满 100 天和周年、最近 7 天', () => {
+  const now = new Date(2026, 11, 5, 12).getTime();
+  const at = (y, m, d) => new Date(y, m - 1, d, 20).getTime();
+  const e = (id, type, t) => ({ id: String(id), type, at: t });
+  const s = { ...R.emptyState(), users: Object.fromEntries([1, 2, 3, 4].map((i) => [i, U(i, { iFollow: true })])), followingIds: ['1', '2', '3'], known: { 1: true, 2: true, 3: true, 4: true } };
+  s.events = [e(1, 'in', at(2024, 12, 4)), e(2, 'in', at(2025, 1, 1)), e(3, 'in', at(2025, 12, 5)), e(4, 'in', at(2025, 12, 5)), e(2, 'out', at(2026, 8, 1)), e(2, 'in', at(2026, 8, 27)), e(3, 'out', at(2026, 11, 28)), e(3, 'in', at(2026, 11, 29))];
+  assert.deepEqual(S.bouncers(s).map((b) => [b.id, b.outs, b.backs]), [['3', 1, 1], ['2', 1, 1]]);
+  assert.deepEqual(S.milestones(s, now).map((m) => [m.u.id, m.days || m.years + '年']), [['1', '2年'], ['2', 100]], '走过的重新算，没互关的不提醒');
+  const w = S.week(s, [{ uid: '1', at: now }, { uid: '1', at: now }, { uid: '2', at: now }, { uid: '2', at: at(2026, 11, 20) }, { uid: '77', at: now }], now);
+  assert.deepEqual([R.dayOf(w.from), w.in, w.out, w.top.u.id, w.top.n], ['2026-11-29', 1, 0, '1', 2]);
+});
+
+test('粉丝总数一天留一条；刻度是整数且盖住数据', () => {
+  const t = new Date(2026, 11, 5, 9).getTime();
+  let h = S.noteTotal([], t, 10);
+  h = S.noteTotal(h, t + 36e5, 12);
+  h = S.noteTotal(h, t + 864e5, 11);
+  assert.deepEqual([h.map((x) => x.n), S.noteTotal(h, t, null)], [[12, 11], h]);
+  for (const [a, b] of [[0, 0], [5, 5], [1840, 1843], [100, 99999], [7, 23], [1200, 1300]]) {
+    const k = S.ticks(a, b);
+    assert.ok(k[0] <= a && k.at(-1) >= b && k.length >= 2 && k.length <= 7 && k.every(Number.isInteger) && k[0] >= 0, `${a}-${b}: ${k}`);
+  }
+});
+
+test('备份：能原样恢复，带不走限速和同意，坏文件不收', () => {
+  let s = R.applyFollowers(R.emptyState(), [U(1, { followsMe: true, blue: true })], full(1));
+  s = { ...s, notes: { 1: '备注' }, counts: { followers: 1, following: 2 }, history: [{ at: 1, n: 1 }], gap: 0, lost: { 5: { at: 3, confirmed: false } } };
+  const saved = { state_9: s, caps: { follow: 999, unfollow: 5 }, cool: 10, lang: 'en', blue: 'yes', consent: 1, capture: true, cool_9: 5, actions_9: [1] };
+  const p = { id: '7', uid: '1', handle: 'user1', name: 'x', text: '帖', postedAt: 1, seenAt: 2, views: 3, snaps: [{ t: 2, v: 3 }, { t: 'x' }] };
+  const file = B.make(saved, [p], [{ id: '8', me: '9', uid: '1', at: 4 }], 100);
+  assert.doesNotMatch(JSON.stringify(file), /consent|capture|actions_|cool_/);
+  const d = B.read(JSON.stringify(file));
+  assert.deepEqual(d.accounts['9'], JSON.parse(JSON.stringify(s)));
+  assert.deepEqual(d.settings, { caps: { follow: R.CAP_MAX, unfollow: 5 }, cool: 10, lang: 'en' });
+  assert.deepEqual([d.posts[0].snaps, d.replies.length], [[{ t: 2, v: 3 }], 1]);
+  for (const bad of ['', '[]', 'null', '{"app":"别的"}', '{"app":"wanglaibu","version":1,"accounts":{"x":{}}}']) assert.equal(B.read(bad), null);
+  const evil = B.read('{"app":"wanglaibu","version":1,"accounts":{"9":{"users":{"__proto__":{"handle":"a"},"1":{"handle":"../x"},"2":{"handle":"ok","avatar":"https://evil.com/a.png","followers":"9"}},"events":[{"id":"1","at":"x","type":"in"},null],"known":"abc","followingIds":[{}]}}}').accounts['9'];
+  assert.deepEqual([Object.keys(evil.users), evil.users['2'].avatar, evil.users['2'].followers, evil.events, evil.known, evil.followingIds], [['2'], '', null, [], {}, []]);
+});
+
+test('分析页汉化：整句才换，带数字的照样换，别的不动', async () => {
+  await import('../src/lib/analytics-zh.js');
+  const tr = globalThis.wlbAnalyticsZh;
+  for (const [a, b] of [['Impressions', '曝光'], [' Posts ', ' 帖子 '], ['7D', '7 天'], ['12 views', '12 次观看'], ['1.2万 views', '1.2万 次观看'], ['Watch Time (hours)', '观看时长（小时）'], ['(Likes)', '（喜欢）'], ['Active window: Last 24 hours', '活跃时段：最近 24 小时'], ['United States', '美国'], ['Japan: 9.3%', '日本：9.3%'], ['Other: 19.6%', '其他：19.6%'], ['Turkey', '土耳其'], ['Hong Kong SAR China: 10.8%', '香港：10.8%'], ['Macedonia', '北马其顿'], ['Swaziland', '斯威士兰'], ['Palestinian Territories', '巴勒斯坦领土'], ['Falkland Islands', '福克兰群岛'], ['CN', '中国'], ['(4.5% of total)', '（占总数 4.5%）'], ['3 of 10', '第 3 个，共 10 个']]) assert.equal(tr(a), b);
+  for (const s of ['', '1,846', '曝光', 'I got many Impressions today', '(hello)', 'constructor', 'x.com/a: 5%', 'iOS', 'US']) assert.equal(tr(s), null, s);
 });

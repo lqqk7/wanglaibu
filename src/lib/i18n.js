@@ -23,7 +23,7 @@ export const EN = {
   // 连接和扫描
   '正在连接 X…': 'Connecting to X…', '还没打开 X': 'X is not open', 'X 还没登录': 'Not signed in to X', 'X 页面需要刷新一次': 'The X page needs a refresh', '打开 X': 'Open X', '去登录': 'Sign in', '刷新 X 页面': 'Refresh X',
   '开始扫描': 'Start scan', '再扫一次': 'Scan again', '{t} 扫过': 'Scanned {t}',
-  '正在关注': 'Following', '粉丝': 'Followers', '，X 限流，约 {t}后继续': ', limited by X, resuming in about {t}', '，请切回 X 标签页，后台加载不动': ', switch back to the X tab to keep loading', '正在停止…': 'Stopping…',
+  '扫描正在关注': 'Scanning following', '扫描粉丝': 'Scanning followers', '扫描新粉丝': 'Scanning new followers', '快速扫描': 'Quick scan', '完整扫描': 'Full scan', '快速扫描完成。': 'Quick scan complete. ', '粉丝列表没翻够，新粉丝可能漏了': 'Not enough of the follower list was read, so new followers may be missing', '正在关注': 'Following', '粉丝': 'Followers', '，X 限流，约 {t}后继续': ', limited by X, resuming in about {t}', '，请切回 X 标签页，后台加载不动': ', switch back to the X tab to keep loading', '正在停止…': 'Stopping…',
   'X 页面没有响应': 'The X page did not respond', 'X 页面刷新或关闭了': 'The X page was refreshed or closed', '没读到你的用户名，等 X 页面加载完再试': 'Could not read your username. Wait for X to finish loading and try again',
   '读取「正在关注」失败：{e}': 'Could not read Following: {e}', '读取粉丝失败：{e}': 'Could not read followers: {e}', '「正在关注」没扫全': 'Following was not fully scanned', '打不开粉丝页，「正在关注」的结果已保存': 'Could not open your followers page. Following results are saved',
   '粉丝没扫全（{n}），这次只更新能确定的': 'Followers were not fully scanned ({n}), so only confirmed changes were updated',
@@ -42,12 +42,15 @@ export const EN = {
   // 今日
   '隔了 {n} 天又回来': ({ n }) => `Back after ${s(n, 'day')}`, '你也关注了 TA': 'You follow them', '你没关注 TA': 'You don’t follow them', '待下次扫描确认': 'Next scan will confirm', '账号被 X 限制了': 'Limited by X', '你还关注着 TA': 'You still follow them',
   '这 7 天有 {n} 个新粉丝你没关注': ({ n }) => `${s(n, 'new follower')} in 7 days to follow back`, '去看看': 'View',
+  '有 {n} 人走了，快速扫描认不出是谁': ({ n }) => `${n} left, but a quick scan can’t tell who`, '粉丝总数多了 {n} 人，快速扫描没找到': ({ n }) => `${s(n, 'new follower')} not found by the quick scan`,
+  '{n} 个人关注满 7 天还没回关': ({ n }) => `${s(n, 'person', 'people')} you followed 7+ days ago ${Number(n) === 1 ? 'hasn’t' : 'haven’t'} followed back`,
+  '{name} 关注你满 {n} 天': '{name} has followed you for {n} days', '{name} 关注你满 {n} 年': ({ name, n }) => `${name} has followed you for ${s(n, 'year')}`,
   '连上 X 后开始扫描。': 'Connect to X, then start a scan.', '第一次扫描先记下现状。下次扫描起，这里会写谁来了、谁走了。': 'The first scan saves your starting point. After the next one, this page shows who came and who left.', '扫过了，还没有人来，也没有人走。': 'Scanned. Nobody has come or left yet.',
   '来了': 'New', '走了': 'Left', '{d}，今天': '{d}, today', '看更早的': 'Show earlier',
 
   // 名册
   '取关了我': 'Unfollowed me', '没回关我': 'Don’t follow me', '我没回关': 'I don’t follow', '互相关注': 'Mutual',
-  '导出 CSV': 'Export CSV', '按关系筛选': 'Filter by relationship', '搜昵称或用户名': 'Search name or username', '蓝 V 筛选': 'Verification filter', '全部': 'All', '排序': 'Sort', '最近的在前': 'Newest first', '最近的在后': 'Oldest first', '粉丝多的在前': 'Most followers', '粉丝少的在前': 'Fewest followers',
+  '导出 CSV': 'Export CSV', '按关系筛选': 'Filter by relationship', '搜昵称或用户名': 'Search name or username', '蓝 V 筛选': 'Verification filter', '全部': 'All', '关注多久': 'Followed for', '不限时长': 'Any length', '满 3 天': '3+ days', '满 7 天': '7+ days', '满 14 天': '14+ days', '满 30 天': '30+ days', '排序': 'Sort', '最近的在前': 'Newest first', '最近的在后': 'Oldest first', '粉丝多的在前': 'Most followers', '粉丝少的在前': 'Fewest followers',
   '{d}走的': 'Left {d}', '待确认': 'unconfirmed', '批量跳过': 'skipped in batches',
   '{d}关注': 'Followed {d}', '{d}前关注': 'Followed before {d}', '{d}关注你': 'Followed you {d}', '{d}前关注你': 'Followed you before {d}',
   '选中 {name}': 'Select {name}', '单次上限是 {n} 个，要多选先在底部改大': 'The batch limit is {n}. Raise it below to select more', '单次上限': 'Batch limit', '选前 {n} 个': 'Select {n}', '冷却中 {t}': 'Cooldown {t}', '{verb}选中': '{verb}', '{verb}选中 {n} 个': '{verb} {n}',
@@ -62,10 +65,18 @@ export const EN = {
   '你刷到过 TA 回复你 {n} 次。': ({ n }) => `You have seen ${s(n, 'reply', 'replies')} from them.`,
   '来往经过': 'History', '备注，只有你看得到': 'Note, visible only to you', '批量取关不再跳过': 'Stop skipping in batches', '批量取关时跳过': 'Skip in batch unfollows',
 
+  // 统计
+  '统计': 'Stats', '← 返回统计': '← Back to Stats', '粉丝总数': 'Total followers', '最近 7 天小结': 'Past 7 days', '走了又回来': 'Left and came back',
+  '已经记下第一天：{n} 粉丝。换一天再扫一次，就能画出曲线。': 'First day saved: {n} followers. Scan again on another day to draw the chart.', '扫描后开始记粉丝总数，一天记一次。': 'Your follower total is saved once a day, starting with your first scan.',
+  '粉丝总数，左右方向键选日子': 'Total followers. Use the left and right arrow keys to pick a day', '第一次记录': 'first record', '比 {d}多 {n}': 'up {n} from {d}', '比 {d}少 {n}': 'down {n} from {d}', '和 {d}一样': 'same as {d}', '展开这天全部': 'Show everyone that day', '这天没有记到谁来谁走。': 'No one was recorded coming or leaving that day.',
+  '完整扫描一次后才有小结。': 'Available after one full scan.', '这一周，谁来谁走': 'My week on X', '现在 {n} 粉丝': '{n} followers now', '回我最多：{who}，{n} 次': ({ who, n }) => `Most replies: ${who}, ${s(n, 'reply', 'replies')}`, '往来簿 for X': 'Wanglaibu for X', '最近 7 天：来了 {a} 人，走了 {b} 人': 'Past 7 days: {a} new, {b} left',
+  '复制图片': 'Copy image', '下载图片': 'Download image', '图片已复制，去 X 发帖框里粘贴': 'Image copied. Paste it into a post on X', '复制失败，用「下载图片」吧': 'Could not copy. Use “Download image” instead',
+  '走了 {n} 次，回来 {m} 次': 'Left {n}×, came back {m}×', '现在关注着你': 'Follows you now', '现在没关注你': 'Not following now', '还没有走了又回来的人。': 'Nobody has left and come back yet.',
+
   // 在火
   '还在涨': 'Rising', '快到头了': 'Peaking', '已经过了': 'Faded', '再刷到一次才能判断': 'Needs another view', '{t}前{trend}': '{trend} {t} ago',
   '刷 X 时记下看到的帖子，只存本机，保留 30 天': 'Save posts I see on X, on this device only, for 30 days', '作者粉丝数': 'Author’s followers', '所有账号': 'All accounts', '和我差不多大的号': 'About my size', '时间': 'Time', '24 小时内': '24 hours', '3 天内': '3 days', '7 天内': '7 days', '曝光最高': 'Most views', '收藏最多': 'Most bookmarks', '涨得最快': 'Fastest',
-  '来自你刷到的 {n} 条帖子，不是全站': ({ n }) => `From ${s(n, 'post')} you have seen, not all of X`, '。只看 {n} 粉以下': '. Authors under {n} followers', '{t}前': '{t} ago', '现在': 'Now',
+  '来自你刷到的 {n} 条帖子，不是全站': ({ n }) => `From ${s(n, 'post')} you have seen, not all of X`, '。只看 {n} 粉以下': '. Authors under {n} followers',
   '发了 {t}，{views} 曝光，{saves} 收藏': '{t} old, {views} views, {saves} bookmarks', '看原帖': 'Open post', '去 X 上刷一会儿再回来看。': 'Browse X for a while, then come back.', '先勾选上面的记录开关，再去刷 X。': 'Tick the box above, then browse X.',
 
   // 设置
@@ -76,7 +87,12 @@ export const EN = {
   'X 的规则不允许批量或自动关注、取关，做多了账号可能被限制。这些限速只能降低风险。': 'X’s rules do not allow bulk or automated follows and unfollows. Overuse may get your account limited. These limits only lower the risk.', '使用风险由你自己承担。账号被限制或封禁，与开发者无关。': 'You use this at your own risk. The developer is not liable if your account is limited or suspended.',
   '数据': 'Data', '名单、记录和备注只存在你的本地浏览器。删除扩展会一起删掉。清空后要重新同意使用条款才能用。': 'Lists, history and notes stay in your local browser. Removing the extension deletes them too. After clearing, you must agree to the terms again.', '清空本机数据': 'Clear local data',
   '冷却时间填 0 到 {max} 的整数，已改成 {n}': 'The cooldown must be a whole number from 0 to {max}. Changed to {n}',
+  '换电脑或重装前，先导出一份备份。备份文件没有加密，里面有你的名单和备注，自己收好。': 'Export a backup before you switch computers or reinstall. The file is not encrypted and contains your lists and notes, so keep it safe.', '导出备份': 'Export backup', '从备份恢复': 'Restore backup', '备份': 'backup',
+  '还没有数据可以备份，先扫描一次': 'Nothing to back up yet. Run a scan first', '备份已下载': 'Backup downloaded', '这不是往来簿的备份文件，或者文件坏了': 'This is not a Wanglaibu backup, or the file is damaged',
+  '从备份恢复？': 'Restore from backup?', '备份时间 {t}，有 {n} 个账号的记录。这些账号现在的名单、来往记录和备注会被备份替换，刷到的帖子会合并。': ({ t, n }) => `Backed up ${t}, with records for ${s(n, 'account')}. Current lists, history and notes for ${Number(n) === 1 ? 'that account' : 'those accounts'} will be replaced. Saved posts will be merged.`, '恢复': 'Restore', '恢复好了': 'Restored',
   '清空本机数据？': 'Clear local data?', '名单、来往记录、备注、设置和刷到的帖子都会删除，不能恢复。': 'Lists, history, notes, settings and saved posts will be deleted. This cannot be undone.', '清空': 'Clear', '已清空': 'Cleared',
+  'X 分析页': 'X Analytics', '把 X 自带的分析页显示成中文': 'Show X’s Analytics page in Chinese', '只换页面上的文字，不改数字。X 改版后可能有漏翻。': 'Only the text changes, not the numbers. Some text may be missed after X updates the page.',
+  '反馈与建议': 'Feedback', '用着有问题，或者想要什么功能，发邮件给我：': 'For problems or feature ideas, email me:',
   '赞赏（工具永久免费使用，赞赏随缘）': 'Tips (free forever, tips are optional)', '赏口猫粮，随缘就好': 'Treat the cat, only if you feel like it', '作者的赞赏码，用手机扫码': 'The author’s WeChat tip code, scan with your phone',
 };
 

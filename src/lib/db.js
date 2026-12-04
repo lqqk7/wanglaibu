@@ -33,8 +33,23 @@ export async function prune(now = Date.now()) {
   req.onsuccess = () => { const c = req.result; if (c) { c.delete(); c.continue(); } };
   await finished(tx);
 }
-export const allPosts = async () => result((await open()).transaction('posts').objectStore('posts').getAll());
+const all = async (name) => result((await open()).transaction(name).objectStore(name).getAll());
+export const allPosts = () => all('posts');
 export const repliesFrom = async (me, uid) => result((await open()).transaction('replies').objectStore('replies').index('who').getAll([me, uid]));
+export const allReplies = () => all('replies');
+export const repliesSince = async (me, at) => (await result((await open()).transaction('replies').objectStore('replies').index('who').getAll(IDBKeyRange.bound([me], [me, []])))).filter((r) => r.at >= at);
+// 从备份恢复：并进来，本机更新的帖子不覆盖
+export async function restore(posts, replies, now = Date.now()) {
+  const tx = (await open()).transaction(STORES, 'readwrite');
+  const store = tx.objectStore('posts');
+  for (const r of replies) tx.objectStore('replies').put(r);
+  for (const p of posts) {
+    if (now - p.postedAt > KEEP) continue;
+    const old = store.get(p.id);
+    old.onsuccess = () => { if (!(old.result?.seenAt > p.seenAt)) store.put(p); };
+  }
+  await finished(tx);
+}
 export async function clear() {
   const tx = (await open()).transaction(STORES, 'readwrite');
   for (const s of STORES) tx.objectStore(s).clear();

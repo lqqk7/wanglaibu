@@ -40,14 +40,14 @@ ${logic}
 `;
 const panel = (inner, active, h = 860) => `<div style="width: 400px; height: ${h}px; box-sizing: border-box; display: flex; flex-direction: column; background: ${C.bg}; color: ${C.body}; ${font}; font-size: 14px; line-height: 1.5">
 ${inner}
-<nav aria-label="主导航" style="margin-top: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid ${C.rule}; background: ${C.sheet}">
-${[['Main', '今日'], ['Roster', '名册'], ['Hot', '在火']].map(([f, t]) => `<a href="${f}.dc.html"${f === active ? ' aria-current="page"' : ''} style="display: flex; align-items: center; justify-content: center; height: 52px; box-sizing: border-box; text-decoration: none; font-size: 15px; ${f === active ? `font-weight: 700; border-top: 3px solid ${C.blue}; color: ${C.blue}` : `font-weight: 500; border-top: 3px solid transparent; color: ${C.dim}`}">${t}</a>`).join('\n')}
+<nav aria-label="主导航" style="margin-top: auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid ${C.rule}; background: ${C.sheet}">
+${[['Main', '今日'], ['Roster', '名册'], ['Stats', '统计'], ['Hot', '在火'], ['Settings', '设置']].map(([f, t]) => `<a href="${f}.dc.html"${f === active ? ' aria-current="page"' : ''} style="display: flex; align-items: center; justify-content: center; height: 52px; box-sizing: border-box; text-decoration: none; font-size: 15px; ${f === active ? `font-weight: 700; border-top: 3px solid ${C.blue}; color: ${C.blue}` : `font-weight: 500; border-top: 3px solid transparent; color: ${C.dim}`}">${t}</a>`).join('\n')}
 </nav>
 </div>`;
 const btn = (t, solid) => `<button type="button" style="height: 44px; padding: 0 16px; border: 1px solid ${C.edge}; border-radius: 4px; cursor: pointer; font-weight: 700; ${solid ? `background: ${C.blue}; border-color: ${C.blue}; color: ${C.sheet}` : `background: ${C.sheet}; color: ${C.ink}`}">${t}</button>`;
 
 // 今日：一天一页，左来右去，中间双红线
-const cell = (p, side) => p ? `<a href="Person.dc.html" style="display: block; padding: 8px ${side === 'in' ? '12px 8px 20px' : '20px 8px 12px'}; height: 56px; box-sizing: border-box; text-decoration: none; border-bottom: 1px solid ${C.rule}"><span style="display: block; font-weight: 700; color: ${side === 'in' ? C.blue : C.red}">${p[0]}</span><span style="display: block; font-size: 12px; color: ${C.dim}">${p[1]}</span></a>` : `<div style="height: 56px; box-sizing: border-box; border-bottom: 1px solid ${C.rule}"></div>`;
+const cell = (p, side) => p ? `<a href="Person.dc.html" style="display: block; padding: 8px ${side === 'in' ? '12px 8px 20px' : '20px 8px 12px'}; height: 56px; box-sizing: border-box; text-decoration: none; border-bottom: 1px solid ${C.rule}"><span style="display: block; font-weight: 700; color: ${side === 'in' ? C.blue : C.red}">${p[0]}${badge(p[2] ? 'inline' : 'none')}</span><span style="display: block; font-size: 12px; color: ${C.dim}">${p[1]}</span></a>` : `<div style="height: 56px; box-sizing: border-box; border-bottom: 1px solid ${C.rule}"></div>`;
 const day = (date, ins, outs) => {
   const n = Math.max(ins.length, outs.length);
   const col = (list, side, label) => `<div style="${side === 'out' ? `border-left: 4px double ${C.red}` : ''}"><div style="display: flex; align-items: baseline; gap: 8px; padding: 8px ${side === 'in' ? '12px 8px 20px' : '20px 8px 12px'}; border-bottom: 1px solid ${C.rule}"><span style="font-size: 14px; font-weight: 700">${label}</span><span style="font-size: 28px; line-height: 1; font-weight: 700; ${num}; color: ${side === 'in' ? C.blue : C.red}">${list.length}</span></div>${Array.from({ length: n }, (_, i) => cell(list[i], side)).join('')}</div>`;
@@ -56,11 +56,11 @@ const day = (date, ins, outs) => {
 writeFileSync('project/Main.dc.html', page('今日', 400, 860, panel(`
 <header style="display: flex; align-items: center; justify-content: space-between; padding: 20px">
 <div><h1 style="color: ${C.ink}; margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700">往来簿</h1><p style="margin: 4px 0 0; font-size: 13px; color: ${C.dim}"><span style="color: ${C.ink}">@me_demo</span>${fans('1,842')}<br>12/4 21:40 扫过</p></div>
-<div style="display: flex; gap: 8px">${btn('设置')}${btn('再扫一次', true)}</div>
+<div style="display: flex; gap: 8px">${btn('完整扫描')}${btn('快速扫描', true)}</div>
 </header>
-<a href="Roster.dc.html" style="display: flex; justify-content: space-between; align-items: center; min-height: 52px; padding: 0 20px; border-top: 1px solid ${C.rule}; text-decoration: none; font-weight: 700"><span>这 7 天有 3 个新粉丝你没关注</span><span style="text-decoration: underline">去看看</span></a>
-${day('12 月 4 日，今天', [['林小满', '你也关注了 TA'], ['河马写代码', '你没关注 TA'], ['阿泽的相机', '你没关注 TA'], ['Momo', '隔了 41 天又回来']], [['老周聊产品', '你还关注着 TA'], ['夜航船', '待下次扫描确认']])}
-${day('12 月 3 日', [['七号电台', '你也关注了 TA'], ['木木', '你没关注 TA']], [['数码阿强', '你没关注 TA']])}`, 'Main')));
+${['这 7 天有 3 个新粉丝你没关注', '41 个人你关注满 7 天，还没回关', '林小满关注你满 100 天了'].map((t, i) => `<a href="${i === 2 ? 'Person' : 'Roster'}.dc.html" style="display: flex; justify-content: space-between; align-items: center; min-height: 44px; padding: 0 20px; border-top: 1px solid ${C.rule}; text-decoration: none; font-weight: 700"><span>${t}</span><span style="text-decoration: underline">去看看</span></a>`).join('\n')}
+${day('12 月 4 日，今天', [['南山有鹿', '你也关注了 TA'], ['河马写代码', '你没关注 TA'], ['阿泽的相机', '你没关注 TA'], ['Momo', '隔了 41 天又回来']], [['老周聊产品', '你还关注着 TA'], ['夜航船', '待下次扫描确认', 1]])}
+${day('12 月 3 日', [['七号电台', '你也关注了 TA', 1], ['木木', '你没关注 TA']], [['数码阿强', '你没关注 TA']])}`, 'Main')));
 
 // 名册：四种关系，底部批量条，上限自己填
 writeFileSync('project/Roster.dc.html', page('名册', 400, 860, panel(`
@@ -97,28 +97,42 @@ writeFileSync('project/Person.dc.html', page('一个人', 400, 860, panel(`
 <div style="display: flex; gap: 8px; padding: 0 20px">${btn('取关')}${btn('批量取关时跳过')}</div>`, 'Main')));
 
 // 在火：本机记录的帖子，重点是还来不来得及跟
-const hot = (title, who, start, len, state, c, facts) => `<li style="padding: 14px 20px; border-bottom: 1px solid ${C.rule}"><div style="display: flex; justify-content: space-between; gap: 12px; align-items: baseline"><span style="font-size: 13px"><strong style="color: ${C.name}">${who.split('，')[0]}</strong>${fans(who.split('，')[1].replace(' 粉丝', ''))}</span><span style="flex: none; font-weight: 700; color: ${c}">${state}</span></div><p style="margin: 4px 0 10px; font-size: 15px; color: ${C.ink}">${title}</p><div role="img" aria-label="${state}" style="height: 10px; border-bottom: 1px solid ${C.rule}"><div style="margin-left: ${start}%; width: ${len}%; height: 10px; background: ${c}"></div></div><p style="margin: 6px 0 0; font-size: 12px; color: ${C.dim}; ${num}">${facts}</p></li>`;
+const hot = (title, who, state, c, facts) => `<li style="padding: 14px 20px; border-bottom: 1px solid ${C.rule}"><div style="display: flex; justify-content: space-between; gap: 12px; align-items: baseline"><span style="font-size: 13px"><strong style="color: ${C.name}">${who.split('，')[0]}</strong>${fans(who.split('，')[1].replace(' 粉丝', ''))}</span><span style="flex: none; font-weight: 700; color: ${c}">${state}</span></div><p style="margin: 4px 0 10px; font-size: 15px; color: ${C.ink}">${title}</p><p style="margin: 6px 0 0; font-size: 12px; color: ${C.dim}; ${num}">${facts}</p></li>`;
 writeFileSync('project/Hot.dc.html', page('在火', 400, 860, panel(`
 <header style="padding: 20px"><h1 style="color: ${C.ink}; margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700">在火</h1><p style="margin: 4px 0 0; font-size: 13px; color: ${C.dim}">来自你刷到的 386 条帖子，不是全站</p></header>
 <label style="display: flex; align-items: center; gap: 8px; padding: 0 20px 12px"><input type="checkbox" checked="{{ true }}" style="width: 18px; height: 18px; margin: 0; accent-color: ${C.blue}">刷 X 时记下看到的帖子，只存本机</label>
 <div style="display: flex; gap: 8px; padding: 0 20px 16px"><select aria-label="作者粉丝数" style="flex: 1; min-width: 0; height: 44px; padding: 0 8px; border: 1px solid ${C.edge}; border-radius: 4px; background: ${C.sheet}"><option>跟我差不多大的号</option><option>所有账号</option></select><select aria-label="时间" style="flex: 1; min-width: 0; height: 44px; padding: 0 8px; border: 1px solid ${C.edge}; border-radius: 4px; background: ${C.sheet}"><option>最近 24 小时</option><option>最近 3 天</option></select></div>
-<div aria-hidden="true" style="display: flex; justify-content: space-between; padding: 6px 20px; font-size: 12px; color: ${C.dim}; background: ${C.hi}; border-top: 1px solid ${C.rule}"><span>24 小时前</span><span>现在</span></div>
-<ul style="margin: 0; padding: 0; list-style: none; background: ${C.sheet}">
-${hot('把三年的会议纪要喂给本地模型，它找出了我重复答应的 11 件事', '河马写代码，2,310 粉丝', 79, 21, '还在涨', C.blue, '5 小时，4.2 万曝光，收藏 610')}
-${hot('做了一张表：独立开发者第一年的钱都花哪了', '小岛来信，1,260 粉丝', 46, 54, '快到头了', C.ink, '13 小时，7.8 万曝光，收藏 1,904')}
-${hot('我用一个周末把书房改成了录音棚，总共 860 块', '周末木工，3,400 粉丝', 8, 50, '已经过了', C.dim, '22 小时，9.1 万曝光，收藏 730')}
-${hot('别再收藏提示词了，说说我只留下的三条', 'Echo，690 粉丝', 88, 12, '还在涨', C.blue, '3 小时，1.6 万曝光，收藏 288')}
+<ul style="margin: 0; padding: 0; list-style: none; background: ${C.sheet}; border-top: 1px solid ${C.rule}">
+${hot('把三年的会议纪要喂给本地模型，它找出了我重复答应的 11 件事', '河马写代码，2,310 粉丝', '还在涨', C.blue, '5 小时，4.2 万曝光，收藏 610')}
+${hot('做了一张表：独立开发者第一年的钱都花哪了', '小岛来信，1,260 粉丝', '快到头了', C.ink, '13 小时，7.8 万曝光，收藏 1,904')}
+${hot('我用一个周末把书房改成了录音棚，总共 860 块', '周末木工，3,400 粉丝', '已经过了', C.dim, '22 小时，9.1 万曝光，收藏 730')}
+${hot('别再收藏提示词了，说说我只留下的三条', 'Echo，690 粉丝', '还在涨', C.blue, '3 小时，1.6 万曝光，收藏 288')}
 </ul>`, 'Hot')));
 
 // 设置：赞赏码放在最底下
 const band = (t) => `<h2 style="margin: 0; padding: 8px 20px; font-size: 13px; font-weight: 500; color: ${C.dim}; background: ${C.hi}; border-top: 1px solid ${C.rule}">${t}</h2>`;
 const para = (t) => `<p style="margin: 0 0 8px">${t}</p>`;
-writeFileSync('project/Settings.dc.html', page('设置', 400, 1160, panel(`
-<header style="padding: 20px">${back('Main', '返回今日')}<h1 style="color: ${C.ink}; margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700">设置</h1></header>
+writeFileSync('project/Settings.dc.html', page('设置', 400, 1440, panel(`
+<header style="padding: 20px"><h1 style="color: ${C.ink}; margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700">设置</h1></header>
 ${band('语言（Language）')}<div style="padding: 16px 20px"><select aria-label="界面语言" style="height: 44px; padding: 0 8px; border: 1px solid ${C.edge}; border-radius: 4px; background: ${C.sheet}"><option>跟随浏览器</option><option>简体中文</option><option>English</option></select></div>
+${band('X 分析页')}<div style="padding: 16px 20px 8px"><label style="display: flex; align-items: center; gap: 8px; margin: 0 0 8px"><input type="checkbox" checked="{{ true }}" style="width: 18px; height: 18px; margin: 0; accent-color: ${C.blue}">把 X 自带的分析页显示成中文</label>${para('只换页面上的文字，不改数字。X 改版后可能有漏翻。')}</div>
 ${band('批量操作')}<div style="padding: 12px 20px 8px"><label style="display: block; margin: 0 0 8px">冷却时间 <input type="number" min="0" max="1440" value="30" style="width: 64px; height: 44px; box-sizing: border-box; padding: 0 8px; border: 1px solid ${C.edge}; border-radius: 4px; background: ${C.sheet}"> 分钟</label>${para('每批做完开始倒计时，结束前不能再批量回关或取关。填 0 就不冷却。')}${para('单次上限在名册底部改，回关和取关分开记，最多 200 个。')}${para('每个间隔 5 到 8 秒，每 15 分钟最多 15 个，满了自动等。X 一报错就停。')}${para('X 的规则不允许批量或自动关注、取关，做多了账号可能被限制。这些限速只能降低风险。')}${para('<strong>使用风险由你自己承担。账号被限制或封禁，与开发者无关。</strong>')}</div>
-${band('数据')}<div style="padding: 12px 20px 16px">${para('名单、记录和备注只存在你的本地浏览器。删除扩展会一起删掉。清空后要重新同意使用条款才能用。')}${btn('清空本机数据')}</div>
-${band('赞赏（工具永久免费使用，赞赏随缘）')}<div style="padding: 12px 20px">${para('赏口猫粮，随缘就好')}<img src="data:image/png;base64,${readFileSync('../src/reward.png', 'base64')}" alt="作者的赞赏码，用手机扫码" style="display: block; width: 240px; height: 240px"></div>`, 'Main', 1160)));
+${band('数据')}<div style="padding: 12px 20px 16px">${para('名单、记录和备注只存在你的本地浏览器。删除扩展会一起删掉。清空后要重新同意使用条款才能用。')}${para('换电脑或重装前，先导出一份备份。备份文件没有加密，里面有你的名单和备注，自己收好。')}<div style="display: flex; gap: 8px; margin-bottom: 12px">${btn('导出备份')}${btn('从备份恢复')}</div>${btn('清空本机数据')}</div>
+${band('赞赏（工具永久免费使用，赞赏随缘）')}<div style="padding: 12px 20px">${para('赏口猫粮，随缘就好')}<img src="data:image/png;base64,${readFileSync('../src/reward.png', 'base64')}" alt="作者的赞赏码，用手机扫码" style="display: block; width: 240px; height: 240px"></div>
+${band('反馈与建议')}<div style="padding: 16px 20px 8px">${para('用着有问题，或者想要什么功能，发邮件给我：<br><a href="mailto:mail@liqq.me">mail@liqq.me</a>')}</div>`, 'Settings', 1440)));
+
+// 统计：粉丝曲线、点开那天、一周小结图、走了又回来
+const pts = [1706, 1712, 1709, 1731, 1748, 1744, 1779, 1802, 1825, 1836, 1839, 1840, 1842];
+const xy = pts.map((n, i) => [56 + i * 27, Math.round(142 - ((n - 1700) / 150) * 130)]);
+const bounce = (n, f, t, now) => `<li style="display: flex; justify-content: space-between; gap: 12px; padding: 9px 20px; border-bottom: 1px solid ${C.rule}"><span><a href="Person.dc.html" style="display: block; font-size: 15px; font-weight: 700; color: ${C.name}; text-decoration: none">${n}</a><span style="font-size: 12px; color: ${C.dim}">${t}</span></span><span style="text-align: right"><span style="display: block; font-weight: 600; color: ${C.fans}">${f} 粉丝</span><span style="font-size: 12px; color: ${C.dim}">${now}</span></span></li>`;
+writeFileSync('project/Stats.dc.html', page('统计', 400, 1200, panel(`
+<header style="padding: 20px"><h1 style="color: ${C.ink}; margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700">统计</h1></header>
+${band('粉丝总数')}<div style="padding: 12px 0 0; background: ${C.sheet}"><p style="margin: 0; padding: 0 20px 8px; color: ${C.dim}"><strong style="font-size: 24px; color: ${C.fans}; ${num}">1,842</strong> 12月4日，比 12月3日多 2</p>
+<svg viewBox="0 0 400 168" role="img" aria-label="粉丝总数从 1,706 涨到 1,842" style="display: block; width: 400px; height: 168px; font-size: 12px; fill: ${C.dim}">${[1700, 1750, 1800, 1850].map((n, i) => `<line x1="56" x2="380" y1="${142 - i * 43.3}" y2="${142 - i * 43.3}" stroke="${C.rule}"></line><text x="48" y="${146 - i * 43.3}" text-anchor="end">${n.toLocaleString('en')}</text>`).join('')}<text x="56" y="162">10月24日</text><text x="380" y="162" text-anchor="end">12月4日</text><line x1="380" x2="380" y1="12" y2="142" stroke="${C.edge}"></line><path d="M${xy.map((p) => p.join(' ')).join('L')}" fill="none" stroke="${C.blue}" stroke-width="2"></path><circle cx="380" cy="${xy.at(-1)[1]}" r="5" fill="${C.blue}"></circle></svg></div>
+${day('12 月 4 日', [['南山有鹿', '你也关注了 TA'], ['河马写代码', '你没关注 TA'], ['阿泽的相机', '你没关注 TA'], ['Momo', '隔了 41 天又回来']], [['老周聊产品', '你还关注着 TA'], ['夜航船', '待下次扫描确认', 1]])}
+${band('最近 7 天小结')}<div style="padding: 16px 20px"><div style="box-sizing: border-box; width: 360px; height: 202px; border: 1px solid ${C.rule}; background: ${C.sheet}; color: ${C.ink}"><div style="display: flex; justify-content: space-between; align-items: center; height: 36px; padding: 0 18px; background: ${C.ink}; color: ${C.sheet}"><strong>这一周，谁来谁走</strong><span style="font-size: 11px">11月28日 — 12月4日</span></div><div style="display: grid; grid-template-columns: 1fr 1fr; height: 112px; border-bottom: 1px solid ${C.rule}"><div style="padding: 10px 18px"><strong>来了</strong><div style="font-size: 56px; line-height: 1.2; font-weight: 700; color: ${C.blue}">6</div></div><div style="padding: 10px 18px; border-left: 4px double ${C.red}"><strong>走了</strong><div style="font-size: 56px; line-height: 1.2; font-weight: 700; color: ${C.red}">3</div></div></div><div style="display: flex; justify-content: space-between; padding: 6px 18px; font-size: 12px"><strong>现在 1,842 粉丝<br>林小满回我最多，3 次</strong><span style="align-self: end; color: ${C.dim}">往来簿 for X</span></div></div>
+<div style="display: flex; gap: 8px; margin-top: 12px">${btn('复制图片')}${btn('下载图片')}</div></div>
+${band('走了又回来')}<ul style="margin: 0; padding: 0; list-style: none; background: ${C.sheet}">${bounce('数码阿强', '48,200', '走了 2 次，回来 1 次', '现在没关注你')}${bounce('Momo', '820', '走了 1 次，回来 1 次', '现在关注着你')}</ul>`, 'Stats', 1200)));
 
 // 首次打开：数据说明，同意后才有底部导航
 const say = (t, d) => para(`<strong style="color: ${C.ink}">${t}：</strong>${d}`);
@@ -130,8 +144,8 @@ ${band('数据存放')}<div style="padding: 16px 20px 8px">${para('数据只存�
 ${band('使用风险')}<div style="padding: 16px 20px 8px">${para('X 的规则不允许批量或自动关注、取关，做多了账号可能被限制或封禁。')}${para('使用风险由你自己承担。账号被限制或封禁，与开发者无关。')}</div>
 <div style="padding: 16px 20px"><a href="Main.dc.html" style="display: inline-flex; align-items: center; height: 44px; box-sizing: border-box; padding: 0 16px; border-radius: 4px; background: ${C.blue}; color: ${C.sheet}; font-weight: 700; text-decoration: none">同意并开始使用</a><p style="margin: 8px 0 0; font-size: 13px; color: ${C.dim}">不同意就关掉侧边栏，往来簿不会读取你的 X 数据。</p></div>`, 'none', 960).replace(/<nav[\s\S]*<\/nav>/, '')));
 
-const names = { Main: '今日', Roster: '名册', Person: '一个人', Hot: '在火', Settings: '设置', Consent: '首次打开' };
+const names = { Main: '今日', Roster: '名册', Person: '一个人', Stats: '统计', Hot: '在火', Settings: '设置', Consent: '首次打开' };
 const boards = {};
-Object.keys(names).forEach((k, i) => { boards[k + '.dc.html'] = { x: i * 480, y: 0, w: 400, h: k === 'Settings' ? 1160 : k === 'Consent' ? 960 : 860, title: names[k], is_interactive: true }; });
+Object.keys(names).forEach((k, i) => { boards[k + '.dc.html'] = { x: i * 480, y: 0, w: 400, h: k === 'Settings' ? 1440 : k === 'Stats' ? 1200 : k === 'Consent' ? 960 : 860, title: names[k], is_interactive: true }; });
 writeFileSync('project/canvas.json', JSON.stringify({ v: 3, createdOnFiles: { v: 1, at: '2026-12-04T14:04:16.047Z' }, title: '往来簿 for X · UI 设计', launch: { view: 'canvas' }, pages: [], boards, order: Object.keys(boards),
   notes: { t1: { x: 0, y: -300, text: '往来簿：浏览器侧边栏', kind: 'title1', maxW: 2800 }, n1: { x: 0, y: 940, w: 320, text: '画面里的账号、帖子和数字都是示例，不是真实数据。' } }, designSystems: [] }, null, 1));
