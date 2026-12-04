@@ -1,0 +1,90 @@
+// 界面语言。代码里写中文原文，英文从这张表里查；缺一条，单元测试就不过。
+const s = (n, one, many = one + 's') => `${n} ${Number(n) === 1 ? one : many}`;
+const done = { follow: 'Followed', unfollow: 'Unfollowed' };
+
+export const EN = {
+  // 通用
+  '往来簿': 'Wanglaibu', '，': ', ', '；': '; ', '、': ', ', '。': '.', '停止': 'Stop', '取消': 'Cancel', '进度': 'Progress', '主导航': 'Main navigation', '设置': 'Settings', '今日': 'Today', '名册': 'People', '在火': 'Hot', '← 返回': '← Back', '← 返回今日': '← Back to Today', '← 返回名册': '← Back to People', '← 返回设置': '← Back to Settings',
+  '{n} 粉丝': ({ n }) => `${n} ${n === '1' ? 'follower' : 'followers'}`, '蓝 V': 'Verified', '非蓝 V': 'Not verified',
+  '{n} 分钟': '{n} min', '{n} 秒': '{n} sec', '{n} 小时': ({ n }) => s(n, 'hour'), '{n} 天': ({ n }) => s(n, 'day'),
+
+  // 数据说明
+  '使用条款与数据说明': 'Terms and data use',
+  '数据范围': 'Data covered',
+  '你的 X 账号：': 'Your X account: ', '账号编号、用户名、关注数和粉丝数。': 'account ID, username, and following and follower counts.',
+  '关注和粉丝名单：': 'Following and follower lists: ', '对方的用户名、昵称、头像地址、简介、粉丝数等公开资料，还有你们谁关注了谁。': 'public profile details such as username, display name, avatar address, bio and follower count, plus who follows whom.',
+  '来往记录：': 'History: ', '谁来了、谁走了，你在这里点的关注和取关，还有你写的备注。': 'who followed or unfollowed you, follows and unfollows you make here, and your notes.',
+  '刷到的帖子和收到的回复：': 'Posts you see and replies you get: ', '默认不记，在「在火」里打开才记。': 'off by default. Saved only after you turn it on in Hot.',
+  '数据用途': 'How data is used', '只用来显示名单、关注变化、来往经过和帖子热度。扫描、关注和取关时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。': 'Only to show your lists, follower changes, history and how posts are trending. Scans, follows and unfollows send requests to X using your current X session. Passwords and direct messages are never read.',
+  '数据存放': 'Data storage', '数据只存在你的本地浏览器，不传给开发者，也不给第三方。在设置里点「清空本机数据」，会全部删除并撤回同意。': 'Data stays in your local browser. Nothing goes to the developer or third parties. “Clear local data” in Settings deletes everything and withdraws your consent.',
+  '使用风险': 'Risk', 'X 的规则不允许批量或自动关注、取关，做多了账号可能被限制或封禁。': 'X’s rules do not allow bulk or automated follows and unfollows. Overuse may get your account limited or suspended.',
+  '同意并开始使用': 'Agree and start', '不同意就关掉侧边栏，往来簿不会读取你的 X 数据。': 'If you do not agree, close the side panel. Wanglaibu will not read your X data.',
+
+  // 连接和扫描
+  '正在连接 X…': 'Connecting to X…', '还没打开 X': 'X is not open', 'X 还没登录': 'Not signed in to X', 'X 页面需要刷新一次': 'The X page needs a refresh', '打开 X': 'Open X', '去登录': 'Sign in', '刷新 X 页面': 'Refresh X',
+  '开始扫描': 'Start scan', '再扫一次': 'Scan again', '{t} 扫过': 'Scanned {t}',
+  '正在关注': 'Following', '粉丝': 'Followers', '，X 限流，约 {t}后继续': ', limited by X, resuming in about {t}', '，请切回 X 标签页，后台加载不动': ', switch back to the X tab to keep loading', '正在停止…': 'Stopping…',
+  'X 页面没有响应': 'The X page did not respond', 'X 页面刷新或关闭了': 'The X page was refreshed or closed', '没读到你的用户名，等 X 页面加载完再试': 'Could not read your username. Wait for X to finish loading and try again',
+  '读取「正在关注」失败：{e}': 'Could not read Following: {e}', '读取粉丝失败：{e}': 'Could not read followers: {e}', '「正在关注」没扫全': 'Following was not fully scanned', '打不开粉丝页，「正在关注」的结果已保存': 'Could not open your followers page. Following results are saved',
+  '粉丝没扫全（{n}），这次只更新能确定的': 'Followers were not fully scanned ({n}), so only confirmed changes were updated',
+  '已停止。': 'Stopped. ', '扫描完成。': 'Scan complete. ', '现状已记下，下次扫描起能看到谁来了、谁走了。': 'Your starting point is saved. The next scan will show who came and went. ',
+  '找不到接口编号': 'X endpoint not found', 'X 返回 {n}': 'X returned {n}', '网络请求失败': 'network request failed', 'X 重复返回同一页': 'X returned the same page twice', '已经有一个扫描在跑': 'a scan is already running', 'X 登录账号变了，请重新扫描': 'the signed-in X account changed, scan again',
+
+  // 关注和取关
+  '回关': 'Follow back', '取关': 'Unfollow', '关注': 'Follow',
+  '连不上 X 页面，先打开或刷新一下 X': 'Cannot reach X. Open or refresh the X page first', '先打开 X': 'Open X first',
+  '还在冷却，{t} 后才能批量操作': 'Cooling down. Batch actions are available in {t}', '，15 分钟内满 {n} 次了，约 {t}后继续': ', reached {n} actions in 15 min, resuming in about {t}',
+  '遇到错误，已停下。': 'Stopped after an error. ', '{verb}成功 {n} 个': ({ action, n }) => `${done[action]} ${s(n, 'account')}`, '，失败 {n} 个（{list}）': ', {n} failed ({list})', '{who}：{e}': '{who}: {e}',
+  '{verb} {n} 个账号？': ({ verb, n }) => `${verb} ${s(n, 'account')}?`, ' 等': ' and more',
+  '大约要 {n} 分钟，期间别关侧边栏和 X 页面，中途可以停。': 'Takes about {n} min. Keep the side panel and X page open. You can stop at any time.', '做完冷却 {n} 分钟。': ' A {n} min cooldown follows.',
+  'X 不允许批量操作，做多了账号可能被限制或封禁。风险由你自己承担，与开发者无关。': 'X does not allow bulk actions. Overuse may get your account limited or suspended. You use this at your own risk, and the developer is not liable.',
+
+  // 今日
+  '隔了 {n} 天又回来': ({ n }) => `Back after ${s(n, 'day')}`, '你也关注了 TA': 'You follow them', '你没关注 TA': 'You don’t follow them', '待下次扫描确认': 'Next scan will confirm', '账号被 X 限制了': 'Limited by X', '你还关注着 TA': 'You still follow them',
+  '这 7 天有 {n} 个新粉丝你没关注': ({ n }) => `${s(n, 'new follower')} in 7 days to follow back`, '去看看': 'View',
+  '连上 X 后开始扫描。': 'Connect to X, then start a scan.', '第一次扫描先记下现状。下次扫描起，这里会写谁来了、谁走了。': 'The first scan saves your starting point. After the next one, this page shows who came and who left.', '扫过了，还没有人来，也没有人走。': 'Scanned. Nobody has come or left yet.',
+  '来了': 'New', '走了': 'Left', '{d}，今天': '{d}, today', '看更早的': 'Show earlier',
+
+  // 名册
+  '取关了我': 'Unfollowed me', '没回关我': 'Don’t follow me', '我没回关': 'I don’t follow', '互相关注': 'Mutual',
+  '导出 CSV': 'Export CSV', '按关系筛选': 'Filter by relationship', '搜昵称或用户名': 'Search name or username', '蓝 V 筛选': 'Verification filter', '全部': 'All', '排序': 'Sort', '最近的在前': 'Newest first', '最近的在后': 'Oldest first', '粉丝多的在前': 'Most followers', '粉丝少的在前': 'Fewest followers',
+  '{d}走的': 'Left {d}', '待确认': 'unconfirmed', '批量跳过': 'skipped in batches',
+  '{d}关注': 'Followed {d}', '{d}前关注': 'Followed before {d}', '{d}关注你': 'Followed you {d}', '{d}前关注你': 'Followed you before {d}',
+  '选中 {name}': 'Select {name}', '单次上限是 {n} 个，要多选先在底部改大': 'The batch limit is {n}. Raise it below to select more', '单次上限': 'Batch limit', '选前 {n} 个': 'Select {n}', '冷却中 {t}': 'Cooldown {t}', '{verb}选中': '{verb}', '{verb}选中 {n} 个': '{verb} {n}',
+  '粉丝列表没扫全，这里可能少人。': 'Followers were not fully scanned, so some people may be missing.', '「正在关注」没扫全，这里可能少人。': 'Following was not fully scanned, so some people may be missing.', '先回「今日」扫描一次。': 'Run a scan from Today first.', '没有符合筛选的账号。': 'No accounts match these filters.', '没有人。': 'Nobody here.', '再显示 100 个': 'Show 100 more',
+  '单次上限填 1 到 {max} 的整数，已改成 {n}': 'The batch limit must be a whole number from 1 to {max}. Changed to {n}', '这个名单里没有能操作的账号': 'No accounts in this list can be selected',
+  '用户名': 'Username', '昵称': 'Name', '蓝V': 'Verified', '简介': 'Bio', '备注': 'Note', '主页': 'Profile', '是': 'Yes', '否': 'No',
+
+  // 个人页
+  '{d}发现 TA 走了': 'Found to have left on {d}', '，待下次扫描确认': ', to be confirmed by the next scan', '，你还关注着 TA。': '. You still follow them.',
+  '你们互相关注。': 'You follow each other.', 'TA 关注了你，你的关注申请等对方通过。': 'They follow you. Your follow request is pending.', 'TA 关注了你，你没关注 TA。': 'They follow you. You don’t follow them.', '你关注了 TA，TA 没关注你。': 'You follow them. They don’t follow you.', '你们没有互相关注。': 'You don’t follow each other.',
+  'TA 关注了你': 'Followed you', 'TA 从粉丝列表里不见了': 'Missing from your followers', 'TA 取关了你': 'Unfollowed you', '你关注了 TA': 'You followed them', '你取关了 TA': 'You unfollowed them', 'TA 回复了你': 'Replied to you', '往来簿第一次扫到 TA': 'First seen by Wanglaibu',
+  '你刷到过 TA 回复你 {n} 次。': ({ n }) => `You have seen ${s(n, 'reply', 'replies')} from them.`,
+  '来往经过': 'History', '备注，只有你看得到': 'Note, visible only to you', '批量取关不再跳过': 'Stop skipping in batches', '批量取关时跳过': 'Skip in batch unfollows',
+
+  // 在火
+  '还在涨': 'Rising', '快到头了': 'Peaking', '已经过了': 'Faded', '再刷到一次才能判断': 'Needs another view', '{t}前{trend}': '{trend} {t} ago',
+  '刷 X 时记下看到的帖子，只存本机，保留 30 天': 'Save posts I see on X, on this device only, for 30 days', '作者粉丝数': 'Author’s followers', '所有账号': 'All accounts', '和我差不多大的号': 'About my size', '时间': 'Time', '24 小时内': '24 hours', '3 天内': '3 days', '7 天内': '7 days', '曝光最高': 'Most views', '收藏最多': 'Most bookmarks', '涨得最快': 'Fastest',
+  '来自你刷到的 {n} 条帖子，不是全站': ({ n }) => `From ${s(n, 'post')} you have seen, not all of X`, '。只看 {n} 粉以下': '. Authors under {n} followers', '{t}前': '{t} ago', '现在': 'Now',
+  '发了 {t}，{views} 曝光，{saves} 收藏': '{t} old, {views} views, {saves} bookmarks', '看原帖': 'Open post', '去 X 上刷一会儿再回来看。': 'Browse X for a while, then come back.', '先勾选上面的记录开关，再去刷 X。': 'Tick the box above, then browse X.',
+
+  // 设置
+  '语言（Language）': 'Language（语言）', '界面语言': 'Display language', '跟随浏览器': 'Same as browser', '简体中文': '简体中文',
+  '移出': 'Remove', '移出 {name}': 'Remove {name}', '还没有。在个人页点「批量取关时跳过」，就会加到这里。': 'Nobody yet. Use “Skip in batch unfollows” on a person’s page to add them.',
+  '批量操作': 'Batch actions', '冷却时间': 'Cooldown', '分钟': 'minutes', '每批做完开始倒计时，结束前不能再批量回关或取关。填 0 就不冷却。改动从下一批起算。': 'Starts after each batch. No batch follows or unfollows until it ends. Enter 0 to turn it off. Changes apply from the next batch.',
+  '单次上限在名册底部改，回关和取关分开记，最多 200 个。': 'Change the batch limit at the bottom of People. Follow back and unfollow have separate limits, up to 200.', '每个间隔 5 到 8 秒，每 15 分钟最多 15 个，满了自动等。X 一报错就停。': 'Actions run 5 to 8 seconds apart, up to 15 every 15 minutes, then wait. Any error from X stops the batch.',
+  'X 的规则不允许批量或自动关注、取关，做多了账号可能被限制。这些限速只能降低风险。': 'X’s rules do not allow bulk or automated follows and unfollows. Overuse may get your account limited. These limits only lower the risk.', '使用风险由你自己承担。账号被限制或封禁，与开发者无关。': 'You use this at your own risk. The developer is not liable if your account is limited or suspended.',
+  '数据': 'Data', '名单、记录和备注只存在你的本地浏览器。删除扩展会一起删掉。清空后要重新同意使用条款才能用。': 'Lists, history and notes stay in your local browser. Removing the extension deletes them too. After clearing, you must agree to the terms again.', '清空本机数据': 'Clear local data',
+  '冷却时间填 0 到 {max} 的整数，已改成 {n}': 'The cooldown must be a whole number from 0 to {max}. Changed to {n}',
+  '清空本机数据？': 'Clear local data?', '名单、来往记录、备注、设置和刷到的帖子都会删除，不能恢复。': 'Lists, history, notes, settings and saved posts will be deleted. This cannot be undone.', '清空': 'Clear', '已清空': 'Cleared',
+  '赞赏（工具永久免费使用，赞赏随缘）': 'Tips (free forever, tips are optional)', '赏口猫粮，随缘就好': 'Treat the cat, only if you feel like it', '作者的赞赏码，用手机扫码': 'The author’s WeChat tip code, scan with your phone',
+};
+
+let lang = 'zh';
+export const pickLang = (setting, browser) => (['zh', 'en'].includes(setting) ? setting : /^zh\b/i.test(browser || '') ? 'zh' : 'en');
+export const setLang = (l) => { lang = l; };
+export const locale = () => (lang === 'en' ? 'en-US' : 'zh-CN');
+export function t(zh, p = {}) {
+  const v = lang === 'en' && Object.hasOwn(EN, zh) ? EN[zh] : zh;
+  return typeof v === 'function' ? v(p) : v.replace(/\{(\w+)\}/g, (m, k) => (k in p ? p[k] : m));
+}

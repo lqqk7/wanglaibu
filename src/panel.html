@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="panel.css">
   <script type="module" src="panel.js"></script>
 </head>
-<body>
+<body hidden>
   <div id="status">
     <div id="progress" hidden><progress id="bar" aria-label="进度"></progress><span id="progressText"></span><button type="button" id="stop">停止</button></div>
     <p id="message" role="status"></p>
@@ -15,18 +15,20 @@
 
   <main>
     <section id="view-consent" hidden>
-      <header class="person"><h1 tabindex="-1">用之前，先说清楚</h1></header>
-      <h2 class="band">会读取和保存什么</h2>
+      <header class="person"><h1 tabindex="-1">使用条款与数据说明</h1></header>
+      <h2 class="band">数据范围</h2>
       <div class="block">
         <p><strong>你的 X 账号：</strong>账号编号、用户名、关注数和粉丝数。</p>
         <p><strong>关注和粉丝名单：</strong>对方的用户名、昵称、头像地址、简介、粉丝数等公开资料，还有你们谁关注了谁。</p>
         <p><strong>来往记录：</strong>谁来了、谁走了，你在这里点的关注和取关，还有你写的备注。</p>
         <p><strong>刷到的帖子和收到的回复：</strong>默认不记，在「在火」里打开才记。</p>
       </div>
-      <h2 class="band">用来做什么</h2>
+      <h2 class="band">数据用途</h2>
       <div class="block"><p>只用来显示名单、关注变化、来往经过和帖子热度。扫描、关注和取关时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。</p></div>
-      <h2 class="band">存在哪里</h2>
-      <div class="block"><p>只存在这台电脑的浏览器里，不传给开发者，也不给第三方。在设置里点「清空本机数据」，会全部删除并撤回同意。</p></div>
+      <h2 class="band">数据存放</h2>
+      <div class="block"><p>数据只存在你的本地浏览器，不传给开发者，也不给第三方。在设置里点「清空本机数据」，会全部删除并撤回同意。</p></div>
+      <h2 class="band">使用风险</h2>
+      <div class="block"><p>X 的规则不允许批量或自动关注、取关，做多了账号可能被限制或封禁。</p><p>使用风险由你自己承担。账号被限制或封禁，与开发者无关。</p></div>
       <div class="block"><button type="button" id="agree" class="solid">同意并开始使用</button><p class="dim">不同意就关掉侧边栏，往来簿不会读取你的 X 数据。</p></div>
     </section>
 
@@ -79,12 +81,14 @@
 
     <section id="view-settings" hidden>
       <header class="person"><button type="button" id="backToday" class="back">← 返回今日</button><h1 tabindex="-1">设置</h1></header>
+      <h2 class="band">语言（Language）</h2>
+      <div class="block"><select id="lang" aria-label="界面语言"><option value="auto">跟随浏览器</option><option value="zh">简体中文</option><option value="en">English</option></select></div>
       <h2 class="band">批量取关时跳过</h2>
       <ul id="kept" class="sheet"></ul>
       <h2 class="band">批量操作</h2>
       <div class="block"><p><label>冷却时间 <input type="number" id="cool" min="0" max="1440" step="1" inputmode="numeric" aria-describedby="coolNote"> 分钟</label></p><p id="coolNote">每批做完开始倒计时，结束前不能再批量回关或取关。填 0 就不冷却。改动从下一批起算。</p><p>单次上限在名册底部改，回关和取关分开记，最多 200 个。</p><p>每个间隔 5 到 8 秒，每 15 分钟最多 15 个，满了自动等。X 一报错就停。</p><p>X 的规则不允许批量或自动关注、取关，做多了账号可能被限制。这些限速只能降低风险。</p><p><strong>使用风险由你自己承担。账号被限制或封禁，与开发者无关。</strong></p></div>
       <h2 class="band">数据</h2>
-      <div class="block"><p>名单、记录和备注只存在这台电脑的浏览器里。删除扩展会一起删掉。清空后要重新同意数据说明才能用。</p><button type="button" id="wipe" class="danger">清空本机数据</button></div>
+      <div class="block"><p>名单、记录和备注只存在你的本地浏览器。删除扩展会一起删掉。清空后要重新同意使用条款才能用。</p><button type="button" id="wipe" class="danger">清空本机数据</button></div>
       <section id="reward" hidden><h2 class="band">赞赏（工具永久免费使用，赞赏随缘）</h2><div class="block"><p>赏口猫粮，随缘就好</p><img id="rewardImg" src="reward.png" alt="作者的赞赏码，用手机扫码"></div></section>
     </section>
   </main>

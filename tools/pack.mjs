@@ -6,5 +6,5 @@ const { version } = JSON.parse(readFileSync(root + 'manifest.json', 'utf8'));
 const out = `dist/wanglaibu-${version}.zip`;
 mkdirSync(root + 'dist', { recursive: true });
 rmSync(root + out, { force: true });
-execFileSync('zip', ['-rqX', out, 'manifest.json', 'src', 'icons', '-x', '*.DS_Store'], { cwd: root });
+execFileSync('zip', ['-rqX', out, 'manifest.json', '_locales', 'src', 'icons', '-x', '*.DS_Store'], { cwd: root });
 console.log(out);

@@ -1,0 +1,124 @@
+<div align="center">
+
+<img src="design/logo.svg" width="128" alt="">
+
+<h1>Wanglaibu for X</h1>
+
+<p>
+  <img src="https://img.shields.io/github/manifest-json/v/lqqk7/wanglaibu?label=version&color=C0281B" alt="version">
+  <img src="https://img.shields.io/badge/Chrome-123%2B-1B55C4?logo=googlechrome&logoColor=white" alt="Chrome 123+">
+  <img src="https://img.shields.io/badge/Manifest-V3-646A73" alt="Manifest V3">
+  <img src="https://img.shields.io/badge/dependencies-0-15171A?logo=javascript&logoColor=F7DF1E" alt="JavaScript, zero dependencies">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-15171A" alt="MIT license"></a>
+</p>
+
+<p><a href="README.md">简体中文</a> · <strong>English</strong></p>
+
+<p><strong>Who came, who left, one page a day.</strong><br>A Chrome side panel that tracks follower changes on your X account, with batch follow back and unfollow.<br>Free forever. No ads, no sign-up. Data stays in your local browser.</p>
+
+<p><a href="#install">Install</a> · <a href="#features">Features</a> · <a href="#risk-and-disclaimer">Risk</a> · <a href="PRIVACY.md#english-version">Privacy</a> · <a href="https://github.com/lqqk7/wanglaibu/issues">Feedback</a></p>
+
+</div>
+
+![Today: new followers and unfollows by day](store/en/1-today.png)
+
+## Install
+
+**Chrome Web Store**: not listed yet. The link will be added here once it is.
+
+Until then, install from source. Chrome 123 or later is required.
+
+1. Download and unzip this repository, or use `git clone`.
+2. Open `chrome://extensions` and turn on Developer mode in the top right.
+3. Click “Load unpacked” and choose the folder that contains `manifest.json`.
+4. Sign in to [x.com](https://x.com), refresh the page, then click the extension icon to open the side panel.
+5. Read “Terms and data use”, click “Agree and start”, then start a scan.
+
+After updating the source, reload the extension on the extensions page and refresh any open X pages.
+
+## Features
+
+| Page | What it does |
+| --- | --- |
+| Today | Lists new followers and unfollows by day |
+| People | Four lists: unfollowed me, don’t follow me, I don’t follow, mutual. Search, verification filter, sorting, batch actions and CSV export |
+| Person | Your history with one person, a private note, follow or unfollow, skip in batch unfollows |
+| Hot | Tracks posts you have seen and estimates whether they are still rising. Off by default, and not a ranking of all of X |
+| Settings | Display language, skip list, cooldown, clear local data |
+
+| People | Batch actions |
+| --- | --- |
+| ![People](store/en/2-roster.png) | ![Batch actions](store/en/3-batch.png) |
+
+| Person | Hot |
+| --- | --- |
+| ![Person](store/en/4-person.png) | ![Hot](store/en/5-hot.png) |
+
+Accounts, posts and numbers in the screenshots are samples.
+
+The interface is available in English and Simplified Chinese. It follows Chrome’s language by default and can be changed in Settings.
+
+## Before you use it
+
+**Changes appear from the second scan.** The first scan only saves your starting point. It cannot recover earlier follows or unfollows.
+
+**Follow dates are not always exact.** X does not provide them, so the extension shows:
+
+- the day of the action, for follows made in the extension;
+- the day the scan found it, for follows that appeared between two scans. The real time may be slightly earlier;
+- “Followed before” a date, for follows that already existed at the first scan.
+
+**Batch actions are limited:**
+
+- The batch limit is 1–200, 15 by default, set separately for follow back and unfollow.
+- Actions run 5–8 seconds apart, up to 15 every 15 minutes, then wait automatically.
+- A cooldown follows each batch. The default is 30 minutes, adjustable from 0 to 1440. Enter 0 to turn it off.
+- Any error from X stops the batch. You can also stop it at any time.
+
+## Risk and disclaimer
+
+X’s rules do not allow bulk or automated follows and unfollows. Overuse may get your account limited or suspended. The limits above reduce this risk but do not remove it.
+
+**You use this extension at your own risk. The developer is not liable for account limits, suspensions or other losses resulting from its use.**
+
+Wanglaibu is developed by an individual. It is not affiliated with, endorsed by or authorized by X Corp.
+
+## Privacy
+
+The extension reads X data only after you agree to the terms and data use notice. Lists, history and notes stay in your local browser and can be cleared in Settings. See the [privacy policy](PRIVACY.md#english-version).
+
+## Feedback
+
+[Open an issue](https://github.com/lqqk7/wanglaibu/issues) for problems or suggestions. Please hide any account details you do not want to make public in screenshots.
+
+## Tips
+
+The tool is free forever, and tips are entirely optional. This is a WeChat tip code:
+
+<img src="src/reward.png" alt="WeChat tip code" width="240">
+
+## Development
+
+Plain JavaScript with no runtime dependencies and no build step. Tests and tools need Node.js. End-to-end tests also need Chrome and OpenSSL.
+
+```bash
+npm test              # unit tests
+npm run e2e           # end-to-end tests in real Chrome against a mock X
+npm run pack          # creates dist/wanglaibu-<version>.zip
+node tools/store.mjs  # creates store images in both languages
+```
+
+| Path | Contents |
+| --- | --- |
+| `src/page.js` | Reads lists and posts on X pages, and performs follows and unfollows |
+| `src/content.js` | Passes messages between the X page and the side panel |
+| `src/panel.*` | Side panel interface |
+| `src/lib/` | Parsing, relationship comparison, post momentum and local storage |
+| `src/lib/i18n.js` | English dictionary and language selection. `_locales/` holds the translated extension name and description |
+| `design/` | Design files and the script that generates them |
+
+End-to-end tests never touch a real X account. If X changes its endpoints, check `src/page.js` and `src/lib/parse.js` first.
+
+## License
+
+Code is released under the [MIT License](LICENSE). The tip code image is not covered. Remove `src/reward.png` when distributing a modified version, and the tips section in Settings will be hidden.

@@ -1,8 +1,24 @@
-# 往来簿 for X
+<div align="center">
 
-一个 Chrome 侧边栏扩展，记录你的 X 账号每天谁来了、谁走了，并支持批量回关和取关。
+<img src="design/logo.svg" width="128" alt="">
 
-永久免费，没有广告，不需要注册。数据只保存在你的浏览器里，不上传给开发者。
+<h1>往来簿 for X</h1>
+
+<p>
+  <img src="https://img.shields.io/github/manifest-json/v/lqqk7/wanglaibu?label=version&color=C0281B" alt="version">
+  <img src="https://img.shields.io/badge/Chrome-123%2B-1B55C4?logo=googlechrome&logoColor=white" alt="Chrome 123+">
+  <img src="https://img.shields.io/badge/Manifest-V3-646A73" alt="Manifest V3">
+  <img src="https://img.shields.io/badge/dependencies-0-15171A?logo=javascript&logoColor=F7DF1E" alt="JavaScript, zero dependencies">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-15171A" alt="MIT license"></a>
+</p>
+
+<p><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
+
+<p><strong>谁来了，谁走了，一天记一页。</strong><br>Chrome 侧边栏扩展，记录 X 账号的关注变化，支持批量回关和取关。<br>永久免费，没有广告，不需要注册，数据只保存在你的本地浏览器。</p>
+
+<p><a href="#安装">安装</a> · <a href="#功能">功能</a> · <a href="#风险与免责声明">风险</a> · <a href="PRIVACY.md">隐私政策</a> · <a href="https://github.com/lqqk7/wanglaibu/issues">反馈</a></p>
+
+</div>
 
 ![今日：按天记录新关注和取关](store/1-today.png)
 
@@ -16,7 +32,7 @@
 2. 打开 `chrome://extensions`，开启右上角的「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
 4. 登录 [x.com](https://x.com)，刷新页面，再点击扩展图标打开侧边栏。
-5. 阅读数据说明，点击「同意并开始使用」，然后开始扫描。
+5. 阅读使用条款与数据说明，点击「同意并开始使用」，然后开始扫描。
 
 更新源码后，请在扩展程序页重新加载往来簿，并刷新已经打开的 X 页面。
 
@@ -28,7 +44,7 @@
 | 名册 | 取关了我、没回关我、我没回关、互相关注，共四份名单；支持搜索、蓝 V 筛选、排序、批量操作和导出 CSV |
 | 个人页 | 与某个人的来往经过、备注、单独关注或取关、批量取关时跳过 |
 | 在火 | 统计你刷到的帖子，判断热度是否还在上涨；默认关闭，不是全站榜单 |
-| 设置 | 跳过名单、冷却时间、清空本机数据 |
+| 设置 | 界面语言、跳过名单、冷却时间、清空本机数据 |
 
 | 名册 | 批量操作 |
 | --- | --- |
@@ -39,6 +55,8 @@
 | ![个人页](store/4-person.png) | ![在火](store/5-hot.png) |
 
 截图中的账号、帖子和数字均为示例。
+
+界面支持简体中文和英文，默认跟随 Chrome 的语言，可以在设置页切换。
 
 ## 使用须知
 
@@ -67,7 +85,7 @@ X 的规则不允许批量或自动关注、取关，操作过多可能导致账
 
 ## 隐私
 
-扩展在你同意数据说明后才会读取 X 数据。名单、记录和备注只保存在本机浏览器中，可以在设置页全部清空。详见[隐私政策](PRIVACY.md)。
+扩展在你同意使用条款与数据说明后才会读取 X 数据。名单、记录和备注只保存在你的本地浏览器中，可以在设置页全部清空。详见[隐私政策](PRIVACY.md)。
 
 ## 反馈
 
@@ -89,7 +107,7 @@ X 的规则不允许批量或自动关注、取关，操作过多可能导致账
 npm test              # 单元测试
 npm run e2e           # 真实 Chrome 配合模拟 X 的端到端测试
 npm run pack          # 生成 dist/wanglaibu-<版本>.zip
-node tools/store.mjs  # 生成商店截图和宣传图
+node tools/store.mjs  # 生成中英文商店截图和宣传图
 ```
 
 | 路径 | 内容 |
@@ -98,6 +116,7 @@ node tools/store.mjs  # 生成商店截图和宣传图
 | `src/content.js` | 在 X 页面与侧边栏之间转发消息 |
 | `src/panel.*` | 侧边栏界面 |
 | `src/lib/` | 数据解析、关系比对、热度判断和本机存储 |
+| `src/lib/i18n.js` | 英文词典和语言选择；`_locales/` 存放扩展名称和简介的译文 |
 | `design/` | 设计稿及其生成脚本 |
 
 端到端测试不访问真实 X 账号。X 调整接口后，优先检查 `src/page.js` 和 `src/lib/parse.js`。

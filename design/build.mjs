@@ -113,23 +113,25 @@ ${hot('别再收藏提示词了，说说我只留下的三条', 'Echo，690 粉�
 // 设置：赞赏码放在最底下
 const band = (t) => `<h2 style="margin: 0; padding: 8px 20px; font-size: 13px; font-weight: 500; color: ${C.dim}; background: ${C.hi}; border-top: 1px solid ${C.rule}">${t}</h2>`;
 const para = (t) => `<p style="margin: 0 0 8px">${t}</p>`;
-writeFileSync('project/Settings.dc.html', page('设置', 400, 1040, panel(`
+writeFileSync('project/Settings.dc.html', page('设置', 400, 1160, panel(`
 <header style="padding: 20px">${back('Main', '返回今日')}<h1 style="color: ${C.ink}; margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700">设置</h1></header>
+${band('语言（Language）')}<div style="padding: 16px 20px"><select aria-label="界面语言" style="height: 44px; padding: 0 8px; border: 1px solid ${C.edge}; border-radius: 4px; background: ${C.sheet}"><option>跟随浏览器</option><option>简体中文</option><option>English</option></select></div>
 ${band('批量操作')}<div style="padding: 12px 20px 8px"><label style="display: block; margin: 0 0 8px">冷却时间 <input type="number" min="0" max="1440" value="30" style="width: 64px; height: 44px; box-sizing: border-box; padding: 0 8px; border: 1px solid ${C.edge}; border-radius: 4px; background: ${C.sheet}"> 分钟</label>${para('每批做完开始倒计时，结束前不能再批量回关或取关。填 0 就不冷却。')}${para('单次上限在名册底部改，回关和取关分开记，最多 200 个。')}${para('每个间隔 5 到 8 秒，每 15 分钟最多 15 个，满了自动等。X 一报错就停。')}${para('X 的规则不允许批量或自动关注、取关，做多了账号可能被限制。这些限速只能降低风险。')}${para('<strong>使用风险由你自己承担。账号被限制或封禁，与开发者无关。</strong>')}</div>
-${band('数据')}<div style="padding: 12px 20px 16px">${para('名单、记录和备注只存在这台电脑的浏览器里。删除扩展会一起删掉。清空后要重新同意数据说明才能用。')}${btn('清空本机数据')}</div>
-${band('赞赏（工具永久免费使用，赞赏随缘）')}<div style="padding: 12px 20px">${para('赏口猫粮，随缘就好')}<img src="data:image/png;base64,${readFileSync('../src/reward.png', 'base64')}" alt="作者的赞赏码，用手机扫码" style="display: block; width: 240px; height: 240px"></div>`, 'Main', 1040)));
+${band('数据')}<div style="padding: 12px 20px 16px">${para('名单、记录和备注只存在你的本地浏览器。删除扩展会一起删掉。清空后要重新同意使用条款才能用。')}${btn('清空本机数据')}</div>
+${band('赞赏（工具永久免费使用，赞赏随缘）')}<div style="padding: 12px 20px">${para('赏口猫粮，随缘就好')}<img src="data:image/png;base64,${readFileSync('../src/reward.png', 'base64')}" alt="作者的赞赏码，用手机扫码" style="display: block; width: 240px; height: 240px"></div>`, 'Main', 1160)));
 
 // 首次打开：数据说明，同意后才有底部导航
 const say = (t, d) => para(`<strong style="color: ${C.ink}">${t}：</strong>${d}`);
-writeFileSync('project/Consent.dc.html', page('首次打开', 400, 860, panel(`
-<header style="padding: 16px 20px 20px"><h1 style="color: ${C.ink}; margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700">用之前，先说清楚</h1></header>
-${band('会读取和保存什么')}<div style="padding: 16px 20px 8px">${say('你的 X 账号', '账号编号、用户名、关注数和粉丝数。')}${say('关注和粉丝名单', '对方的用户名、昵称、头像地址、简介、粉丝数等公开资料，还有你们谁关注了谁。')}${say('来往记录', '谁来了、谁走了，你在这里点的关注和取关，还有你写的备注。')}${say('刷到的帖子和收到的回复', '默认不记，在「在火」里打开才记。')}</div>
-${band('用来做什么')}<div style="padding: 16px 20px 8px">${para('只用来显示名单、关注变化、来往经过和帖子热度。扫描、关注和取关时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。')}</div>
-${band('存在哪里')}<div style="padding: 16px 20px 8px">${para('只存在这台电脑的浏览器里，不传给开发者，也不给第三方。在设置里点「清空本机数据」，会全部删除并撤回同意。')}</div>
-<div style="padding: 16px 20px"><a href="Main.dc.html" style="display: inline-flex; align-items: center; height: 44px; box-sizing: border-box; padding: 0 16px; border-radius: 4px; background: ${C.blue}; color: ${C.sheet}; font-weight: 700; text-decoration: none">同意并开始使用</a><p style="margin: 8px 0 0; font-size: 13px; color: ${C.dim}">不同意就关掉侧边栏，往来簿不会读取你的 X 数据。</p></div>`, 'none').replace(/<nav[\s\S]*<\/nav>/, '')));
+writeFileSync('project/Consent.dc.html', page('首次打开', 400, 960, panel(`
+<header style="padding: 16px 20px 20px"><h1 style="color: ${C.ink}; margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700">使用条款与数据说明</h1></header>
+${band('数据范围')}<div style="padding: 16px 20px 8px">${say('你的 X 账号', '账号编号、用户名、关注数和粉丝数。')}${say('关注和粉丝名单', '对方的用户名、昵称、头像地址、简介、粉丝数等公开资料，还有你们谁关注了谁。')}${say('来往记录', '谁来了、谁走了，你在这里点的关注和取关，还有你写的备注。')}${say('刷到的帖子和收到的回复', '默认不记，在「在火」里打开才记。')}</div>
+${band('数据用途')}<div style="padding: 16px 20px 8px">${para('只用来显示名单、关注变化、来往经过和帖子热度。扫描、关注和取关时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。')}</div>
+${band('数据存放')}<div style="padding: 16px 20px 8px">${para('数据只存在你的本地浏览器，不传给开发者，也不给第三方。在设置里点「清空本机数据」，会全部删除并撤回同意。')}</div>
+${band('使用风险')}<div style="padding: 16px 20px 8px">${para('X 的规则不允许批量或自动关注、取关，做多了账号可能被限制或封禁。')}${para('使用风险由你自己承担。账号被限制或封禁，与开发者无关。')}</div>
+<div style="padding: 16px 20px"><a href="Main.dc.html" style="display: inline-flex; align-items: center; height: 44px; box-sizing: border-box; padding: 0 16px; border-radius: 4px; background: ${C.blue}; color: ${C.sheet}; font-weight: 700; text-decoration: none">同意并开始使用</a><p style="margin: 8px 0 0; font-size: 13px; color: ${C.dim}">不同意就关掉侧边栏，往来簿不会读取你的 X 数据。</p></div>`, 'none', 960).replace(/<nav[\s\S]*<\/nav>/, '')));
 
 const names = { Main: '今日', Roster: '名册', Person: '一个人', Hot: '在火', Settings: '设置', Consent: '首次打开' };
 const boards = {};
-Object.keys(names).forEach((k, i) => { boards[k + '.dc.html'] = { x: i * 480, y: 0, w: 400, h: k === 'Settings' ? 1040 : 860, title: names[k], is_interactive: true }; });
+Object.keys(names).forEach((k, i) => { boards[k + '.dc.html'] = { x: i * 480, y: 0, w: 400, h: k === 'Settings' ? 1160 : k === 'Consent' ? 960 : 860, title: names[k], is_interactive: true }; });
 writeFileSync('project/canvas.json', JSON.stringify({ v: 3, createdOnFiles: { v: 1, at: '2026-12-04T14:04:16.047Z' }, title: '往来簿 for X · UI 设计', launch: { view: 'canvas' }, pages: [], boards, order: Object.keys(boards),
   notes: { t1: { x: 0, y: -300, text: '往来簿：浏览器侧边栏', kind: 'title1', maxW: 2800 }, n1: { x: 0, y: 940, w: 320, text: '画面里的账号、帖子和数字都是示例，不是真实数据。' } }, designSystems: [] }, null, 1));

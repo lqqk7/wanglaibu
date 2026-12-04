@@ -1,0 +1,6 @@
+{
+  "name": { "message": "往来簿 for X" },
+  "shortName": { "message": "往来簿" },
+  "description": { "message": "一天一页，记下谁来了、谁走了。查互关，批量回关和取关，数据只存在本机。非 X 官方产品。" },
+  "open": { "message": "打开往来簿" }
+}

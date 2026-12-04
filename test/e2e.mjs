@@ -66,7 +66,7 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 
 // ---------- Chrome（CDP 管道） ----------
-const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${tmp}/profile`, '--no-first-run', '--ignore-certificate-errors',
+const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${tmp}/profile`, '--no-first-run', '--ignore-certificate-errors', '--lang=zh-CN',
   `--host-resolver-rules=MAP * 127.0.0.1:${server.address().port}`, '--disable-background-networking', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
 let seq = 0, buf = '';
 const waiting = new Map();
@@ -411,6 +411,41 @@ try {
     assert.ok(await p.run('document.documentElement.scrollWidth <= innerWidth'), v + ' 在 320 宽时横向溢出');
   }
   step('320 宽不横向溢出');
+
+  // 切到英文：当场生效，各页不剩中文，窄屏也放得下
+  const setLang = (v) => p.run(`(()=>{const b=document.getElementById('lang');b.value='${v}';b.dispatchEvent(new Event('change'))})()`);
+  const leftover = `(()=>{const out=[];for(const w=document.createTreeWalker(document.body,5);w.nextNode();){const n=w.currentNode;if((n.nodeType===3?n.parentElement:n).closest('[hidden]'))continue;const all=n.nodeType===3?[n.nodeValue]:[...n.attributes].map(a=>a.value);for(const v of all)if(/[\\u4e00-\\u9fff]/.test(v)&&!/用户\\d|徐老师|大号帖子|小号爆款|简体中文|语言/.test(v))out.push(v)}return out})()`;
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, p.sessionId);
+  await tab('today');
+  await click('#openSettings');
+  await setLang('en');
+  await p.until("document.documentElement.lang === 'en-US' && document.querySelector('#view-settings h1').textContent === 'Settings'", '切到英文');
+  for (const w of [320, 400]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 760, deviceScaleFactor: 2, mobile: false }, p.sessionId);
+    for (const v of ['settings', 'today', 'roster', 'person', 'hot']) {
+      if (v === 'settings') { await tab('today'); await click('#openSettings'); }
+      else if (v === 'person') await click('#people .who');
+      else await tab(v);
+      await sleep(300);
+      assert.deepEqual(await p.run(leftover), [], v + ' 还有中文');
+      assert.ok(await p.run('document.documentElement.scrollWidth <= innerWidth'), `英文 ${v} 在 ${w} 宽时横向溢出`);
+      if (v === 'roster') for (const g of [1, 3, 4, 2]) { await pickGroup(g); assert.ok(await p.run("[...document.querySelectorAll('#people li.row')].every(li=>li.querySelector('.who > span').getBoundingClientRect().right<=li.querySelector('.who > span + span').getBoundingClientRect().left)"), '英文名册重叠'); }
+      await p.shot(`en-${w}-${v}`);
+    }
+  }
+  await tab('roster');
+  await click('#pick');
+  await click('#bulk');
+  await p.until("document.getElementById('confirm').open", '英文确认框');
+  assert.deepEqual(await p.run(leftover), []);
+  await p.shot('en-确认框');
+  await confirm(false);
+  await p.run('setTimeout(() => location.reload(), 50), 1');
+  await sleep(1000);
+  await p.until("document.querySelector('#openSettings')?.textContent === 'Settings'", '重开后还是英文');
+  await setLang('auto');
+  await p.until("document.querySelector('#openSettings').textContent === '设置' && document.documentElement.lang === 'zh-CN'", '跟随浏览器');
+  step('英文：设置里切换当场生效，各页没有漏翻，重开后还记着；改回跟随浏览器恢复中文');
   await tab('today');
   await click('#openSettings');
   await click('#wipe');

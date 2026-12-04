@@ -159,3 +159,31 @@ test('排序：最近的在后就是倒过来', () => {
   assert.deepEqual(R.filterUsers(list, { sort: 'oldest' }).map((u) => u.handle), ['c', 'b', 'a']);
   assert.equal(list[0].handle, 'a');
 });
+
+test('英文：界面里每一句中文都有英文，占位符对得上', async () => {
+  const { EN, t, setLang, pickLang } = await import('../src/lib/i18n.js');
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
+  const han = /[\u4e00-\u9fff]/;
+  const used = new Set();
+  for (const f of ['panel.js', 'page.js']) {
+    const code = read(f).replace(/\/\*.*?\*\//g, '').replace(/(^|\s)\/\/ .*$/gm, '');
+    for (const m of code.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) if (han.test(m[1])) used.add(m[1]);
+    assert.doesNotMatch(code.replace(/'(?:[^'\\\n]|\\.)*'/g, ''), han, f + ' 有没走词典的中文');
+  }
+  const html = read('panel.html');
+  for (const m of html.matchAll(/>([^<>]+)</g)) if (han.test(m[1])) used.add(m[1].trim());
+  for (const m of html.matchAll(/="([^"]+)"/g)) if (han.test(m[1])) used.add(m[1]);
+  used.delete(' 万'); // 英文数字用 K、M
+  assert.deepEqual([...used].filter((k) => !Object.hasOwn(EN, k)), []);
+  assert.deepEqual(Object.keys(EN).filter((k) => han.test(k) && !used.has(k)), [], '词典里有没人用的');
+  setLang('en');
+  for (const k of Object.keys(EN)) {
+    const p = Object.fromEntries([...k.matchAll(/\{(\w+)\}/g)].map((m) => [m[1], '2']));
+    assert.doesNotMatch(t(k, { ...p, action: 'follow' }), /\{|undefined/, k);
+  }
+  assert.equal(t('隔了 {n} 天又回来', { n: 1 }), 'Back after 1 day');
+  setLang('zh');
+  assert.equal(t('隔了 {n} 天又回来', { n: 1 }), '隔了 1 天又回来');
+  assert.deepEqual([['auto', 'zh-CN'], ['auto', 'zh-TW'], [undefined, 'en-GB'], ['auto', 'ja'], ['zh', 'en'], ['en', 'zh-CN']].map((a) => pickLang(...a)), ['zh', 'zh', 'en', 'en', 'zh', 'en']);
+});

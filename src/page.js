@@ -113,7 +113,7 @@
       if (res?.status === 429) { noteLimit(res.headers.get('x-rate-limit-reset')); continue; }
       const json = res?.ok ? await res.json().catch(() => null) : null;
       if (!json?.data) {
-        if (++errors >= 3 || (res && res.status >= 400 && res.status < 500)) return fail(res ? `X 返回 ${res.status}` : '网络请求失败');
+        if (++errors >= 3 || (res && res.status >= 400 && res.status < 500)) return fail(res ? ['X 返回 {n}', { n: res.status }] : '网络请求失败');
         await sleep(1500 * errors);
         continue;
       }
@@ -176,7 +176,7 @@
     if (res.ok && json?.id_str === d.id) return { ok: true };
     // 108 / 50 / 63：对方账号不存在或被冻结，跳过即可；其余错误一律停下，不硬闯
     const e = json?.errors?.[0];
-    return { ok: false, halt: ![50, 63, 108].includes(e?.code), error: e?.message || `X 返回 ${res.status}` };
+    return { ok: false, halt: ![50, 63, 108].includes(e?.code), error: e?.message || ['X 返回 {n}', { n: res.status }] };
   }
 
   const handlers = {

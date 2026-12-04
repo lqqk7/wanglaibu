@@ -11,11 +11,11 @@
 - **你的 X 账号**：账号编号、用户名、关注数和粉丝数。
 - **你的关注和粉丝名单**：对方的账号编号、用户名、昵称、头像地址、简介、认证状态、关注数和粉丝数、账号是否锁定或受限，以及你们之间的关注关系。
 - **往来记录**：扩展发现的新增关注和取关、你在扩展中执行的关注和取关，以及对应时间。
-- **你填写的内容**：备注、跳过名单、单次上限、冷却时间和筛选设置。
+- **你填写的内容**：备注、跳过名单、单次上限、冷却时间、界面语言和筛选设置。
 - **你浏览到的帖子（默认关闭）**：仅在你打开“在火”中的记录开关后保存，包括帖子文字、发布时间、公开互动数据、作者公开资料和看到的时间，以及谁在何时回复过你。
 - **登录校验信息**：扩展使用 X 网页当前的登录状态和校验信息，向 x.com 读取名单或提交关注、取关请求。校验信息不会保存，也不会发送给其他方。扩展不读取你的密码和私信。
 
-首次打开扩展时，会先显示数据说明。在你点击“同意并开始使用”之前，扩展不会连接或保存你的 X 数据。同意后，扩展会识别 x.com 页面自身加载的名单和帖子数据；未开始扫描、未打开记录开关时，这些数据只临时留在页面内存中，不会保存。
+首次打开扩展时，会先显示“使用条款与数据说明”。在你点击“同意并开始使用”之前，扩展不会连接或保存你的 X 数据。同意后，扩展会识别 x.com 页面自身加载的名单和帖子数据；未开始扫描、未打开记录开关时，这些数据只临时留在页面内存中，不会保存。
 
 ## 用于什么
 
@@ -57,7 +57,7 @@
 
 <a id="english-version"></a>
 
-## Privacy Policy for 往来簿 for X (Wanglaibu)
+## Privacy Policy for Wanglaibu for X (往来簿)
 
 Effective December 5, 2026
 
@@ -68,11 +68,11 @@ Effective December 5, 2026
 - **Your X account**: account ID, username, and following and follower counts.
 - **Your following and follower lists**: each account's ID, username, display name, avatar address, bio, verification status, following and follower counts, whether it is protected or restricted, and how you follow each other.
 - **Connection history**: follows and unfollows the extension detects, those you carry out in the extension, and their times.
-- **What you enter**: notes, skip list, batch limits, cooldown time and filter settings.
-- **Posts you view (off by default)**: saved only after you turn on recording in the “在火” tab. This includes post text, publication time, public engagement counts, the author's public profile, when you saw the post, and who replied to you and when.
+- **What you enter**: notes, skip list, batch limits, cooldown time, display language and filter settings.
+- **Posts you view (off by default)**: saved only after you turn on recording in the Hot tab. This includes post text, publication time, public engagement counts, the author's public profile, when you saw the post, and who replied to you and when.
 - **Sign-in verification data**: the extension uses the current X page's signed-in session and verification values to read lists from x.com and submit follow or unfollow requests. Verification values are not saved or sent to anyone else. The extension does not read your password or direct messages.
 
-The extension shows a data notice when first opened. Until you select “同意并开始使用” (Agree and start), it does not connect to or save your X data. After you agree, it recognizes list and post data that x.com pages load. Unless you start a scan or turn on recording, this data stays temporarily in page memory and is not saved.
+The extension shows “Terms and data use” when first opened. Until you select “Agree and start”, it does not connect to or save your X data. After you agree, it recognizes list and post data that x.com pages load. Unless you start a scan or turn on recording, this data stays temporarily in page memory and is not saved.
 
 ### How data is used
 
@@ -94,8 +94,8 @@ The tip code in Settings is an image. Payments made by scanning it are handled b
 
 ### Your controls
 
-- Turn off recording in the “在火” tab to stop saving posts.
-- Select “清空本机数据” (Clear local data) in Settings to delete everything the extension has saved and withdraw your consent. This cannot be undone, and you must agree again before further use.
+- Turn off recording in the Hot tab to stop saving posts.
+- Select “Clear local data” in Settings to delete everything the extension has saved and withdraw your consent. This cannot be undone, and you must agree again before further use.
 - Uninstalling the extension also deletes its local data.
 
 ### Limited Use
