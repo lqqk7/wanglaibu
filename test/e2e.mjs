@@ -528,7 +528,8 @@ try {
   await x.until(`${an} === ${JSON.stringify(raw)}`, '关掉还原', 5000);
   await click('#analyticsZh');
   assert.equal(await p.run("document.querySelector('#view-settings a[href^=mailto]').href"), 'mailto:mail@liqq.me');
-  await p.run("document.querySelector('#view-settings a[href^=mailto]').scrollIntoView()");
+  assert.equal(await p.run("document.querySelector('#view-settings > :last-child a').href"), 'https://github.com/lqqk7/wanglaibu');
+  await p.run("document.querySelector('#view-settings > :last-child a').scrollIntoView()");
   await p.shot('8-设置底');
   step('X 分析页汉化：只换分析页，开关当场生效，关掉还原；反馈邮箱');
 
@@ -548,6 +549,7 @@ try {
       assert.deepEqual(await p.run(leftover), [], v + ' 还有中文');
       assert.ok(await p.run('document.documentElement.scrollWidth <= innerWidth'), `英文 ${v} 在 ${w} 宽时横向溢出`);
       if (v === 'roster') for (const g of [1, 3, 4, 2]) { await pickGroup(g); assert.ok(await p.run("[...document.querySelectorAll('#people li.row')].every(li=>li.querySelector('.who > span').getBoundingClientRect().right<=li.querySelector('.who > span + span').getBoundingClientRect().left)"), '英文名册重叠'); }
+      if (v === 'settings') { await p.run('scrollTo(0, 1e5)'); await p.shot(`en-${w}-设置底`); await p.run('scrollTo(0, 0)'); }
       await p.shot(`en-${w}-${v}`);
     }
   }

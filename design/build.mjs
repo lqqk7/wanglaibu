@@ -112,14 +112,15 @@ ${hot('别再收藏提示词了，说说我只留下的三条', 'Echo，690 粉�
 // 设置：赞赏码放在最底下
 const band = (t) => `<h2 style="margin: 0; padding: 8px 20px; font-size: 13px; font-weight: 500; color: ${C.dim}; background: ${C.hi}; border-top: 1px solid ${C.rule}">${t}</h2>`;
 const para = (t) => `<p style="margin: 0 0 8px">${t}</p>`;
-writeFileSync('project/Settings.dc.html', page('设置', 400, 1440, panel(`
+writeFileSync('project/Settings.dc.html', page('设置', 400, 1560, panel(`
 <header style="padding: 20px"><h1 style="color: ${C.ink}; margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700">设置</h1></header>
 ${band('语言（Language）')}<div style="padding: 16px 20px"><select aria-label="界面语言" style="height: 44px; padding: 0 8px; border: 1px solid ${C.edge}; border-radius: 4px; background: ${C.sheet}"><option>跟随浏览器</option><option>简体中文</option><option>English</option></select></div>
 ${band('X 分析页')}<div style="padding: 16px 20px 8px"><label style="display: flex; align-items: center; gap: 8px; margin: 0 0 8px"><input type="checkbox" checked="{{ true }}" style="width: 18px; height: 18px; margin: 0; accent-color: ${C.blue}">把 X 自带的分析页显示成中文</label>${para('只换页面上的文字，不改数字。X 改版后可能有漏翻。')}</div>
 ${band('批量操作')}<div style="padding: 12px 20px 8px"><label style="display: block; margin: 0 0 8px">冷却时间 <input type="number" min="0" max="1440" value="30" style="width: 64px; height: 44px; box-sizing: border-box; padding: 0 8px; border: 1px solid ${C.edge}; border-radius: 4px; background: ${C.sheet}"> 分钟</label>${para('每批做完开始倒计时，结束前不能再批量回关或取关。填 0 就不冷却。')}${para('单次上限在名册底部改，回关和取关分开记，最多 200 个。')}${para('每个间隔 5 到 8 秒，每 15 分钟最多 15 个，满了自动等。X 一报错就停。')}${para('X 的规则不允许批量或自动关注、取关，做多了账号可能被限制。这些限速只能降低风险。')}${para('<strong>使用风险由你自己承担。账号被限制或封禁，与开发者无关。</strong>')}</div>
 ${band('数据')}<div style="padding: 12px 20px 16px">${para('名单、记录和备注只存在你的本地浏览器。删除扩展会一起删掉。清空后要重新同意使用条款才能用。')}${para('换电脑或重装前，先导出一份备份。备份文件没有加密，里面有你的名单和备注，自己收好。')}<div style="display: flex; gap: 8px; margin-bottom: 12px">${btn('导出备份')}${btn('从备份恢复')}</div>${btn('清空本机数据')}</div>
 ${band('赞赏（工具永久免费使用，赞赏随缘）')}<div style="padding: 12px 20px">${para('赏口猫粮，随缘就好')}<img src="data:image/png;base64,${readFileSync('../src/reward.png', 'base64')}" alt="作者的赞赏码，用手机扫码" style="display: block; width: 240px; height: 240px"></div>
-${band('反馈与建议')}<div style="padding: 16px 20px 8px">${para('用着有问题，或者想要什么功能，发邮件给我：<br><a href="mailto:mail@liqq.me">mail@liqq.me</a>')}</div>`, 'Settings', 1440)));
+${band('反馈与建议')}<div style="padding: 16px 20px 8px">${para('用着有问题，或者想要什么功能，发邮件给我：<br><a href="mailto:mail@liqq.me">mail@liqq.me</a>')}</div>
+${band('开源')}<div style="padding: 16px 20px 8px">${para('代码全部公开，怎么读数据、存了什么，都能自己查。用着顺手，欢迎点个 Star。<br><a href="https://github.com/lqqk7/wanglaibu">github.com/lqqk7/wanglaibu</a>')}</div>`, 'Settings', 1560)));
 
 // 统计：粉丝曲线、点开那天、一周小结图、走了又回来
 const pts = [1706, 1712, 1709, 1731, 1748, 1744, 1779, 1802, 1825, 1836, 1839, 1840, 1842];
@@ -146,6 +147,6 @@ ${band('使用风险')}<div style="padding: 16px 20px 8px">${para('X 的规则�
 
 const names = { Main: '今日', Roster: '名册', Person: '一个人', Stats: '统计', Hot: '在火', Settings: '设置', Consent: '首次打开' };
 const boards = {};
-Object.keys(names).forEach((k, i) => { boards[k + '.dc.html'] = { x: i * 480, y: 0, w: 400, h: k === 'Settings' ? 1440 : k === 'Stats' ? 1200 : k === 'Consent' ? 960 : 860, title: names[k], is_interactive: true }; });
+Object.keys(names).forEach((k, i) => { boards[k + '.dc.html'] = { x: i * 480, y: 0, w: 400, h: k === 'Settings' ? 1560 : k === 'Stats' ? 1200 : k === 'Consent' ? 960 : 860, title: names[k], is_interactive: true }; });
 writeFileSync('project/canvas.json', JSON.stringify({ v: 3, createdOnFiles: { v: 1, at: '2026-12-04T14:04:16.047Z' }, title: '往来簿 for X · UI 设计', launch: { view: 'canvas' }, pages: [], boards, order: Object.keys(boards),
   notes: { t1: { x: 0, y: -300, text: '往来簿：浏览器侧边栏', kind: 'title1', maxW: 2800 }, n1: { x: 0, y: 940, w: 320, text: '画面里的账号、帖子和数字都是示例，不是真实数据。' } }, designSystems: [] }, null, 1));

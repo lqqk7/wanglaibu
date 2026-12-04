@@ -92,6 +92,7 @@ export const EN = {
   '从备份恢复？': 'Restore from backup?', '备份时间 {t}，有 {n} 个账号的记录。这些账号现在的名单、来往记录和备注会被备份替换，刷到的帖子会合并。': ({ t, n }) => `Backed up ${t}, with records for ${s(n, 'account')}. Current lists, history and notes for ${Number(n) === 1 ? 'that account' : 'those accounts'} will be replaced. Saved posts will be merged.`, '恢复': 'Restore', '恢复好了': 'Restored',
   '清空本机数据？': 'Clear local data?', '名单、来往记录、备注、设置和刷到的帖子都会删除，不能恢复。': 'Lists, history, notes, settings and saved posts will be deleted. This cannot be undone.', '清空': 'Clear', '已清空': 'Cleared',
   'X 分析页': 'X Analytics', '把 X 自带的分析页显示成中文': 'Show X’s Analytics page in Chinese', '只换页面上的文字，不改数字。X 改版后可能有漏翻。': 'Only the text changes, not the numbers. Some text may be missed after X updates the page.',
+  '开源': 'Open source', '代码全部公开，怎么读数据、存了什么，都能自己查。用着顺手，欢迎点个 Star。': 'All the code is public, so you can check how data is read and what is saved. If you find it useful, a star is welcome.',
   '反馈与建议': 'Feedback', '用着有问题，或者想要什么功能，发邮件给我：': 'For problems or feature ideas, email me:',
   '赞赏（工具永久免费使用，赞赏随缘）': 'Tips (free forever, tips are optional)', '赏口猫粮，随缘就好': 'Treat the cat, only if you feel like it', '作者的赞赏码，用手机扫码': 'The author’s WeChat tip code, scan with your phone',
 };
