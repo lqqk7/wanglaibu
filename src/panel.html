@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <title>往来簿</title>
+  <link rel="stylesheet" href="panel.css">
+  <script type="module" src="panel.js"></script>
+</head>
+<body>
+  <div id="status">
+    <div id="progress" hidden><progress id="bar" aria-label="进度"></progress><span id="progressText"></span><button type="button" id="stop">停止</button></div>
+    <p id="message" role="status"></p>
+  </div>
+
+  <main>
+    <section id="view-today">
+      <header class="top">
+        <div><h1 tabindex="-1">往来簿</h1><p id="account" class="dim">正在连接 X…</p></div>
+        <div class="btns"><button type="button" id="openSettings">设置</button><button type="button" id="scan" class="solid" disabled>开始扫描</button></div>
+      </header>
+      <div id="days"></div>
+      <button type="button" id="moreDays" class="wide" hidden>看更早的</button>
+    </section>
+
+    <section id="view-roster" hidden>
+      <header class="top"><h1 tabindex="-1">名册</h1><button type="button" id="csv">导出 CSV</button></header>
+      <div id="groups" role="group" aria-label="按关系筛选"></div>
+      <div class="filters">
+        <input type="search" id="q" placeholder="搜昵称或用户名" aria-label="搜昵称或用户名">
+        <select id="blue" aria-label="蓝 V 筛选"><option value="">全部</option><option value="yes">蓝 V</option><option value="no">非蓝 V</option></select>
+        <select id="sort" aria-label="排序"><option value="default">最近的在前</option><option value="most">粉丝多的在前</option><option value="least">粉丝少的在前</option></select>
+      </div>
+      <p id="note" class="dim pad"></p>
+      <ul id="people" class="sheet"></ul>
+      <button type="button" id="morePeople" class="wide" hidden>再显示 100 个</button>
+      <div id="batch">
+        <label>单次上限 <input type="number" id="cap" min="1" max="200" step="1" inputmode="numeric"></label>
+        <button type="button" id="pick"></button>
+        <button type="button" id="bulk" class="solid" disabled></button>
+      </div>
+    </section>
+
+    <section id="view-person" hidden>
+      <header class="person"><button type="button" id="back" class="back">← 返回</button><h1 tabindex="-1" id="pName"></h1><p id="pMeta" class="dim"></p><p id="pSay"></p></header>
+      <h2 class="band">来往经过</h2>
+      <ol id="pLog" class="sheet"></ol>
+      <div class="block"><label for="pNote">备注，只有你看得到</label><textarea id="pNote" rows="3" maxlength="500"></textarea></div>
+      <div class="block btns" id="pActs"></div>
+    </section>
+
+    <section id="view-hot" hidden>
+      <header class="top"><div><h1 tabindex="-1">在火</h1><p id="hotNote" class="dim"></p></div></header>
+      <label class="check"><input type="checkbox" id="capture"> 刷 X 时记下看到的帖子，只存本机，保留 30 天</label>
+      <div class="filters">
+        <select id="hSize" aria-label="作者粉丝数"><option value="0">所有账号</option><option value="like">和我差不多大的号</option></select>
+        <select id="hHours" aria-label="时间"><option value="24">24 小时内</option><option value="72">3 天内</option><option value="168">7 天内</option></select>
+        <select id="hSort" aria-label="排序"><option value="views">曝光最高</option><option value="bookmarks">收藏最多</option><option value="speed">涨得最快</option></select>
+      </div>
+      <div class="band axis" aria-hidden="true"><span id="axisFrom"></span><span>现在</span></div>
+      <ul id="hotList" class="sheet"></ul>
+    </section>
+
+    <section id="view-settings" hidden>
+      <header class="person"><button type="button" id="backToday" class="back">← 返回今日</button><h1 tabindex="-1">设置</h1></header>
+      <h2 class="band">批量取关时跳过</h2>
+      <ul id="kept" class="sheet"></ul>
+      <h2 class="band">批量操作</h2>
+      <div class="block"><p><label>冷却时间 <input type="number" id="cool" min="0" max="1440" step="1" inputmode="numeric" aria-describedby="coolNote"> 分钟</label></p><p id="coolNote">每批做完开始倒计时，结束前不能再批量回关或取关。填 0 就不冷却。改动从下一批起算。</p><p>单次上限在名册底部改，回关和取关分开记，最多 200 个。</p><p>每个间隔 5 到 8 秒，每 15 分钟最多 15 个，满了自动等。X 一报错就停。</p><p>X 的规则不允许批量或自动关注、取关，做多了账号可能被限制。这些限速只能降低风险。</p><p><strong>使用风险由你自己承担。账号被限制或封禁，与开发者无关。</strong></p></div>
+      <h2 class="band">数据</h2>
+      <div class="block"><p>名单、记录和备注只存在这台电脑的浏览器里。删除扩展会一起删掉。</p><button type="button" id="wipe" class="danger">清空本机数据</button></div>
+      <section id="reward" hidden><h2 class="band">赞赏</h2><div class="block"><p>往来簿免费。觉得好用，可以随缘赞赏。</p><img id="rewardImg" src="reward.png" alt="作者的赞赏码，用手机扫码"></div></section>
+    </section>
+  </main>
+
+  <nav aria-label="主导航">
+    <button type="button" data-go="today">今日</button><button type="button" data-go="roster">名册</button><button type="button" data-go="hot">在火</button>
+  </nav>
+
+  <dialog id="confirm" aria-labelledby="confirmTitle">
+    <h1 id="confirmTitle"></h1>
+    <p id="confirmText"></p>
+    <form method="dialog"><button value="" autofocus>取消</button><button value="yes" class="solid" id="confirmYes"></button></form>
+  </dialog>
+</body>
+</html>

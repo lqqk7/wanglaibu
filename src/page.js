@@ -1,0 +1,200 @@
+// 页面环境：读取 X 自己加载的数据；按面板的指令翻页、滚动、关注、取关。
+(() => {
+  if (window.__wanglaibuLoaded) return;
+  window.__wanglaibuLoaded = true;
+  const { normUser, parseUserPage, parsePosts } = globalThis.__wanglaibuParse;
+
+  // X 网页版对所有访客公开的固定值，不是谁的私钥；抓到页面自己用的就换成那个
+  let bearer = 'Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
+  const FEEDS = new Set(['HomeTimeline', 'HomeLatestTimeline', 'SearchTimeline', 'UserTweets', 'TweetDetail', 'ListLatestTweetsTimeline']);
+  const seen = { Followers: new Map(), Following: new Map() };
+  const meta = { Followers: { version: 0 }, Following: { version: 0 } };
+  let limitedUntil = 0;
+  let counts = null;
+  let capture = null; // null：开关状态还没传过来，先把首屏帖子攒着
+  let early = [];
+  let job = null; // 当前扫描的 { reqId, stop }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const cookie = (k) => document.cookie.match(new RegExp('(?:^|; )' + k + '=([^;]+)'))?.[1] || '';
+  const viewerId = () => decodeURIComponent(cookie('twid')).match(/u=(\d+)/)?.[1] || null;
+  const send = (type, data) => window.postMessage({ from: 'wanglaibu-page', type, ...data }, location.origin);
+
+  function noteLimit(reset) {
+    const t = Number(reset) * 1000;
+    limitedUntil = t > Date.now() ? Math.min(t + 2000, Date.now() + 16 * 60e3) : Date.now() + 60e3;
+  }
+
+  function onResponse(url, status, reset, body) {
+    const op = url.match(/\/graphql\/[^/]+\/(\w+)/)?.[1];
+    if (!op) return;
+    if (seen[op]) {
+      if (status === 429) return noteLimit(reset);
+      const owner = JSON.parse(new URL(url, location.origin).searchParams.get('variables') || '{}').userId;
+      const json = owner === viewerId() && body();
+      if (!json?.data) return;
+      const page = parseUserPage(json);
+      for (const u of page.users) if (u.id !== owner) seen[op].set(u.id, u);
+      if (page.end) meta[op].end = true;
+      meta[op].version++;
+    } else if (op === 'UserByScreenName') {
+      const u = normUser(body()?.data?.user?.result);
+      if (u && u.id === viewerId()) counts = { followers: u.followers, following: u.following };
+    } else if (capture !== false && FEEDS.has(op)) {
+      const me = viewerId();
+      const posts = parsePosts(body()).map(({ replyTo, ...p }) => (me && replyTo === me ? { ...p, toMe: me } : p));
+      if (capture === null) early = [...early, ...posts].slice(-200);
+      else if (posts.length) send('posts', { posts });
+    }
+  }
+  const safely = (f) => { try { f(); } catch { /* 不能影响 X 页面本身 */ } };
+
+  const { open, setRequestHeader } = XMLHttpRequest.prototype;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    const u = String(url);
+    if (u.includes('/graphql/'))
+      this.addEventListener('load', () =>
+        safely(() => onResponse(u, this.status, this.getResponseHeader('x-rate-limit-reset'), () => (this.responseType === 'json' ? this.response : JSON.parse(this.responseText))))
+      );
+    return open.apply(this, arguments);
+  };
+  XMLHttpRequest.prototype.setRequestHeader = function (k, v) {
+    if (/^authorization$/i.test(k) && /^Bearer /.test(v)) bearer = v;
+    return setRequestHeader.apply(this, arguments);
+  };
+  const rawFetch = window.fetch;
+  window.fetch = async function (input) {
+    const res = await rawFetch.apply(this, arguments);
+    const u = String(input?.url || input);
+    if (u.includes('/graphql/'))
+      res.clone().json().catch(() => null).then((j) => safely(() => onResponse(u, res.status, res.headers.get('x-rate-limit-reset'), () => j)));
+    return res;
+  };
+
+  const headers = () => ({
+    authorization: bearer,
+    'x-csrf-token': cookie('ct0'),
+    'x-twitter-auth-type': 'OAuth2Session',
+    'x-twitter-active-user': 'yes',
+  });
+
+  async function waitLimit(me, got) {
+    while (!me.stop && Date.now() < limitedUntil) {
+      send('progress', { reqId: me.reqId, got, waitUntil: limitedUntil });
+      await sleep(1000);
+    }
+  }
+
+  async function queryId(op) {
+    for (const s of document.querySelectorAll('script[src*="client-web"]')) {
+      const js = await rawFetch(s.src).then((r) => r.text()).catch(() => '');
+      const m = js.match(new RegExp(`queryId:"([^"]+)",operationName:"${op}"`));
+      if (m) return m[1];
+    }
+    return null;
+  }
+
+  // 直接翻页读「正在关注」
+  async function readFollowing(me) {
+    const owner = viewerId();
+    const users = new Map();
+    const fail = (error) => ({ ok: false, error, users: [...users.values()] });
+    const qid = await queryId('Following');
+    if (!qid) return fail('找不到接口编号');
+    let cursor;
+    let errors = 0;
+    while (!me.stop) {
+      await waitLimit(me, users.size);
+      if (me.stop) break;
+      const vars = { userId: owner, count: 100, includePromotedContent: false, ...(cursor && { cursor }) };
+      const res = await rawFetch(`/i/api/graphql/${qid}/Following?variables=${encodeURIComponent(JSON.stringify(vars))}&features=%7B%7D`, { credentials: 'include', headers: headers() }).catch(() => null);
+      if (res?.status === 429) { noteLimit(res.headers.get('x-rate-limit-reset')); continue; }
+      const json = res?.ok ? await res.json().catch(() => null) : null;
+      if (!json?.data) {
+        if (++errors >= 3 || (res && res.status >= 400 && res.status < 500)) return fail(res ? `X 返回 ${res.status}` : '网络请求失败');
+        await sleep(1500 * errors);
+        continue;
+      }
+      errors = 0;
+      const page = parseUserPage(json);
+      for (const u of page.users) if (u.id !== owner) users.set(u.id, u);
+      send('progress', { reqId: me.reqId, got: users.size });
+      if (page.end) return { ok: true, end: true, users: [...users.values()], counts };
+      if (page.cursor === cursor) return fail('X 重复返回同一页');
+      cursor = page.cursor;
+      await sleep(400 + Math.random() * 500);
+    }
+    return { ok: true, end: false, stopped: true, users: [...users.values()], counts };
+  }
+
+  // 滚动列表页，数据由 X 自己加载，上面的监听负责读取
+  async function scrollList(me, op) {
+    const list = seen[op];
+    const m = meta[op];
+    let idle = 0;
+    while (!me.stop && !m.end && idle < 10) {
+      if (Date.now() < limitedUntil) {
+        await waitLimit(me, list.size);
+        // 限流后 X 会停在「重试」按钮上
+        [...document.querySelectorAll('[data-testid="primaryColumn"] section button')].filter((b) => !b.closest('[data-testid="UserCell"]')).at(-1)?.click();
+        idle = 0;
+      }
+      const v = m.version;
+      if (idle) window.scrollBy(0, -800);
+      await sleep(150);
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      for (let i = 0; i < 30 && !me.stop && m.version === v && Date.now() >= limitedUntil; i++) await sleep(100);
+      idle = m.version === v ? idle + 1 : 0;
+      send('progress', { reqId: me.reqId, got: list.size, total: op === 'Followers' ? counts?.followers : counts?.following, hidden: document.hidden });
+      await sleep(400 + Math.random() * 600);
+    }
+    return { ok: true, end: !!m.end, stopped: me.stop, users: [...list.values()], counts };
+  }
+
+  async function runScan(d) {
+    if (job) return { ok: false, error: '已经有一个扫描在跑', users: [] };
+    const me = (job = { reqId: d.reqId, stop: false });
+    try {
+      return d.type === 'following' ? await readFollowing(me) : await scrollList(me, d.op === 'Following' ? 'Following' : 'Followers');
+    } finally {
+      job = null;
+    }
+  }
+
+  async function relation(d) {
+    if (viewerId() !== d.viewerId) return { ok: false, halt: true, error: 'X 登录账号变了，请重新扫描' };
+    const res = await rawFetch(`/i/api/1.1/friendships/${d.action === 'follow' ? 'create' : 'destroy'}.json`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { ...headers(), 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ user_id: d.id }),
+    }).catch(() => null);
+    if (!res) return { ok: false, error: '网络请求失败' };
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.id_str === d.id) return { ok: true };
+    // 108 / 50 / 63：对方账号不存在或被冻结，跳过即可；其余错误一律停下，不硬闯
+    const e = json?.errors?.[0];
+    return { ok: false, halt: ![50, 63, 108].includes(e?.code), error: e?.message || `X 返回 ${res.status}` };
+  }
+
+  const handlers = {
+    hello: () => ({ ok: true, viewerId: viewerId(), handle: document.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href')?.slice(1) || null, counts }),
+    following: runScan,
+    scroll: runScan,
+    relation,
+  };
+  window.addEventListener('message', async (e) => {
+    const d = e.data;
+    if (e.source !== window || d?.from !== 'wanglaibu-content') return;
+    if (d.type === 'capture') {
+      capture = !!d.on;
+      if (capture && early.length) send('posts', { posts: early });
+      early = [];
+    } else if (d.type === 'stop') { if (job?.reqId === d.reqId) job.stop = true; }
+    else if (Object.hasOwn(handlers, d.type)) {
+      const r = await Promise.resolve(handlers[d.type](d)).catch((err) => ({ ok: false, halt: true, error: String(err) }));
+      send('done', { reqId: d.reqId, result: r });
+    }
+  });
+  send('ready');
+})();

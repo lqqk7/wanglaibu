@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>设置</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&display=swap">
+<style>
+body{margin:0;background:#F5F6F7}
+a{color:#15171A}a:hover{color:#1B55C4}
+button,select,textarea,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #1B55C4;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 400px; height: 860px; box-sizing: border-box; display: flex; flex-direction: column; background: #F5F6F7; color: #3B4048; font-family: 'Noto Sans SC', sans-serif; font-size: 14px; line-height: 1.5">
+
+<header style="padding: 20px"><a href="Main.dc.html" style="display: inline-flex; align-items: center; height: 44px; box-sizing: border-box; padding: 0 16px; margin-bottom: 16px; border: 1px solid #1B55C4; border-radius: 4px; background: #FFFFFF; color: #1B55C4; font-weight: 700; text-decoration: none">← 返回今日</a><h1 style="color: #15171A; margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700">设置</h1></header>
+<h2 style="margin: 0; padding: 8px 20px; font-size: 13px; font-weight: 500; color: #646A73; background: #ECEEF0; border-top: 1px solid #E2E4E8">批量操作</h2><div style="padding: 12px 20px 8px"><label style="display: block; margin: 0 0 8px">冷却时间 <input type="number" min="0" max="1440" value="30" style="width: 64px; height: 44px; box-sizing: border-box; padding: 0 8px; border: 1px solid #858B94; border-radius: 4px; background: #FFFFFF"> 分钟</label><p style="margin: 0 0 8px">每批做完开始倒计时，结束前不能再批量回关或取关。填 0 就不冷却。</p><p style="margin: 0 0 8px">单次上限在名册底部改，回关和取关分开记，最多 200 个。</p><p style="margin: 0 0 8px">每个间隔 5 到 8 秒，每 15 分钟最多 15 个，满了自动等。X 一报错就停。</p><p style="margin: 0 0 8px">X 的规则不允许批量或自动关注、取关，做多了账号可能被限制。这些限速只能降低风险。</p><p style="margin: 0 0 8px"><strong>使用风险由你自己承担。账号被限制或封禁，与开发者无关。</strong></p></div>
+<h2 style="margin: 0; padding: 8px 20px; font-size: 13px; font-weight: 500; color: #646A73; background: #ECEEF0; border-top: 1px solid #E2E4E8">数据</h2><div style="padding: 12px 20px 16px"><p style="margin: 0 0 8px">名单、记录和备注只存在这台电脑的浏览器里。</p><button type="button" style="height: 44px; padding: 0 16px; border: 1px solid #858B94; border-radius: 4px; cursor: pointer; font-weight: 700; background: #FFFFFF; color: #15171A">清空本机数据</button></div>
+<h2 style="margin: 0; padding: 8px 20px; font-size: 13px; font-weight: 500; color: #646A73; background: #ECEEF0; border-top: 1px solid #E2E4E8">赞赏</h2><div style="padding: 12px 20px"><p style="margin: 0 0 8px">往来簿免费。觉得好用，可以随缘赞赏。</p><div style="display: flex; align-items: center; justify-content: center; width: 88px; height: 88px; font-size: 12px; box-sizing: border-box; border: 1px dashed #858B94; background: #FFFFFF; color: #646A73">这里放赞赏码</div></div>
+<nav aria-label="主导航" style="margin-top: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid #E2E4E8; background: #FFFFFF">
+<a href="Main.dc.html" aria-current="page" style="display: flex; align-items: center; justify-content: center; height: 52px; box-sizing: border-box; text-decoration: none; font-size: 15px; font-weight: 700; border-top: 3px solid #1B55C4; color: #1B55C4">今日</a>
+<a href="Roster.dc.html" style="display: flex; align-items: center; justify-content: center; height: 52px; box-sizing: border-box; text-decoration: none; font-size: 15px; font-weight: 500; border-top: 3px solid transparent; color: #646A73">名册</a>
+<a href="Hot.dc.html" style="display: flex; align-items: center; justify-content: center; height: 52px; box-sizing: border-box; text-decoration: none; font-size: 15px; font-weight: 500; border-top: 3px solid transparent; color: #646A73">在火</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":400,"height":860}}'>
+class Component extends DCLogic {
+
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

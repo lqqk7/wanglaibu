@@ -1,0 +1,196 @@
+// 关系计算，纯函数，不碰浏览器接口。
+export const WINDOW_LIMIT = 15; // 每 15 分钟最多动手几次
+export const ACTION_WINDOW = 15 * 60e3;
+export const CAP_DEFAULT = 15;
+export const CAP_MAX = 200;
+export const COOL_DEFAULT = 30; // 分钟
+export const COOL_MAX = 1440;
+
+export const emptyState = () => ({
+  users: {}, // id -> 最近一次看到的资料
+  followingIds: [], followingAt: 0, followingDone: false,
+  followerIds: [], followersAt: 0, followersDone: false,
+  based: false, // 粉丝列表完整扫过一次，之后新出现的才算「来了」
+  known: {}, // id -> true 表示上次确认他关注我
+  lost: {}, // id -> { at, confirmed }
+  keep: {}, // 批量取关时跳过
+  notes: {}, // id -> 备注
+  met: {}, // id -> 第一次扫到的时间
+  events: [], // { id, at, type }，type：in 来了、out 走了、follow 我关注、unfollow 我取关
+  counts: null, // X 显示的 { followers, following }
+});
+
+export function dayOf(t) {
+  const d = new Date(t);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+const log = (s, id, at, type) => s.events.push({ id, at, type });
+function came(s, u, now) {
+  const l = s.lost[u.id];
+  if (l && !l.confirmed) s.events = s.events.filter((e) => !(e.id === u.id && e.type === 'out' && e.at === l.at)); // 虚惊一场，撤掉「走了」
+  else if (l) log(s, u.id, now, 'in');
+  else if (!s.known[u.id] && (s.based || s.users[u.id]?.followsMe === false)) log(s, u.id, now, 'in');
+  s.known[u.id] = true;
+  delete s.lost[u.id];
+}
+function meet(s, u, now) {
+  s.met[u.id] ||= now;
+  s.users[u.id] = u;
+}
+
+// 「正在关注」里每个人都带着他是否关注我，是直接证据，没扫全也能用
+export function applyFollowing(prev, users, { complete, now }) {
+  const s = structuredClone(prev);
+  const before = new Set(s.followingIds);
+  for (const u of users) {
+    if (prev.followingDone && !before.has(u.id)) log(s, u.id, now, 'follow');
+    if (u.followsMe) came(s, u, now);
+    else if (s.known[u.id]) {
+      s.lost[u.id] = { at: now, confirmed: true };
+      log(s, u.id, now, 'out');
+      delete s.known[u.id];
+    } else if (s.lost[u.id]) s.lost[u.id].confirmed = true;
+    meet(s, u, now);
+  }
+  const ids = users.map((u) => u.id);
+  if (complete) {
+    const after = new Set(ids);
+    for (const id of before) if (!after.has(id) && s.users[id]) s.users[id].iFollow = false;
+  }
+  s.followingIds = complete ? ids : [...new Set([...s.followingIds, ...ids])];
+  s.followingAt = now;
+  s.followingDone = complete;
+  return prune(s);
+}
+
+// 粉丝列表只能靠「不见了」推断，所以：没扫全不推断；第一次不见标为待确认；我关注的人交给上面那个函数判断
+export function applyFollowers(prev, users, { complete, now }) {
+  const s = structuredClone(prev);
+  const seen = new Set(users.map((u) => u.id));
+  for (const u of users) {
+    came(s, u, now);
+    meet(s, u, now);
+  }
+  if (complete) {
+    const followed = new Set(s.followingIds);
+    for (const [id, l] of Object.entries(s.lost)) if (!seen.has(id) && !followed.has(id)) l.confirmed = true;
+    for (const id of Object.keys(s.known)) {
+      if (seen.has(id) || followed.has(id)) continue;
+      s.lost[id] = { at: now, confirmed: false };
+      log(s, id, now, 'out');
+      delete s.known[id];
+    }
+    s.based = true;
+  }
+  s.followerIds = complete ? [...seen] : [...new Set([...s.followerIds, ...seen])];
+  s.followersAt = now;
+  s.followersDone = complete;
+  return prune(s);
+}
+
+// X 给的总数包含已冻结的账号，允许少 3%
+export const isComplete = (end, got, expected) => !!end && expected != null && got >= Math.floor(expected * 0.97);
+
+function prune(s) {
+  s.events = s.events.slice(-5000);
+  const used = new Set([...s.followingIds, ...s.followerIds, ...s.events.map((e) => e.id), ...['lost', 'known', 'keep', 'notes'].flatMap((k) => Object.keys(s[k]))]);
+  for (const id of Object.keys(s.users)) if (!used.has(id)) { delete s.users[id]; delete s.met[id]; }
+  return s;
+}
+
+export function afterAction(prev, id, action, now) {
+  const s = structuredClone(prev);
+  const u = s.users[id];
+  const on = action === 'follow';
+  // 对方锁了账号时，关注只是发出申请
+  if (u) on && u.locked ? (u.requested = true) : (u.iFollow = on);
+  s.followingIds = s.followingIds.filter((x) => x !== id);
+  if (on && !u?.locked) s.followingIds.push(id);
+  log(s, id, now, action);
+  return s;
+}
+
+export const isRestricted = (u) => ['fake_account', 'timeout'].includes(u?.notice);
+
+export function lists(s) {
+  const pick = (ids) => ids.map((id) => s.users[id]).filter(Boolean);
+  const following = new Set(s.followingIds);
+  return {
+    lost: pick(Object.keys(s.lost)).sort((a, b) => s.lost[b.id].at - s.lost[a.id].at),
+    noback: pick(s.followingIds).filter((u) => !s.known[u.id]),
+    fan: pick(s.followerIds).filter((u) => s.known[u.id] && !u.requested && !following.has(u.id)),
+    mutual: pick(s.followingIds).filter((u) => s.known[u.id]),
+  };
+}
+
+// 这个名单里，批量时能对他做什么；null 表示不能选
+export function actionFor(s, group, id) {
+  if (group === 'fan') return 'follow';
+  return s.followingIds.includes(id) && !s.keep[id] ? 'unfollow' : null;
+}
+
+// 按天分页，最近的在前；只留有人来或走的日子
+export function days(s) {
+  const by = new Map();
+  for (const e of s.events) {
+    if (e.type !== 'in' && e.type !== 'out') continue;
+    const d = dayOf(e.at);
+    if (!by.has(d)) by.set(d, { day: d, in: [], out: [] });
+    by.get(d)[e.type].unshift(e);
+  }
+  return [...by.values()].sort((a, b) => b.day.localeCompare(a.day));
+}
+
+// 「走了又回来」隔了几天
+export function awayDays(s, e) {
+  const out = s.events.findLast((x) => x.id === e.id && x.type === 'out' && x.at < e.at);
+  return out ? Math.max(1, Math.round((e.at - out.at) / 864e5)) : 0;
+}
+
+export function filterUsers(users, { q = '', blue = '', sort = 'default' } = {}) {
+  const k = q.trim().toLowerCase().replace(/^@/, '');
+  const out = users.filter((u) => (!k || u.handle.toLowerCase().includes(k) || u.name.toLowerCase().includes(k)) && (!blue || u.blue === (blue === 'yes')));
+  if (sort === 'most') out.sort((a, b) => (b.followers ?? -1) - (a.followers ?? -1));
+  if (sort === 'least') out.sort((a, b) => (a.followers ?? Infinity) - (b.followers ?? Infinity));
+  return out;
+}
+
+// 用户自己填的单次上限
+export function cleanCap(v) {
+  const n = Math.floor(Number(v));
+  return n >= 1 ? Math.min(n, CAP_MAX) : CAP_DEFAULT;
+}
+
+// 冷却分钟数，0 表示不冷却
+export function cleanCool(v) {
+  const n = String(v ?? '').trim() === '' ? NaN : Math.floor(Number(v));
+  return n >= 0 ? Math.min(n, COOL_MAX) : COOL_DEFAULT;
+}
+export function clock(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  const two = (n) => String(n).padStart(2, '0');
+  return (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + two(Math.floor(s / 60) % 60) + ':' + two(s % 60);
+}
+
+// 15 分钟滑动窗口
+export function quota(times, now) {
+  const recent = times.filter((t) => now - t < ACTION_WINDOW).sort((a, b) => a - b);
+  return { recent, left: Math.max(0, WINDOW_LIMIT - recent.length), resetAt: recent.length ? recent[0] + ACTION_WINDOW : now };
+}
+
+// 批量做完大约要几分钟：每个间隔 5 到 8 秒，满 15 个等下一个 15 分钟
+export function estimate(n, left) {
+  const waits = n > left ? Math.ceil((n - left) / WINDOW_LIMIT) : 0;
+  const tail = n > left ? (n - left - 1) % WINDOW_LIMIT + 1 : n;
+  return Math.max(1, Math.ceil(waits * 15 + (tail * 6.5) / 60));
+}
+
+export function toCsv(rows) {
+  const cell = (v) => {
+    let t = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; // 防止表格软件把昵称当公式执行
+    return `"${t.replace(/"/g, '""')}"`;
+  };
+  return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n');
+}

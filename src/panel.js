@@ -1,0 +1,544 @@
+import * as R from './lib/relations.js';
+import { hotPosts } from './lib/heat.js';
+import * as db from './lib/db.js';
+
+const $ = (id) => document.getElementById(id);
+const store = chrome.storage.local;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fmt = (n) => (n == null ? '—' : n >= 1e4 ? +(n / 1e4).toFixed(1) + ' 万' : n.toLocaleString('zh-CN'));
+const when = (t) => new Date(t).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const date = (t) => new Date(t).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', ...(new Date(t).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+const ago = (ms) => (ms < 36e5 ? Math.max(1, Math.floor(ms / 6e4)) + ' 分钟' : ms < 1728e5 ? Math.floor(ms / 36e5) + ' 小时' : Math.floor(ms / 864e5) + ' 天');
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids.filter((k) => k != null && k !== ''));
+  return n;
+};
+
+const fansOf = (n) => el('span', { className: 'fans', textContent: `${fmt(n)} 粉丝` });
+const blueTag = () => el('span', { className: 'v', textContent: '蓝 V' });
+
+const GROUPS = { lost: '取关了我', noback: '没回关我', fan: '我没回关', mutual: '互相关注' };
+const VERB = { follow: '回关', unfollow: '取关' };
+let me = null; // { viewerId, handle }
+let state = R.emptyState();
+let caps = { follow: R.CAP_DEFAULT, unfollow: R.CAP_DEFAULT };
+let cool = R.COOL_DEFAULT; // 每批之间隔几分钟
+let coolUntil = 0; // 当前账号冷却到什么时候
+let view = 'today';
+let from = 'today'; // 个人页返回哪
+let fromY = 0; // 返回时滚到原来的位置
+let person = null;
+let group = 'noback';
+let shown = 100;
+let shownDays = 14;
+let busy = false;
+let stopWork = null;
+const picked = new Set();
+const stateKey = () => 'state_' + me.viewerId;
+const coolKey = () => 'cool_' + me.viewerId;
+const save = () => store.set({ [stateKey()]: state });
+
+function say(text, bad = false) {
+  $('message').textContent = text;
+  $('message').classList.toggle('bad', bad);
+}
+
+// ---------- 连接 X 标签页 ----------
+async function findTab() {
+  const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (active?.url?.startsWith('https://x.com/')) return active;
+  const tabs = await chrome.tabs.query({ url: 'https://x.com/*' });
+  return tabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0] || null;
+}
+
+function call(tabId, msg, { onProgress, timeout } = {}) {
+  let port;
+  const done = new Promise((resolve) => {
+    const end = (r) => { clearTimeout(timer); resolve(r); port.disconnect(); };
+    const timer = timeout && setTimeout(() => end({ ok: false, lost: true, error: 'X 页面没有响应' }), timeout);
+    port = chrome.tabs.connect(tabId, { name: 'panel', frameId: 0 });
+    port.onMessage.addListener((m) => (m.type === 'done' ? end(m.result) : m.type === 'progress' && onProgress?.(m)));
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError;
+      clearTimeout(timer);
+      resolve({ ok: false, lost: true, error: 'X 页面刷新或关闭了' });
+    });
+    port.postMessage(msg);
+  });
+  return { done, stop: () => { try { port.postMessage({ type: 'stop' }); } catch { /* 已断开 */ } } };
+}
+const ask = (tabId, msg, timeout = 3000) => call(tabId, msg, { timeout }).done;
+
+let connectSeq = 0;
+async function connect() {
+  if (busy) return;
+  const seq = ++connectSeq;
+  const t = await findTab();
+  const hi = t && (await ask(t.id, { type: 'hello' }));
+  if (busy || seq !== connectSeq) return;
+  // 页面还在打开，或者只是暂时连不上：留在原来的页面，等它加载完再连。只有真的退出登录才清空
+  if (me && !hi?.ok && t && (await chrome.tabs.get(t.id).catch(() => null))?.status === 'loading') return;
+  $('scan').disabled = false;
+  if (!hi?.ok || !hi.viewerId) {
+    if (hi?.ok) { me = null; coolUntil = 0; state = R.emptyState(); picked.clear(); }
+    $('account').textContent = !t ? '还没打开 X' : hi?.ok ? 'X 还没登录' : 'X 页面需要刷新一次';
+    $('scan').textContent = !t ? '打开 X' : hi?.ok ? '去登录' : '刷新 X 页面';
+    $('scan').dataset.go = !t ? 'open' : hi?.ok ? 'login' : 'reload';
+    if (!me && view === 'person') return go('today');
+    return render();
+  }
+  delete $('scan').dataset.go;
+  const switched = me?.viewerId !== hi.viewerId;
+  if (switched) picked.clear();
+  me = hi;
+  state = { ...R.emptyState(), ...(await store.get(stateKey()))[stateKey()] };
+  coolUntil = (await store.get(coolKey()))[coolKey()] || 0;
+  if (switched && view === 'person') return go('today');
+  render();
+}
+
+// ---------- 扫描 ----------
+function setBusy(on) {
+  busy = on;
+  $('progress').hidden = !on;
+  if (!on) stopWork = null;
+  render();
+}
+function showProgress(label, got, total, extra = '') {
+  if (total) { $('bar').max = total; $('bar').value = Math.min(got, total); } else $('bar').removeAttribute('value');
+  $('progressText').textContent = `${label} ${got}${total ? ` / ${total}` : ''}${extra}`;
+}
+const waitText = (ms) => (ms > 9e4 ? Math.ceil(ms / 6e4) + ' 分钟' : Math.max(1, Math.ceil(ms / 1e3)) + ' 秒');
+const progressOf = (label) => (m) =>
+  showProgress(label, m.got, m.total, m.waitUntil > Date.now() ? `，X 限流，约 ${waitText(m.waitUntil - Date.now())}后继续` : m.hidden ? '，请切回 X 标签页，后台加载不动' : '');
+
+async function openList(tabId, path) {
+  await chrome.tabs.update(tabId, { url: `https://x.com/${me.handle}/${path}`, active: true });
+  await sleep(800);
+  for (let i = 0; i < 20; i++) {
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t) return false;
+    if (t.status === 'complete' && (await ask(tabId, { type: 'hello' }, 1500)).viewerId === me.viewerId) return true;
+    await sleep(700);
+  }
+  return false;
+}
+
+async function scan() {
+  if (busy || !me) return;
+  if (!me.handle) {
+    await connect(); // 连接时 X 可能还没画出导航栏
+    if (busy || !me) return;
+    if (!me.handle) return say('没读到你的用户名，等 X 页面加载完再试', true);
+  }
+  let stopped = false;
+  const first = !state.based;
+  setBusy(true);
+  say('');
+  const t = await findTab();
+  if (!t) { setBusy(false); return connect(); }
+  const run = async (msg, label) => {
+    const c = call(t.id, msg, { onProgress: progressOf(label) });
+    stopWork = () => { stopped = true; c.stop(); };
+    if (stopped) c.stop();
+    return c.done;
+  };
+  stopWork = () => (stopped = true);
+  const notes = [];
+  try {
+    showProgress('正在关注', 0);
+    let r = await run({ type: 'following' }, '正在关注');
+    if (!r.ok && !stopped && (await openList(t.id, 'following'))) r = await run({ type: 'scroll', op: 'Following' }, '正在关注');
+    if (!r.ok) throw new Error('读取「正在关注」失败：' + r.error);
+    const fullFollowing = !!r.end;
+    state = R.applyFollowing(state, r.users, { complete: fullFollowing, now: Date.now() });
+    await save();
+    render();
+    if (!fullFollowing) notes.push('「正在关注」没扫全');
+
+    let counts = r.counts;
+    if (!stopped) {
+      showProgress('粉丝', 0);
+      if (!(await openList(t.id, 'followers'))) throw new Error('打不开粉丝页，「正在关注」的结果已保存');
+      r = await run({ type: 'scroll', op: 'Followers' }, '粉丝');
+      if (!r.ok) throw new Error('读取粉丝失败：' + r.error);
+      counts = r.counts || counts;
+      const full = R.isComplete(r.end, r.users.length, counts?.followers);
+      state = R.applyFollowers(state, r.users, { complete: full, now: Date.now() });
+      if (!full) notes.push(`粉丝没扫全（${r.users.length}${counts?.followers ? ' / ' + counts.followers : ''}），这次只更新能确定的`);
+    }
+    if (counts) state.counts = counts;
+    await save();
+    say((stopped ? '已停止。' : '扫描完成。') + (first && state.based ? '现状已记下，下次扫描起能看到谁来了、谁走了。' : '') + notes.join('；'));
+  } catch (e) {
+    say(e.message, true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+// ---------- 关注 / 取关 ----------
+async function act(ids, action, batch) {
+  if (!me || busy) return;
+  if ($('scan').dataset.go) return say('连不上 X 页面，先打开或刷新一下 X', true);
+  const verb = VERB[action];
+  const viewerId = me.viewerId;
+  const logKey = 'actions_' + viewerId;
+  ids = ids.slice(0, caps[action]);
+  let stopped = false;
+  let ok = 0;
+  const failed = [];
+  let end = '';
+  let sent = false;
+  // 每发一次就把冷却往后推，中途关掉侧边栏也算数
+  const startCool = async () => { if (batch && cool) await store.set({ [coolKey()]: (coolUntil = Date.now() + cool * 6e4) }); };
+  setBusy(true);
+  say('');
+  stopWork = () => (stopped = true);
+  try {
+    if (batch) {
+      coolUntil = (await store.get(coolKey()))[coolKey()] || 0; // 别的窗口可能刚做过一批
+      if (coolUntil > Date.now()) return say(`还在冷却，${R.clock(coolUntil - Date.now())} 后才能批量操作`, true);
+    }
+    const t = await findTab();
+    if (!t) return say('先打开 X', true);
+    for (const [i, id] of ids.entries()) {
+      let q;
+      while (!stopped && !(q = R.quota((await store.get(logKey))[logKey] || [], Date.now())).left) {
+        showProgress(verb, i, ids.length, `，15 分钟内满 ${R.WINDOW_LIMIT} 次了，约 ${waitText(q.resetAt - Date.now())}后继续`);
+        await sleep(1000);
+      }
+      if (stopped) { end = '已停止。'; break; }
+      showProgress(verb, i, ids.length);
+      await store.set({ [logKey]: [...q.recent, Date.now()] }); // 先记账再动手，失败也算一次
+      sent = true;
+      await startCool();
+      const r = await ask(t.id, { type: 'relation', action, id, viewerId }, 20000);
+      picked.delete(id);
+      if (r.ok) {
+        ok++;
+        state = R.afterAction(state, id, action, Date.now());
+        await save();
+        render();
+      } else {
+        failed.push(`@${state.users[id]?.handle || id}：${r.error}`);
+        if (r.halt || r.lost) { end = '遇到错误，已停下。'; break; }
+      }
+      if (i < ids.length - 1) for (let left = 5000 + Math.random() * 3000; left > 0 && !stopped; left -= 200) await sleep(200);
+    }
+    say(`${end}${verb}成功 ${ok} 个${failed.length ? `，失败 ${failed.length} 个（${failed.join('；')}）` : ''}`, !!failed.length);
+  } finally {
+    if (sent) await startCool();
+    setBusy(false);
+  }
+}
+
+function confirmBox(title, text, yes) {
+  const d = $('confirm');
+  $('confirmTitle').textContent = title;
+  $('confirmText').textContent = text;
+  $('confirmYes').textContent = yes;
+  d.returnValue = '';
+  d.showModal();
+  return new Promise((r) => d.addEventListener('close', () => r(d.returnValue === 'yes'), { once: true }));
+}
+
+async function askAct(ids, action, batch = false) {
+  const key = 'actions_' + me.viewerId;
+  const { left } = R.quota((await store.get(key))[key] || [], Date.now());
+  const names = ids.slice(0, 3).map((id) => '@' + state.users[id].handle).join('、') + (ids.length > 3 ? ' 等' : '');
+  const more = batch ? `\n大约要 ${R.estimate(ids.length, left)} 分钟，期间别关侧边栏和 X 页面，中途可以停。${cool ? `做完冷却 ${cool} 分钟。` : ''}\nX 不允许批量操作，做多了账号可能被限制或封禁。风险由你自己承担，与开发者无关。` : '';
+  if (await confirmBox(`${VERB[action]} ${ids.length} 个账号？`, names + more, VERB[action])) await act(ids, action, batch);
+}
+
+// ---------- 页面切换 ----------
+const VIEWS = ['today', 'roster', 'person', 'hot', 'settings'];
+function go(to, focus = false) {
+  view = to;
+  for (const v of VIEWS) $('view-' + v).hidden = v !== to;
+  const at = to === 'person' ? from : to;
+  const tab = at === 'settings' ? 'today' : at;
+  for (const b of document.querySelectorAll('nav button')) b.dataset.go === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  render();
+  scrollTo(0, 0);
+  if (focus) $('view-' + to).querySelector('h1').focus();
+}
+function openPerson(id) {
+  if (view !== 'person') { from = view; fromY = scrollY; }
+  $('back').textContent = `← 返回${{ roster: '名册', settings: '设置' }[from] || '今日'}`;
+  person = id;
+  $('pNote').value = state.notes[id] || '';
+  go('person', true);
+}
+function openGroup(g) {
+  group = g;
+  shown = 100;
+  picked.clear();
+  go('roster', true);
+}
+
+// ---------- 今日 ----------
+function cell(e) {
+  const u = state.users[e.id];
+  if (!u) return null;
+  const l = state.lost[e.id];
+  const back = e.type === 'in' && R.awayDays(state, e);
+  const why = e.type === 'in' ? (back ? `隔了 ${back} 天又回来` : u.iFollow ? '你也关注了 TA' : '你没关注 TA')
+    : l?.at === e.at && !l.confirmed ? '待下次扫描确认' : R.isRestricted(u) ? '账号被 X 限制了' : u.iFollow ? '你还关注着 TA' : '你没关注 TA';
+  return el('button', { type: 'button', onclick: () => openPerson(e.id) }, el('strong', { textContent: u.name }), el('small', { textContent: why }));
+}
+function renderToday() {
+  if (me && !$('scan').dataset.go) {
+    $('account').replaceChildren(el('span', { className: 'handle', textContent: '@' + (me.handle || me.viewerId) }), ...(state.counts ? [' ', fansOf(state.counts.followers)] : []), state.followersAt ? `\n${when(state.followersAt)} 扫过` : '');
+    $('scan').textContent = state.followingAt ? '再扫一次' : '开始扫描';
+  }
+  $('scan').hidden = busy;
+  const box = $('days');
+  const list = R.days(state);
+  const today = R.dayOf(Date.now());
+  const out = [];
+  const fresh = [...new Set(state.events.filter((e) => e.type === 'in' && Date.now() - e.at < 7 * 864e5).map((e) => e.id))];
+  const fans = new Set(R.lists(state).fan.map((u) => u.id));
+  const n = fresh.filter((id) => fans.has(id)).length;
+  if (n) out.push(el('button', { type: 'button', className: 'todo', onclick: () => openGroup('fan') }, el('span', { textContent: `这 7 天有 ${n} 个新粉丝你没关注` }), el('span', { textContent: '去看看' })));
+  if (!list.length) out.push(el('p', { className: 'empty', textContent: !me ? '连上 X 后开始扫描。' : !state.based ? '第一次扫描先记下现状。下次扫描起，这里会写谁来了、谁走了。' : '扫过了，还没有人来，也没有人走。' }));
+  for (const d of list.slice(0, shownDays)) {
+    const col = (type, cls, label) => {
+      const cells = d[type].map(cell).filter(Boolean);
+      return [cells, el('div', { className: cls }, el('div', { className: 'sum' }, label, el('b', { textContent: cells.length })), ...cells)];
+    };
+    const [a, left] = col('in', 'came', '来了');
+    const [b, right] = col('out', 'left', '走了');
+    for (let i = Math.min(a.length, b.length); i < Math.max(a.length, b.length); i++) (a.length < b.length ? left : right).append(el('div', { className: 'blank' }));
+    out.push(el('h2', { className: 'band', textContent: date(d.day + 'T00:00') + (d.day === today ? '，今天' : '') }), el('div', { className: 'ledger' }, left, right));
+  }
+  box.replaceChildren(...out);
+  $('moreDays').hidden = list.length <= shownDays;
+}
+
+// ---------- 名册 ----------
+const current = () => R.filterUsers(R.lists(state)[group], { q: $('q').value, blue: $('blue').value, sort: $('sort').value });
+const batchAction = () => (group === 'fan' ? 'follow' : 'unfollow');
+
+function fact(u) {
+  const l = group === 'lost' && state.lost[u.id];
+  const bits = [];
+  if (l) bits.push(`${date(l.at)}走的`, l.confirmed ? (R.isRestricted(u) ? '账号被 X 限制了' : u.iFollow ? '你还关注着 TA' : '你没关注 TA') : '待确认');
+  else bits.push('@' + u.handle);
+  return [bits.join('，'), ...(u.blue ? [' ', blueTag()] : []), ...(state.keep[u.id] ? [' 批量跳过'] : [])];
+}
+function personRow(u) {
+  const can = R.actionFor(state, group, u.id);
+  return el('li', { className: 'row' },
+    el('input', { type: 'checkbox', checked: picked.has(u.id), disabled: busy || !can, ariaLabel: `选中 ${u.name}`, onchange: (e) => {
+      if (e.target.checked && picked.size >= caps[batchAction()]) { e.target.checked = false; return say(`单次上限是 ${caps[batchAction()]} 个，要多选先在底部改大`, true); }
+      e.target.checked ? picked.add(u.id) : picked.delete(u.id);
+      renderBatch();
+    } }),
+    el('button', { type: 'button', className: 'who', onclick: () => openPerson(u.id) },
+      el('span', {}, el('strong', { textContent: u.name }), el('small', {}, ...fact(u))),
+      el('span', {}, el('b', { className: 'fans', textContent: fmt(u.followers) }), el('small', { textContent: '粉丝' }))));
+}
+function renderBatch() {
+  const a = batchAction();
+  if (document.activeElement !== $('cap')) $('cap').value = caps[a];
+  $('cap').disabled = $('pick').disabled = busy;
+  $('pick').textContent = `选前 ${caps[a]} 个`;
+  const left = busy ? 0 : coolUntil - Date.now();
+  $('bulk').textContent = left > 0 ? `冷却中 ${R.clock(left)}` : `${VERB[a]}选中${picked.size ? ` ${picked.size} 个` : ''}`;
+  $('bulk').disabled = busy || left > 0 || !picked.size;
+}
+function renderRoster() {
+  const all = R.lists(state);
+  if (!$('groups').children.length) $('groups').append(...Object.entries(GROUPS).map(([k, t]) => el('button', { type: 'button', onclick: () => { group = k; shown = 100; picked.clear(); say(''); render(); } }, el('b'), t)));
+  Object.keys(GROUPS).forEach((k, i) => {
+    const b = $('groups').children[i];
+    b.ariaPressed = String(k === group);
+    b.disabled = busy;
+    b.firstChild.textContent = R.filterUsers(all[k], { blue: $('blue').value }).length;
+  });
+  const list = current();
+  $('note').textContent = !state.followingAt ? '' : group === 'fan' && !state.followersDone ? '粉丝列表没扫全，这里可能少人。' : group !== 'fan' && !state.followingDone ? '「正在关注」没扫全，这里可能少人。' : '';
+  $('people').replaceChildren(...list.slice(0, shown).map(personRow));
+  if (!list.length) $('people').append(el('li', { className: 'empty', textContent: !me || !state.followingAt ? '先回「今日」扫描一次。' : all[group].length ? '没有符合筛选的账号。' : '没有人。' }));
+  $('morePeople').hidden = list.length <= shown;
+  $('csv').disabled = !list.length;
+  $('batch').hidden = !list.length;
+  renderBatch();
+}
+
+// ---------- 个人页 ----------
+let personSeq = 0;
+async function renderPerson() {
+  const u = state.users[person];
+  if (!u) return go('today');
+  const seq = ++personSeq;
+  const id = u.id;
+  const l = state.lost[id];
+  const mine = state.followingIds.includes(id);
+  $('pName').textContent = u.name;
+  $('pMeta').replaceChildren(el('a', { href: `https://x.com/${encodeURIComponent(u.handle)}`, target: '_blank', rel: 'noopener', textContent: '@' + u.handle }), ' ', fansOf(u.followers), ...(u.blue ? [' ', blueTag()] : []));
+  const now = l ? `${date(l.at)}发现 TA 走了${l.confirmed ? '' : '，待下次扫描确认'}${mine ? '，你还关注着 TA。' : '。'}`
+    : state.known[id] ? (mine ? '你们互相关注。' : u.requested ? 'TA 关注了你，你的关注申请等对方通过。' : 'TA 关注了你，你没关注 TA。') : mine ? '你关注了 TA，TA 没关注你。' : '你们没有互相关注。';
+  const item = (t, text, cls = '') => el('li', {}, el('span', { className: 'dim', textContent: date(t) }), el('span', { className: cls, textContent: text }));
+  const NAME = { in: ['TA 关注了你', 'in'], out: [l && !l.confirmed ? 'TA 从粉丝列表里不见了' : 'TA 取关了你', 'out'], follow: ['你关注了 TA', 'in'], unfollow: ['你取关了 TA', 'out'] };
+  const replies = await db.repliesFrom(me?.viewerId || '', id).catch(() => []);
+  if (seq !== personSeq || view !== 'person') return;
+  $('pSay').textContent = now + (replies.length ? `\n你刷到过 TA 回复你 ${replies.length} 次。` : '');
+  const rows = [...state.events.filter((e) => e.id === id).map((e) => [e.at, ...NAME[e.type]]), ...replies.map((r) => [r.at, 'TA 回复了你'])].sort((a, b) => b[0] - a[0]);
+  $('pLog').replaceChildren(...rows.slice(0, 100).map((r) => item(...r)), ...(state.met[id] ? [item(state.met[id], '往来簿第一次扫到 TA')] : []));
+  const acts = [];
+  if (mine) {
+    acts.push(el('button', { type: 'button', textContent: '取关', disabled: busy, onclick: () => askAct([id], 'unfollow') }));
+    acts.push(el('button', { type: 'button', textContent: state.keep[id] ? '批量取关不再跳过' : '批量取关时跳过', disabled: busy, onclick: () => toggleKeep(id) }));
+  } else if (!u.requested) acts.push(el('button', { type: 'button', className: 'solid', textContent: state.known[id] ? '回关' : '关注', disabled: busy, onclick: () => act([id], 'follow') }));
+  $('pActs').replaceChildren(...acts);
+}
+async function toggleKeep(id) {
+  if (state.keep[id]) delete state.keep[id];
+  else { state.keep[id] = true; picked.delete(id); }
+  await save();
+  render();
+}
+
+// ---------- 在火 ----------
+const TREND = { up: '还在涨', top: '快到头了', off: '已经过了', unknown: '再刷到一次才能判断' };
+let hotSeq = 0;
+async function renderHot() {
+  const seq = ++hotSeq;
+  const { capture } = await store.get('capture');
+  const posts = await db.allPosts();
+  if (seq !== hotSeq) return;
+  const now = Date.now();
+  const hours = +$('hHours').value;
+  const mine = state.counts?.followers;
+  const max = $('hSize').value === 'like' ? Math.max(5000, (mine || 0) * 3) : 0;
+  const list = hotPosts(posts, { hours, sort: $('hSort').value, maxFollowers: max, now });
+  $('capture').checked = !!capture;
+  $('hotNote').textContent = `来自你刷到的 ${posts.length} 条帖子，不是全站${max ? `。只看 ${fmt(max)} 粉以下` : ''}`;
+  $('axisFrom').textContent = hours === 24 ? '24 小时前' : hours / 24 + ' 天前';
+  $('hotList').replaceChildren(...list.slice(0, 100).map((p) => {
+    const start = Math.max(0, 100 - ((now - p.postedAt) / (hours * 36e5)) * 100);
+    const end = 100 - ((now - p.seenAt) / (hours * 36e5)) * 100;
+    const stale = now - p.seenAt > 2 * 36e5 && p.trend !== 'unknown' && p.trend !== 'off';
+    const bar = el('i');
+    bar.style.cssText = `margin-left:${start}%;width:${Math.max(0, end - start)}%`;
+    return el('li', { className: 'hot' },
+      el('div', { className: 'line' }, el('span', {}, el('strong', { textContent: p.name }), ' ', fansOf(p.followers)), el('b', { className: p.trend, textContent: stale ? `${ago(now - p.seenAt)}前${TREND[p.trend]}` : TREND[p.trend] })),
+      el('p', { className: 'text', textContent: p.text }),
+      el('div', { className: 'span ' + p.trend }, bar),
+      el('div', { className: 'line' }, el('small', { textContent: `发了 ${ago(now - p.postedAt)}，${fmt(p.views)} 曝光，${fmt(p.bookmarks)} 收藏` }),
+        el('a', { href: `https://x.com/${encodeURIComponent(p.handle)}/status/${p.id}`, target: '_blank', rel: 'noopener', textContent: '看原帖' })));
+  }));
+  if (!list.length) $('hotList').append(el('li', { className: 'empty', textContent: capture ? '去 X 上刷一会儿再回来看。' : '先勾选上面的记录开关，再去刷 X。' }));
+}
+
+// ---------- 设置 ----------
+function renderSettings() {
+  const kept = Object.keys(state.keep).map((id) => state.users[id]).filter(Boolean);
+  $('kept').replaceChildren(...kept.map((u) => el('li', { className: 'row' }, el('button', { type: 'button', className: 'who', onclick: () => openPerson(u.id) }, el('span', {}, el('strong', { textContent: u.name }), el('small', { textContent: '@' + u.handle }))), el('button', { type: 'button', textContent: '移出', ariaLabel: `移出 ${u.name}`, disabled: busy, onclick: () => toggleKeep(u.id) }))));
+  if (!kept.length) $('kept').append(el('li', { className: 'empty', textContent: '还没有。在个人页点「批量取关时跳过」，就会加到这里。' }));
+  if (document.activeElement !== $('cool')) $('cool').value = cool;
+  $('cool').disabled = $('wipe').disabled = busy;
+}
+
+const RENDER = { today: renderToday, roster: renderRoster, person: renderPerson, hot: renderHot, settings: renderSettings };
+const render = () => RENDER[view]();
+
+// ---------- 事件 ----------
+for (const b of document.querySelectorAll('nav button')) b.onclick = () => { if (!busy) say(''); go(b.dataset.go, true); };
+$('openSettings').onclick = () => go('settings', true);
+
+// 赞赏码：放了 src/reward.png 才显示这一块
+const showReward = () => { $('reward').hidden = !$('rewardImg').naturalWidth; };
+$('rewardImg').onload = $('rewardImg').onerror = showReward;
+showReward();
+$('backToday').onclick = () => go('today', true);
+$('back').onclick = () => { go(from, true); scrollTo(0, fromY); };
+$('moreDays').onclick = () => { shownDays += 14; render(); };
+$('scan').onclick = async () => {
+  const to = $('scan').dataset.go;
+  if (!to) return scan();
+  const t = await findTab();
+  if (to === 'open' || !t) await chrome.tabs.create({ url: 'https://x.com/home' });
+  else if (to === 'login') await chrome.tabs.update(t.id, { url: 'https://x.com/login', active: true });
+  else await chrome.tabs.reload(t.id);
+};
+$('stop').onclick = () => { $('progressText').textContent = '正在停止…'; stopWork?.(); };
+const refilter = () => { shown = 100; if (!busy) picked.clear(); render(); };
+for (const id of ['q', 'blue', 'sort']) $(id).oninput = refilter;
+$('morePeople').onclick = () => { shown += 100; render(); };
+$('blue').onchange = () => store.set({ blue: $('blue').value });
+
+$('cap').onchange = async () => {
+  const a = batchAction();
+  const n = R.cleanCap($('cap').value);
+  if (String(n) !== $('cap').value.trim()) say(`单次上限填 1 到 ${R.CAP_MAX} 的整数，已改成 ${n}`, true);
+  else say('');
+  caps[a] = n;
+  $('cap').value = n;
+  for (const id of [...picked].slice(n)) picked.delete(id);
+  await store.set({ caps });
+  render();
+};
+$('cool').onchange = async () => {
+  const n = R.cleanCool($('cool').value);
+  say(String(n) === $('cool').value.trim() ? '' : `冷却时间填 0 到 ${R.COOL_MAX} 的整数，已改成 ${n}`, true);
+  $('cool').value = cool = n;
+  await store.set({ cool });
+};
+$('pick').onclick = () => {
+  picked.clear();
+  for (const u of current().filter((x) => R.actionFor(state, group, x.id)).slice(0, caps[batchAction()])) picked.add(u.id);
+  say(picked.size ? '' : '这个名单里没有能操作的账号');
+  shown = Math.max(shown, caps[batchAction()]);
+  render();
+};
+$('bulk').onclick = () => askAct([...picked], batchAction(), true);
+$('csv').onclick = () => {
+  const rows = current().map((u) => [u.handle, u.name, u.blue ? '是' : '否', u.followers, u.following, u.bio, state.notes[u.id], `https://x.com/${u.handle}`]);
+  const url = URL.createObjectURL(new Blob([R.toCsv([['用户名', '昵称', '蓝V', '粉丝', '关注', '简介', '备注', '主页'], ...rows])], { type: 'text/csv' }));
+  el('a', { href: url, download: `往来簿-${GROUPS[group]}-${R.dayOf(Date.now())}.csv` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+};
+$('pNote').oninput = () => {
+  const v = $('pNote').value;
+  if (v.trim()) state.notes[person] = v;
+  else delete state.notes[person];
+  if (me) save();
+};
+for (const id of ['hSize', 'hHours', 'hSort']) $(id).oninput = renderHot;
+$('capture').onchange = (e) => store.set({ capture: e.target.checked }).then(renderHot);
+$('wipe').onclick = async () => {
+  if (busy || !(await confirmBox('清空本机数据？', '名单、来往记录、备注和刷到的帖子都会删除，不能恢复。', '清空'))) return;
+  await store.clear();
+  await db.clear();
+  picked.clear();
+  caps = { follow: R.CAP_DEFAULT, unfollow: R.CAP_DEFAULT };
+  cool = R.COOL_DEFAULT;
+  coolUntil = 0;
+  $('blue').value = '';
+  me = null;
+  state = R.emptyState();
+  await connect();
+  say('已清空');
+};
+
+// 冷却倒计时；别的窗口做了一批，这里也跟着冷却
+setInterval(() => { if (view === 'roster' && coolUntil) { if (coolUntil <= Date.now()) coolUntil = 0; renderBatch(); } }, 1000);
+store.onChanged.addListener((c) => {
+  if (c.cool) cool = c.cool.newValue ?? R.COOL_DEFAULT;
+  if (me && c[coolKey()]) { coolUntil = c[coolKey()].newValue || 0; if (view === 'roster') renderBatch(); }
+});
+
+chrome.tabs.onActivated.addListener(connect);
+chrome.tabs.onUpdated.addListener((_, c, t) => c.status === 'complete' && t.url?.startsWith('https://x.com/') && connect());
+chrome.tabs.onRemoved.addListener(connect);
+db.prune().catch(console.error);
+const saved = await store.get(['caps', 'blue', 'cool']);
+caps = { ...caps, ...saved.caps };
+cool = saved.cool ?? R.COOL_DEFAULT;
+$('blue').value = saved.blue || '';
+go('today');
+connect();

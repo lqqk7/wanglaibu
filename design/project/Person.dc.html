@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>一个人</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&display=swap">
+<style>
+body{margin:0;background:#F5F6F7}
+a{color:#15171A}a:hover{color:#1B55C4}
+button,select,textarea,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #1B55C4;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 400px; height: 860px; box-sizing: border-box; display: flex; flex-direction: column; background: #F5F6F7; color: #3B4048; font-family: 'Noto Sans SC', sans-serif; font-size: 14px; line-height: 1.5">
+
+<header style="padding: 12px 20px 20px"><a href="Main.dc.html" style="display: inline-flex; align-items: center; height: 44px; box-sizing: border-box; padding: 0 16px; margin-bottom: 16px; border: 1px solid #1B55C4; border-radius: 4px; background: #FFFFFF; color: #1B55C4; font-weight: 700; text-decoration: none">← 返回今日</a>
+<h1 style="color: #15171A; margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700">老周聊产品</h1><p style="margin: 4px 0 0; font-size: 13px; color: #646A73"><a href="https://x.com" style="color: #1B55C4">@laozhou_demo</a><span style="margin-left: 8px; font-weight: 600; color: #8F4E00">5,480 粉丝</span></p>
+<p style="margin: 16px 0 0; font-size: 16px; line-height: 1.5; font-weight: 700; color: #15171A">12月4日发现 TA 走了，你还关注着 TA。<br>你刷到过 TA 回复你 1 次。</p></header>
+<section style="background: #FFFFFF; border-top: 1px solid #E2E4E8"><h2 style="margin: 0; padding: 8px 20px; font-size: 13px; font-weight: 500; color: #646A73; background: #ECEEF0">来往经过</h2>
+<ol style="margin: 0; padding: 0; list-style: none"><li style="display: grid; grid-template-columns: 92px minmax(0, 1fr); border-bottom: 1px solid #E2E4E8"><span style="padding: 10px 0 10px 20px; font-size: 13px; color: #646A73; font-variant-numeric: tabular-nums">12 月 4 日</span><span style="padding: 10px 20px 10px 16px; border-left: 4px double #C0281B; color: #C0281B; font-weight: 700">TA 取关了你</span></li><li style="display: grid; grid-template-columns: 92px minmax(0, 1fr); border-bottom: 1px solid #E2E4E8"><span style="padding: 10px 0 10px 20px; font-size: 13px; color: #646A73; font-variant-numeric: tabular-nums">11 月 20 日</span><span style="padding: 10px 20px 10px 16px; border-left: 4px double #C0281B; color: #15171A; font-weight: 400">TA 回复了你</span></li><li style="display: grid; grid-template-columns: 92px minmax(0, 1fr); border-bottom: 1px solid #E2E4E8"><span style="padding: 10px 0 10px 20px; font-size: 13px; color: #646A73; font-variant-numeric: tabular-nums">11 月 9 日</span><span style="padding: 10px 20px 10px 16px; border-left: 4px double #C0281B; color: #1B55C4; font-weight: 700">TA 关注了你</span></li><li style="display: grid; grid-template-columns: 92px minmax(0, 1fr); border-bottom: 1px solid #E2E4E8"><span style="padding: 10px 0 10px 20px; font-size: 13px; color: #646A73; font-variant-numeric: tabular-nums">11 月 8 日</span><span style="padding: 10px 20px 10px 16px; border-left: 4px double #C0281B; color: #1B55C4; font-weight: 700">你关注了 TA</span></li><li style="display: grid; grid-template-columns: 92px minmax(0, 1fr); border-bottom: 1px solid #E2E4E8"><span style="padding: 10px 0 10px 20px; font-size: 13px; color: #646A73; font-variant-numeric: tabular-nums">11 月 8 日</span><span style="padding: 10px 20px 10px 16px; border-left: 4px double #C0281B; color: #15171A; font-weight: 400">往来簿第一次扫到 TA</span></li></ol></section>
+<div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 8px"><label for="note" style="font-weight: 700">备注，只有你看得到</label><textarea id="note" rows="3" style="box-sizing: border-box; width: 100%; padding: 12px; border: 1px solid #858B94; border-radius: 4px; background: #FFFFFF; resize: none; line-height: 1.5">聊过 AI 写需求文档，约了年后再聊。</textarea></div>
+<div style="display: flex; gap: 8px; padding: 0 20px"><button type="button" style="height: 44px; padding: 0 16px; border: 1px solid #858B94; border-radius: 4px; cursor: pointer; font-weight: 700; background: #FFFFFF; color: #15171A">取关</button><button type="button" style="height: 44px; padding: 0 16px; border: 1px solid #858B94; border-radius: 4px; cursor: pointer; font-weight: 700; background: #FFFFFF; color: #15171A">批量取关时跳过</button></div>
+<nav aria-label="主导航" style="margin-top: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid #E2E4E8; background: #FFFFFF">
+<a href="Main.dc.html" aria-current="page" style="display: flex; align-items: center; justify-content: center; height: 52px; box-sizing: border-box; text-decoration: none; font-size: 15px; font-weight: 700; border-top: 3px solid #1B55C4; color: #1B55C4">今日</a>
+<a href="Roster.dc.html" style="display: flex; align-items: center; justify-content: center; height: 52px; box-sizing: border-box; text-decoration: none; font-size: 15px; font-weight: 500; border-top: 3px solid transparent; color: #646A73">名册</a>
+<a href="Hot.dc.html" style="display: flex; align-items: center; justify-content: center; height: 52px; box-sizing: border-box; text-decoration: none; font-size: 15px; font-weight: 500; border-top: 3px solid transparent; color: #646A73">在火</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":400,"height":860}}'>
+class Component extends DCLogic {
+
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,77 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-04T14:04:16.047Z"
+ },
+ "title": "往来簿 for X · UI 设计",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 400,
+   "h": 860,
+   "title": "今日",
+   "is_interactive": true
+  },
+  "Roster.dc.html": {
+   "x": 480,
+   "y": 0,
+   "w": 400,
+   "h": 860,
+   "title": "名册",
+   "is_interactive": true
+  },
+  "Person.dc.html": {
+   "x": 960,
+   "y": 0,
+   "w": 400,
+   "h": 860,
+   "title": "一个人",
+   "is_interactive": true
+  },
+  "Hot.dc.html": {
+   "x": 1440,
+   "y": 0,
+   "w": 400,
+   "h": 860,
+   "title": "在火",
+   "is_interactive": true
+  },
+  "Settings.dc.html": {
+   "x": 1920,
+   "y": 0,
+   "w": 400,
+   "h": 860,
+   "title": "设置",
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Roster.dc.html",
+  "Person.dc.html",
+  "Hot.dc.html",
+  "Settings.dc.html"
+ ],
+ "notes": {
+  "t1": {
+   "x": 0,
+   "y": -300,
+   "text": "往来簿：浏览器侧边栏",
+   "kind": "title1",
+   "maxW": 2320
+  },
+  "n1": {
+   "x": 0,
+   "y": 940,
+   "w": 320,
+   "text": "画面里的账号、帖子和数字都是示例，不是真实数据。"
+  }
+ },
+ "designSystems": []
+}

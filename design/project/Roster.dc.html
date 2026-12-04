@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>名册</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&display=swap">
+<style>
+body{margin:0;background:#F5F6F7}
+a{color:#15171A}a:hover{color:#1B55C4}
+button,select,textarea,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #1B55C4;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 400px; height: 860px; box-sizing: border-box; display: flex; flex-direction: column; background: #F5F6F7; color: #3B4048; font-family: 'Noto Sans SC', sans-serif; font-size: 14px; line-height: 1.5">
+
+<header style="display: flex; align-items: center; justify-content: space-between; padding: 20px"><h1 style="color: #15171A; margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700">名册</h1><button type="button" style="height: 44px; padding: 0 16px; border: 1px solid #858B94; border-radius: 4px; cursor: pointer; font-weight: 700; background: #FFFFFF; color: #15171A">导出 CSV</button></header>
+<div role="group" aria-label="按关系筛选" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid #E2E4E8; border-bottom: 1px solid #E2E4E8; background: #FFFFFF">
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="4"><button type="button" onClick="{{g.pick}}" aria-pressed="{{g.on}}" style="padding: 10px 4px 10px 12px; border: 0; border-bottom: 3px solid {{g.line}}; text-align: left; cursor: pointer; background: #FFFFFF; color: {{g.fg}}"><span style="display: block; font-size: 22px; line-height: 1.2; font-weight: 700; color: {{g.big}}; font-variant-numeric: tabular-nums">{{g.count}}</span><span style="display: block; font-size: 13px; white-space: nowrap">{{g.label}}</span></button></sc-for>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 20px"><select aria-label="蓝 V 筛选" value="{{blue}}" onChange="{{setBlue}}" style="flex: 1; min-width: 0; height: 44px; padding: 0 8px; border: 1px solid #858B94; border-radius: 4px; background: #FFFFFF; color: #15171A"><option value="">全部</option><option value="yes">蓝 V</option><option value="no">非蓝 V</option></select><select aria-label="排序" style="flex: 1; min-width: 0; height: 44px; padding: 0 8px; border: 1px solid #858B94; border-radius: 4px; background: #FFFFFF"><option>最近的在前</option><option>粉丝多的在前</option></select></div>
+<ul style="margin: 0; padding: 0; list-style: none; background: #FFFFFF; border-top: 1px solid #E2E4E8">
+<sc-for list="{{rows}}" as="p" hint-placeholder-count="7"><li style="display: flex; align-items: center; gap: 12px; padding: 0 20px; border-bottom: 1px solid #E2E4E8"><input type="checkbox" aria-label="{{p.name}}" checked="{{p.on}}" onChange="{{p.toggle}}" style="flex: none; width: 18px; height: 18px; margin: 0; accent-color: #1B55C4"><a href="Person.dc.html" style="flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 9px 0; text-decoration: none"><span><span style="display: block; font-size: 15px; font-weight: 700; color: #15171A">{{p.name}}</span><span style="display: block; font-size: 12px; color: #646A73">{{p.fact}}<span style="margin-left: 6px; font-weight: 600; color: #1B55C4">{{p.v}}</span></span></span><span style="text-align: right; font-variant-numeric: tabular-nums"><span style="display: block; font-weight: 600; color: #8F4E00">{{p.fans}}</span><span style="display: block; font-size: 12px; color: #646A73">粉丝</span></span></a></li></sc-for>
+</ul>
+<div style="margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 10px 20px; background: #ECEEF0; border-top: 1px solid #E2E4E8"><label style="flex: 1; white-space: nowrap">单次上限 <input type="number" min="1" max="200" value="{{cap}}" onChange="{{setCap}}" style="width: 56px; height: 44px; box-sizing: border-box; padding: 0 8px; border: 1px solid #858B94; border-radius: 4px; background: #FFFFFF"></label><button type="button" onClick="{{pickTop}}" style="height: 44px; padding: 0 12px; border: 1px solid #858B94; border-radius: 4px; cursor: pointer; font-weight: 700; white-space: nowrap; background: #FFFFFF">选前 {{cap}} 个</button><button type="button" style="height: 44px; padding: 0 12px; border: 1px solid #858B94; border-radius: 4px; cursor: pointer; font-weight: 700; white-space: nowrap; background: #1B55C4; border-color: #1B55C4; color: #FFFFFF">{{verb}} {{n}} 个</button></div>
+<nav aria-label="主导航" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid #E2E4E8; background: #FFFFFF">
+<a href="Main.dc.html" style="display: flex; align-items: center; justify-content: center; height: 52px; box-sizing: border-box; text-decoration: none; font-size: 15px; font-weight: 500; border-top: 3px solid transparent; color: #646A73">今日</a>
+<a href="Roster.dc.html" aria-current="page" style="display: flex; align-items: center; justify-content: center; height: 52px; box-sizing: border-box; text-decoration: none; font-size: 15px; font-weight: 700; border-top: 3px solid #1B55C4; color: #1B55C4">名册</a>
+<a href="Hot.dc.html" style="display: flex; align-items: center; justify-content: center; height: 52px; box-sizing: border-box; text-decoration: none; font-size: 15px; font-weight: 500; border-top: 3px solid transparent; color: #646A73">在火</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":400,"height":860}}'>
+class Component extends DCLogic {
+state = { g: 'fan', blue: '', cap: 15, sel: ['河马写代码', '阿泽的相机', '木木'] };
+renderVals() {
+const D = {
+lost: ['取关了我', '46', [['老周聊产品','12月4日走的，你还关注着 TA','5,480'],['夜航船','12月4日走的，待确认','1,020'],['数码阿强','12月3日走的，你没关注 TA','48,200'],['电波少年','11月28日走的，你还关注着 TA','2,960']]],
+noback: ['没回关我', '312', [['设计周报','@design_demo，蓝 V','91,000'],['老周聊产品','@laozhou_demo','5,480'],['电波少年','@radio_demo','2,960'],['阿北','@abei_demo','1,130'],['果壳外','@guoke_demo','770'],['慢慢','@manman_demo','1,900']]],
+fan: ['我没回关', '638', [['河马写代码','@hippo_demo','2,310'],['阿泽的相机','@aze_demo','980'],['木木','@mumu_demo','415'],['小岛来信','@island_demo，蓝 V','1,260'],['Echo','@echo_demo','690'],['周末木工','@wood_demo','3,400']]],
+mutual: ['互相关注', '1,204', [['林小满','@xiaoman_demo','1,490'],['七号电台','@seven_demo','3,050'],['Momo','@momo_demo','820'],['山药蛋','@potato_demo','3,120'],['老K读书','@kbook_demo，蓝 V','12,400'],['一只海獭','@otter_demo','860']]] };
+const { g, cap, sel, blue } = this.state;
+const list = D[g][2].filter((r) => !blue || r[1].includes('蓝 V') === (blue === 'yes'));
+return { cap, blue, setBlue: (e) => this.setState({ blue: e.target.value, sel: [] }), n: sel.length, verb: g === 'fan' ? '回关' : '取关',
+setCap: (e) => { const v = Math.min(200, Math.max(1, Math.floor(+e.target.value) || 15)); this.setState({ cap: v, sel: sel.slice(0, v) }); },
+pickTop: () => this.setState({ sel: list.slice(0, cap).map((r) => r[0]) }),
+rows: list.map(([name, fact, fans]) => ({ name, fact: fact.replace('，蓝 V', ''), v: fact.includes('蓝 V') ? '蓝 V' : '', fans, on: sel.includes(name), toggle: () => this.setState({ sel: sel.includes(name) ? sel.filter((x) => x !== name) : sel.length < cap ? [...sel, name] : sel }) })),
+groups: Object.keys(D).map((k) => ({ label: D[k][0], count: D[k][1], on: k === g, line: k === g ? '#1B55C4' : 'transparent', fg: k === g ? '#1B55C4' : '#646A73', big: k === g ? '#1B55C4' : '#15171A', pick: () => this.setState({ g: k, sel: [] }) })) };
+}
+}
+</script>
+</body>
+</html>
