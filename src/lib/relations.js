@@ -195,9 +195,9 @@ export function cleanCool(v, fallback = COOL_DEFAULT) {
   const n = String(v ?? '').trim() === '' ? NaN : Math.floor(Number(v));
   return n >= 0 ? Math.min(n, COOL_MAX) : fallback;
 }
-// 还要等多久才能扫描。last：{ at, quick } 上次扫描；快速扫描之后可以马上接一次完整扫描，不然认不出谁走了
-export function scanWait(last, minutes, quick, now) {
-  return !last || (last.quick && !quick) ? 0 : Math.max(0, last.at + minutes * 6e4 - now);
+// 还要等多久才能扫描。last：{ at, quick } 上次扫描；快速扫描后人数对不上（unseen），可以马上接一次完整扫描，不然认不出谁走了
+export function scanWait(last, minutes, quick, now, unseen = 0) {
+  return !last || (last.quick && !quick && unseen) ? 0 : Math.max(0, last.at + minutes * 6e4 - now);
 }
 export function clock(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000));

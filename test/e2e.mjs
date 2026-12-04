@@ -459,7 +459,11 @@ try {
   await p.until("/^冷却 /.test(document.getElementById('scan').textContent)", '重开侧边栏还在冷却');
   await last(5, true);
   await sleep(300);
-  assert.equal(await buttons(), '冷却 mm:ss,true,false', '快速扫描后可以接完整扫描');
+  assert.equal(await buttons(), '冷却 mm:ss,true,true', '快速扫描后人数对得上，完整扫描也要等');
+  const unseen = async (n) => { await p.run(`(async()=>{const k='state_${ME}',s=(await chrome.storage.local.get(k))[k];s.unseen=${n};await chrome.storage.local.set({[k]:s});setTimeout(()=>location.reload(),50)})()`); await sleep(1000); await p.until("/^冷却 /.test(document.getElementById('scan').textContent)", '重新连上'); };
+  await unseen(-1);
+  assert.equal(await buttons(), '冷却 mm:ss,true,false', '人数对不上，放开完整扫描');
+  assert.equal(await p.run("[...document.querySelectorAll('.todo')].find(b=>/认不出/.test(b.textContent)).disabled"), false);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 760, deviceScaleFactor: 2, mobile: false }, p.sessionId);
   await p.shot('7-扫描冷却');
   const headFits = () => p.run("(()=>{const r=(s)=>document.querySelector(s).getBoundingClientRect(),h=document.querySelector('#view-today h1'),g=document.createRange();g.selectNodeContents(h);return g.getClientRects().length===1&&g.getBoundingClientRect().right<=r('#scanFull').left&&r('#scan').right<=innerWidth-20+.5})()");
@@ -471,17 +475,18 @@ try {
   await p.run("chrome.storage.local.remove('lang')");
   await p.until("/^冷却/.test(document.getElementById('scan').textContent)", '恢复中文');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 400, height: 760, deviceScaleFactor: 2, mobile: false }, p.sessionId);
+  await unseen(0);
   await last(15 * 60 - 2, false);
   await sleep(300);
   assert.equal(await buttons(), '冷却 mm:ss,true,true');
   await p.until("document.getElementById('scan').textContent==='快速扫描'&&!document.getElementById('scan').disabled&&!document.getElementById('scanFull').hidden", '到点恢复');
   assert.equal(await scan(true), '快速扫描完成。');
-  assert.equal(await buttons(), '冷却 mm:ss,true,false', '扫完开始冷却');
+  assert.equal(await buttons(), '冷却 mm:ss,true,true', '扫完一起冷却');
   await tab('settings');
   await setScanCool(0);
   await tab('today');
   assert.equal(await buttons(), '快速扫描,false,false', '改成 0 马上生效');
-  step('扫描冷却：扫完倒计时，重开还在；快速扫描后能接完整扫描；到点恢复，改设置马上生效');
+  step('扫描冷却：扫完倒计时，重开还在；两个按钮一起冷却，人数对不上才放开完整扫描；到点恢复，改设置马上生效');
 
   // 把记录拨早，造出几天的历史
   await p.run(`(async()=>{const k='state_${ME}';const s=(await chrome.storage.local.get(k))[k];const D=864e5,n=Date.now();s.history=[[40,90],[30,96],[21,93],[12,110],[5,131],[1,158],[0,s.counts.followers]].map(([d,v])=>({at:n-d*D,n:v}));

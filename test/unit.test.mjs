@@ -322,11 +322,13 @@ test('战报：7 天合计只算连着的 7 天；不是当天的粉丝总数和
   assert.equal(S.report(R.emptyState()), null);
 });
 
-test('扫描冷却：扫完要等；快速扫描后能马上完整扫描；填 0 不等', () => {
+test('扫描冷却：扫完两种都要等；快速扫描后人数对不上，能马上完整扫描；填 0 不等', () => {
   const min = 6e4;
   assert.equal(R.scanWait(null, 15, true, 0), 0);
   assert.deepEqual([true, false].map((q) => R.scanWait({ at: 0, quick: false }, 15, q, 5 * min)), [10 * min, 10 * min]);
-  assert.deepEqual([true, false].map((q) => R.scanWait({ at: 0, quick: true }, 15, q, 5 * min)), [10 * min, 0]);
+  assert.deepEqual([true, false].map((q) => R.scanWait({ at: 0, quick: true }, 15, q, 5 * min)), [10 * min, 10 * min]);
+  assert.deepEqual([true, false].map((q) => R.scanWait({ at: 0, quick: true }, 15, q, 5 * min, -1)), [10 * min, 0]);
+  assert.equal(R.scanWait({ at: 0, quick: false }, 15, false, 5 * min, -1), 10 * min);
   assert.deepEqual([[15, 15 * min], [0, 1]].map(([m, now]) => R.scanWait({ at: 0, quick: false }, m, true, now)), [0, 0]);
   assert.equal(R.cleanCool('', R.SCAN_COOL_DEFAULT), 15);
 });

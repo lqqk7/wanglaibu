@@ -113,7 +113,7 @@
       <h2 class="band">批量取关时跳过</h2>
       <ul id="kept" class="sheet"></ul>
       <h2 class="band">扫描</h2>
-      <div class="block"><p><label>扫描冷却时间 <input type="number" id="scanCool" min="0" max="1440" step="1" inputmode="numeric" aria-describedby="scanCoolNote"> 分钟</label></p><p id="scanCoolNote"><strong>默认 15 分钟，不建议改得太低，容易触发 X 限速。</strong><br>扫完开始倒计时，结束前不能再扫。快速扫描之后，可以马上接一次完整扫描。填 0 就不冷却，改了马上生效。</p><p>X 每 15 分钟只让读一定页数。扫得太勤，扫到一半会停下来等，往来簿会自动接着扫。</p></div>
+      <div class="block"><p><label>扫描冷却时间 <input type="number" id="scanCool" min="0" max="1440" step="1" inputmode="numeric" aria-describedby="scanCoolNote"> 分钟</label></p><p id="scanCoolNote"><strong>默认 15 分钟，不建议改得太低，容易触发 X 限速。</strong><br>扫完开始倒计时，结束前不能再扫。只有快速扫描后人数对不上，才能马上接一次完整扫描。填 0 就不冷却，改了马上生效。</p><p>X 每 15 分钟只让读一定页数。扫得太勤，扫到一半会停下来等，往来簿会自动接着扫。</p></div>
       <h2 class="band">批量操作</h2>
       <div class="block"><p><label>冷却时间 <input type="number" id="cool" min="0" max="1440" step="1" inputmode="numeric" aria-describedby="coolNote"> 分钟</label></p><p id="coolNote"><strong>默认 30 分钟，不建议改得太低，容易触发 X 限速。</strong><br>每批做完开始倒计时，结束前不能再批量回关或取关。填 0 就不冷却。改动从下一批起算。</p><p>单次上限在名册底部改，回关和取关分开记，最多 200 个。</p><p>每个间隔 5 到 8 秒，每 15 分钟最多 15 个，满了自动等。X 一报错就停。</p><p>X 的规则不允许批量或自动关注、取关，做多了账号可能被限制。这些限速只能降低风险。</p><p><strong>使用风险由你自己承担。账号被限制或封禁，与开发者无关。</strong></p></div>
       <h2 class="band">数据</h2>

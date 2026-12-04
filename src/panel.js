@@ -160,7 +160,7 @@ async function scan(quick = false) {
   quick &&= R.canQuick(state);
   lastScan = (await store.get(scanKey()))[scanKey()] || null; // 别的窗口可能刚扫过
   if (busy || !me) return;
-  const wait = R.scanWait(lastScan, scanCool, quick, Date.now());
+  const wait = R.scanWait(lastScan, scanCool, quick, Date.now(), state.unseen);
   if (wait) { render(); return say(T('还在冷却，{t} 后才能扫描', { t: R.clock(wait) }), true); }
   // 开始读粉丝就算一次，中途停止或关掉侧边栏也算；读失败不算
   const noteScan = (on) => { lastScan = on ? { at: Date.now(), quick } : null; return on ? store.set({ [scanKey()]: lastScan }) : store.remove(scanKey()); };
@@ -464,7 +464,7 @@ function cell(e) {
 function renderScan() {
   const on = me && !$('scan').dataset.go;
   const can = R.canQuick(state);
-  const wait = (quick) => R.scanWait(lastScan, scanCool, quick, Date.now());
+  const wait = (quick) => R.scanWait(lastScan, scanCool, quick, Date.now(), state.unseen);
   if (on) {
     $('scan').textContent = wait(can) ? T('冷却 {t}', { t: R.clock(wait(can)) }) : T(can ? '快速扫描' : state.followingAt ? '再扫一次' : '开始扫描');
     $('scan').disabled = wait(can) > 0;
@@ -485,7 +485,7 @@ function renderToday() {
   const fans = new Set(R.lists(state).fan.map((u) => u.id));
   const n = fresh.filter((id) => fans.has(id)).length;
   const todo = (text, go, onclick, disabled = false) => out.push(el('button', { type: 'button', className: 'todo', onclick, disabled }, el('span', { textContent: text }), el('span', { textContent: T(go) })));
-  if (state.unseen) todo(T(state.unseen < 0 ? '有 {n} 人走了，快速扫描认不出是谁' : '粉丝总数多了 {n} 人，快速扫描没找到', { n: Math.abs(state.unseen) }), '完整扫描', () => scan(), busy || !!$('scan').dataset.go || R.scanWait(lastScan, scanCool, false, Date.now()) > 0);
+  if (state.unseen) todo(T(state.unseen < 0 ? '有 {n} 人走了，快速扫描认不出是谁' : '粉丝总数多了 {n} 人，快速扫描没找到', { n: Math.abs(state.unseen) }), '完整扫描', () => scan(), busy || !!$('scan').dataset.go || R.scanWait(lastScan, scanCool, false, Date.now(), state.unseen) > 0);
   if (n) todo(T('这 7 天有 {n} 个新粉丝你没关注', { n }), '去看看', () => openGroup('fan'));
   const late = S.overdue(state, 7, Date.now()).length;
   if (late) todo(T('{n} 个人关注满 7 天还没回关', { n: late }), '去看看', () => openGroup('noback', 7));
