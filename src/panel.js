@@ -117,7 +117,7 @@ async function connect() {
 function setBusy(on) {
   busy = on;
   $('progress').hidden = !on;
-  if (!on) stopWork = null;
+  if (!on) { stopWork = null; $('hold').hidden = true; $('progressText').className = ''; }
   render();
 }
 function showProgress(label, got, total, extra = '') {
@@ -125,11 +125,14 @@ function showProgress(label, got, total, extra = '') {
   $('progressText').textContent = `${T(label)} ${got}${total ? ` / ${total}` : ''}${extra}`;
 }
 const waitText = (ms) => (ms > 9e4 ? T('{n} 分钟', { n: Math.ceil(ms / 6e4) }) : T('{n} 秒', { n: Math.max(1, Math.ceil(ms / 1e3)) }));
-const progressOf = (label) => (m) =>
-  showProgress(label, m.got, m.total, m.waitUntil > Date.now() ? T('，X 限流，约 {t}后继续', { t: waitText(m.waitUntil - Date.now()) }) : m.hidden ? T('，请切回 X 标签页，后台加载不动') : '');
+const progressOf = (label) => (m) => {
+  $('progressText').classList.toggle('bad', !!m.hidden);
+  showProgress(label, m.got, m.total, m.waitUntil > Date.now() ? T('，X 限流，约 {t}后继续', { t: waitText(m.waitUntil - Date.now()) }) : m.hidden ? T('，已暂停，切回 X 页面就继续') : '');
+};
 
-async function openList(tabId, path) {
-  await chrome.tabs.update(tabId, { url: `https://x.com/${me.handle}/${path}`, active: true });
+const openList = (tabId, path) => openPage(tabId, `${me.handle}/${path}`);
+async function openPage(tabId, path) {
+  await chrome.tabs.update(tabId, { url: `https://x.com/${path}`, active: true });
   await sleep(800);
   for (let i = 0; i < 20; i++) {
     const t = await chrome.tabs.get(tabId).catch(() => null);
@@ -153,6 +156,7 @@ async function scan(quick = false) {
   quick &&= R.canQuick(state);
   if (!state.history.length && state.counts) state.history = S.noteTotal([], state.followersAt, state.counts.followers);
   setBusy(true);
+  $('hold').hidden = false;
   say('');
   const t = await findTab();
   if (!t) { setBusy(false); return connect(); }
@@ -198,6 +202,68 @@ async function scan(quick = false) {
   } finally {
     setBusy(false);
   }
+}
+
+// ---------- 每日数据 ----------
+async function updateDaily() {
+  if (busy) return;
+  if (!me || $('scan').dataset.go) return say(T('连不上 X 页面，先打开或刷新一下 X'), true);
+  const t = await findTab();
+  if (!t) return connect();
+  let stopped = false;
+  const ids = me.viewerId;
+  setBusy(true);
+  say('');
+  stopWork = () => (stopped = true);
+  const load = async (label, path, type) => {
+    $('bar').removeAttribute('value');
+    $('progressText').textContent = T(label);
+    return (await openPage(t.id, path)) && !stopped ? ask(t.id, { type }, 20000) : {};
+  };
+  try {
+    const a = await load('正在读 X 分析页', 'i/account_analytics', 'overview');
+    if (stopped) return say(T('已停止。'));
+    if (!a.days) return say(T('没读到 X 分析页的数据。分析页要开通 X Premium 才有；已经开通的话，等一会儿再试'), true);
+    state.daily = S.mergeDaily(state.daily, a.days);
+    const b = await load('正在读创作者页', 'i/jf/creators/original_content_rewards', 'earned');
+    const now = Date.now();
+    if (me?.viewerId === ids) state.marks = S.noteMark(state.marks, now, b.n, a.days[S.utcDay(now)]?.views ?? 0);
+    state.dailyAt = now;
+    await save();
+    say(stopped ? T('已停止。') : b.n == null ? T('已更新。没读到有效曝光，这次算不了转化率') : state.marks.length < 2 ? T('已更新。有效曝光从今天开始记，明天再更新就有转化率') : T('已更新'));
+  } finally {
+    if (t.url?.startsWith('https://x.com/')) await chrome.tabs.update(t.id, { url: t.url }).catch(() => {});
+    setBusy(false);
+  }
+}
+const pct = (v) => (v == null ? '—' : (v * 100).toLocaleString(locale(), { maximumFractionDigits: 1 }) + '%');
+const dayName = (day, long) => new Date(day + 'T00:00:00Z').toLocaleDateString(locale(), { timeZone: 'UTC', month: long ? (locale() === 'en-US' ? 'short' : 'long') : 'numeric', day: 'numeric' });
+const plus = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
+function renderDaily() {
+  const rows = S.dailyRows(state);
+  $('dailyGet').disabled = busy;
+  $('dailyCopy').hidden = !rows.length;
+  if (!rows.length) return $('daily').replaceChildren(el('p', { className: 'empty', textContent: T('今天发了多少、回了多少、转化率多少，更新一次就知道。') }));
+  const d = rows[0];
+  const item = (name, value, key) => el('div', { className: key ? 'key' : '' }, el('dt', { textContent: T(name) }), el('dd', { textContent: value }));
+  const about = (v) => (v === '—' ? v : T('约 {n}', { n: v }));
+  const line = (tag, cells) => el('tr', {}, ...cells.map((c) => el(tag, { textContent: c })));
+  $('daily').replaceChildren(
+    el('p', { className: 'read' }, el('strong', { textContent: dayName(d.day, true) }), ' ', el('span', { className: 'dim', textContent: T('{t} 更新', { t: when(state.dailyAt) }) }), d.gain && el('span', { className: 'dim since', textContent: T('有效曝光从 {t} 算起', { t: when(d.gain.since) }) })),
+    el('dl', { className: 'six' }, item('发帖', fmt(d.posts)), item('回复', fmt(d.replies)), item('涨粉', plus(d.in - d.out)), item('曝光', fmt(d.views)), item('有效曝光', d.gain ? about(fmt(d.gain.n)) : '—', true), item('转化率', about(pct(d.gain?.rate)), true)),
+    el('table', {}, el('thead', {}, line('th', ['日期', '发帖/回复', '曝光', '蓝 V 占比', '涨粉', '转化率'].map((x) => T(x)))),
+      el('tbody', {}, ...rows.map((r) => line('td', [dayName(r.day), `${fmt(r.posts)}/${fmt(r.replies)}`, fmt(r.views), pct(r.blueRate), plus(r.in - r.out), pct(r.gain?.rate)])))));
+}
+function dailyText() {
+  const d = S.dailyRows(state, 1)[0];
+  const n = (v) => v.toLocaleString(locale());
+  return [
+    T('{d} X 数据', { d: dayName(d.day, true) }),
+    T('发帖 {a}，回复 {b}', { a: n(d.posts), b: n(d.replies) }),
+    T('曝光 {n}', { n: n(d.views) }),
+    T('涨粉 {n}', { n: plus(d.in - d.out) }),
+    d.gain && T('有效曝光约 {n}', { n: n(d.gain.n) }) + (d.gain.rate == null ? '' : T('，转化率约 {n}', { n: pct(d.gain.rate) })),
+  ].filter(Boolean).join('\n');
 }
 
 // ---------- 关注 / 取关 ----------
@@ -478,6 +544,7 @@ let chosen = null; // 曲线上选中的那天；null 就是最近一次
 let statSeq = 0;
 const svg = (tag, attrs, ...kids) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) n.setAttribute(k, attrs[k]); n.append(...kids); return n; };
 function renderStats() {
+  renderDaily();
   renderCurve();
   renderWeek();
   const list = S.bouncers(state);
@@ -686,6 +753,10 @@ $('pNote').oninput = () => {
 for (const id of ['hSize', 'hHours', 'hSort']) $(id).oninput = renderHot;
 $('analyticsZh').onchange = (e) => store.set({ analyticsZh: e.target.checked });
 $('capture').onchange = (e) => store.set({ capture: e.target.checked }).then(renderHot);
+$('dailyGet').onclick = updateDaily;
+$('dailyCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText(dailyText()); say(T('战报已复制，去 X 发帖框里粘贴')); } catch { say(T('复制失败，再点一次试试'), true); }
+};
 $('weekSave').onclick = async () => download(await weekBlob(), `${T('往来簿')}-${R.dayOf(Date.now())}.png`);
 $('weekCopy').onclick = async () => {
   try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': weekBlob() })]); say(T('图片已复制，去 X 发帖框里粘贴')); } catch { say(T('复制失败，用「下载图片」吧'), true); }

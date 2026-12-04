@@ -15,7 +15,7 @@ export const EN = {
   '关注和粉丝名单：': 'Following and follower lists: ', '对方的用户名、昵称、头像地址、简介、粉丝数等公开资料，还有你们谁关注了谁。': 'public profile details such as username, display name, avatar address, bio and follower count, plus who follows whom.',
   '来往记录：': 'History: ', '谁来了、谁走了，你在这里点的关注和取关，还有你写的备注。': 'who followed or unfollowed you, follows and unfollows you make here, and your notes.',
   '刷到的帖子和收到的回复：': 'Posts you see and replies you get: ', '默认不记，在「在火」里打开才记。': 'off by default. Saved only after you turn it on in Hot.',
-  '数据用途': 'How data is used', '只用来显示名单、关注变化、来往经过和帖子热度。扫描、关注和取关时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。': 'Only to show your lists, follower changes, history and how posts are trending. Scans, follows and unfollows send requests to X using your current X session. Passwords and direct messages are never read.',
+  '数据用途': 'How data is used', '只用来显示名单、关注变化、来往经过、每日数据和帖子热度。扫描、更新数据、关注和取关时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。': 'Only to show your lists, follower changes, history and how posts are trending. Scans, follows and unfollows send requests to X using your current X session. Passwords and direct messages are never read.',
   '数据存放': 'Data storage', '数据只存在你的本地浏览器，不传给开发者，也不给第三方。在设置里点「清空本机数据」，会全部删除并撤回同意。': 'Data stays in your local browser. Nothing goes to the developer or third parties. “Clear local data” in Settings deletes everything and withdraws your consent.',
   '使用风险': 'Risk', 'X 的规则不允许批量或自动关注、取关，做多了账号可能被限制或封禁。': 'X’s rules do not allow bulk or automated follows and unfollows. Overuse may get your account limited or suspended.',
   '同意并开始使用': 'Agree and start', '不同意就关掉侧边栏，往来簿不会读取你的 X 数据。': 'If you do not agree, close the side panel. Wanglaibu will not read your X data.',
@@ -23,12 +23,32 @@ export const EN = {
   // 连接和扫描
   '正在连接 X…': 'Connecting to X…', '还没打开 X': 'X is not open', 'X 还没登录': 'Not signed in to X', 'X 页面需要刷新一次': 'The X page needs a refresh', '打开 X': 'Open X', '去登录': 'Sign in', '刷新 X 页面': 'Refresh X',
   '开始扫描': 'Start scan', '再扫一次': 'Scan again', '{t} 扫过': 'Scanned {t}',
-  '扫描正在关注': 'Scanning following', '扫描粉丝': 'Scanning followers', '扫描新粉丝': 'Scanning new followers', '快速扫描': 'Quick scan', '完整扫描': 'Full scan', '快速扫描完成。': 'Quick scan complete. ', '粉丝列表没翻够，新粉丝可能漏了': 'Not enough of the follower list was read, so new followers may be missing', '正在关注': 'Following', '粉丝': 'Followers', '，X 限流，约 {t}后继续': ', limited by X, resuming in about {t}', '，请切回 X 标签页，后台加载不动': ', switch back to the X tab to keep loading', '正在停止…': 'Stopping…',
+  '扫描正在关注': 'Scanning following', '扫描粉丝': 'Scanning followers', '扫描新粉丝': 'Scanning new followers', '快速扫描': 'Quick scan', '完整扫描': 'Full scan', '快速扫描完成。': 'Quick scan complete. ', '粉丝列表没翻够，新粉丝可能漏了': 'Not enough of the follower list was read, so new followers may be missing', '正在关注': 'Following', '粉丝': 'Followers', '，X 限流，约 {t}后继续': ', limited by X, resuming in about {t}', '正在停止…': 'Stopping…',
   'X 页面没有响应': 'The X page did not respond', 'X 页面刷新或关闭了': 'The X page was refreshed or closed', '没读到你的用户名，等 X 页面加载完再试': 'Could not read your username. Wait for X to finish loading and try again',
   '读取「正在关注」失败：{e}': 'Could not read Following: {e}', '读取粉丝失败：{e}': 'Could not read followers: {e}', '「正在关注」没扫全': 'Following was not fully scanned', '打不开粉丝页，「正在关注」的结果已保存': 'Could not open your followers page. Following results are saved',
   '粉丝没扫全（{n}），这次只更新能确定的': 'Followers were not fully scanned ({n}), so only confirmed changes were updated',
   '已停止。': 'Stopped. ', '扫描完成。': 'Scan complete. ', '现状已记下，下次扫描起能看到谁来了、谁走了。': 'Your starting point is saved. The next scan will show who came and went. ',
   '找不到接口编号': 'X endpoint not found', 'X 返回 {n}': 'X returned {n}', '网络请求失败': 'network request failed', 'X 重复返回同一页': 'X returned the same page twice', '已经有一个扫描在跑': 'a scan is already running', 'X 登录账号变了，请重新扫描': 'the signed-in X account changed, scan again',
+
+  '扫描时让这个 X 页面一直露在屏幕上：别切标签页，别最小化窗口，也别关侧边栏。': 'Keep this X page on screen while scanning. Don’t switch tabs, minimize the window or close the side panel.',
+  '，已暂停，切回 X 页面就继续': ', paused. Go back to the X page to continue',
+
+  // 每日数据
+  '每日数据': 'Daily numbers', '更新数据': 'Update', '复制战报': 'Copy summary', '这些数怎么算的': 'How these are calculated',
+  '点「更新数据」，会依次打开 X 的分析页和创作者页，读完回到原来的页面。只读你自己的数据，只存本机。分析页要开通 X Premium 才有。': '“Update” opens X’s Analytics and creator pages in turn, then returns to where you were. It reads only your own numbers and keeps them on this device. Analytics requires X Premium.',
+  '发帖含引用，回复是你回别人的。涨粉是新关注减取关。前几项和 X 分析页一样，按 UTC 日期算，北京时间早上 8 点换天。': 'Posts include quotes. Replies are the ones you sent. Net follows are new follows minus unfollows. Like X Analytics, days follow UTC.',
+  '有效曝光是蓝 V 用户在首页看到你帖子的次数，回复不算，也就是创作者收益要满 50 万的那个数。X 只给 90 天累计，往来簿拿两次更新相减，得出新增。': 'Qualified views are times verified users saw your posts in their Home timeline, not counting replies. This is the number that must reach 500K for creator payouts. X only gives a 90-day total, so Wanglaibu subtracts one update from the next.',
+  '转化率 = 新增有效曝光 ÷ 同期总曝光。X 给的累计数只精确到百位左右，所以是约数。每天换天前更新一次最准。': 'Qualified rate = new qualified views ÷ all views in the same period. X rounds the total to about the nearest hundred, so this is approximate. It is most accurate if you update shortly before the day ends.',
+  '蓝 V 占比 = 蓝 V 用户带来的曝光 ÷ 总曝光，X 要晚一两天才给。': 'Verified share = views from verified users ÷ all views. X provides it a day or two late.',
+  '每日数据：': 'Daily numbers: ', '你每天的发帖、回复、曝光、涨粉和有效曝光。在「统计」里点「更新数据」才读。': 'your daily posts, replies, views, net follows and qualified views. Read only when you select “Update” in Stats.',
+  '正在读 X 分析页': 'Reading X Analytics', '正在读创作者页': 'Reading the creator page',
+  '没读到 X 分析页的数据。分析页要开通 X Premium 才有；已经开通的话，等一会儿再试': 'Could not read X Analytics. It requires X Premium. If you have it, try again in a moment',
+  '已更新': 'Updated', '已更新。没读到有效曝光，这次算不了转化率': 'Updated. Qualified views were not found, so there is no rate this time', '已更新。有效曝光从今天开始记，明天再更新就有转化率': 'Updated. Qualified views are tracked from today. Update again tomorrow to see the rate',
+  '今天发了多少、回了多少、转化率多少，更新一次就知道。': 'Update to see today’s posts, replies and qualified rate.',
+  '约 {n}': '~{n}', '{t} 更新': 'Updated {t}', '有效曝光从 {t} 算起': 'Qualified views since {t}',
+  '发帖': 'Posts', '回复': 'Replies', '涨粉': 'Net follows', '曝光': 'Views', '有效曝光': 'Qualified', '转化率': 'Rate', '日期': 'Date', '发帖/回复': 'Posts / replies', '蓝 V 占比': 'Verified share',
+  '{d} X 数据': 'My X numbers, {d}', '发帖 {a}，回复 {b}': 'Posts {a}, replies {b}', '曝光 {n}': 'Views {n}', '涨粉 {n}': 'Net follows {n}', '有效曝光约 {n}': 'Qualified views ~{n}', '，转化率约 {n}': ', rate ~{n}',
+  '战报已复制，去 X 发帖框里粘贴': 'Copied. Paste it into a post on X', '复制失败，再点一次试试': 'Copy failed. Try again',
 
   // 关注和取关
   '回关': 'Follow back', '取关': 'Unfollow', '关注': 'Follow',

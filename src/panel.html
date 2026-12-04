@@ -9,7 +9,7 @@
 </head>
 <body hidden>
   <div id="status">
-    <div id="progress" hidden><progress id="bar" aria-label="进度"></progress><span id="progressText"></span><button type="button" id="stop">停止</button></div>
+    <div id="progress" hidden><progress id="bar" aria-label="进度"></progress><span id="progressText"></span><button type="button" id="stop">停止</button><p id="hold" hidden>扫描时让这个 X 页面一直露在屏幕上：别切标签页，别最小化窗口，也别关侧边栏。</p></div>
     <p id="message" role="status"></p>
   </div>
 
@@ -21,10 +21,11 @@
         <p><strong>你的 X 账号：</strong>账号编号、用户名、关注数和粉丝数。</p>
         <p><strong>关注和粉丝名单：</strong>对方的用户名、昵称、头像地址、简介、粉丝数等公开资料，还有你们谁关注了谁。</p>
         <p><strong>来往记录：</strong>谁来了、谁走了，你在这里点的关注和取关，还有你写的备注。</p>
+        <p><strong>每日数据：</strong>你每天的发帖、回复、曝光、涨粉和有效曝光。在「统计」里点「更新数据」才读。</p>
         <p><strong>刷到的帖子和收到的回复：</strong>默认不记，在「在火」里打开才记。</p>
       </div>
       <h2 class="band">数据用途</h2>
-      <div class="block"><p>只用来显示名单、关注变化、来往经过和帖子热度。扫描、关注和取关时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。</p></div>
+      <div class="block"><p>只用来显示名单、关注变化、来往经过、每日数据和帖子热度。扫描、更新数据、关注和取关时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。</p></div>
       <h2 class="band">数据存放</h2>
       <div class="block"><p>数据只存在你的本地浏览器，不传给开发者，也不给第三方。在设置里点「清空本机数据」，会全部删除并撤回同意。</p></div>
       <h2 class="band">使用风险</h2>
@@ -70,6 +71,18 @@
 
     <section id="view-stats" hidden>
       <header class="top"><h1 tabindex="-1">统计</h1></header>
+      <h2 class="band">每日数据</h2>
+      <div id="daily"></div>
+      <div class="block">
+        <div class="btns"><button type="button" id="dailyGet" class="solid">更新数据</button><button type="button" id="dailyCopy" hidden>复制战报</button></div>
+        <p class="dim">点「更新数据」，会依次打开 X 的分析页和创作者页，读完回到原来的页面。只读你自己的数据，只存本机。分析页要开通 X Premium 才有。</p>
+        <details><summary>这些数怎么算的</summary>
+          <p>发帖含引用，回复是你回别人的。涨粉是新关注减取关。前几项和 X 分析页一样，按 UTC 日期算，北京时间早上 8 点换天。</p>
+          <p>有效曝光是蓝 V 用户在首页看到你帖子的次数，回复不算，也就是创作者收益要满 50 万的那个数。X 只给 90 天累计，往来簿拿两次更新相减，得出新增。</p>
+          <p>转化率 = 新增有效曝光 ÷ 同期总曝光。X 给的累计数只精确到百位左右，所以是约数。每天换天前更新一次最准。</p>
+          <p>蓝 V 占比 = 蓝 V 用户带来的曝光 ÷ 总曝光，X 要晚一两天才给。</p>
+        </details>
+      </div>
       <h2 class="band">粉丝总数</h2>
       <div id="curve" class="sheet"></div>
       <div id="curveDay"></div>

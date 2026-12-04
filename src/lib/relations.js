@@ -19,6 +19,9 @@ export const emptyState = () => ({
   events: [], // { id, at, type }，type：in 来了、out 走了、follow 我关注、unfollow 我取关
   counts: null, // X 显示的 { followers, following }
   history: [], // 粉丝总数 { at, n }，一天一条
+  daily: {}, // X 分析页的每日数据，UTC 日期 -> { posts, replies, views, blue, in, out }
+  dailyAt: 0, // 每日数据上次更新
+  marks: [], // 有效曝光进度 { at, n, views }，views 是当时那天的曝光；一天留最后一条
   gap: null, // 完整扫描时，X 显示的总数比扫到的多几个
   unseen: 0, // 快速扫描后对不上的人数：负数是走了，正数是来了
 });

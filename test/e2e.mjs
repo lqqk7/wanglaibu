@@ -20,12 +20,15 @@ people.get(3).name = '徐老师的AI工具铺｜Agent 实战与 AI 落地，名�
 // 1-20 未回关我；21-70 互关；71-120 我未回关
 const calls = { destroy: [], create: [], direct404: 0, fans: 0, limited: 0 };
 let failNext = null;
+let noPremium = false;
 const page = `<!doctype html><title>X</title><body style="margin:0"><a data-testid="AppTabBar_Profile_Link" href="/me_test">我</a>
 <div data-testid="primaryColumn"><section><div id="list"></div></section></div><script src="/client-web/main.js"></script>`;
 const main = `/* queryId:"QF",operationName:"Following" queryId:"QR",operationName:"Followers" */
 const get=(op,v)=>new Promise(r=>{const x=new XMLHttpRequest();x.open('GET','/i/api/graphql/Q/'+op+'?variables='+encodeURIComponent(JSON.stringify(v)));x.setRequestHeader('authorization','Bearer page');x.setRequestHeader('x-client-transaction-id','t');x.onload=()=>r(x.status===200?JSON.parse(x.responseText):null);x.send()});
 const tab=location.pathname.split('/')[2];
 if(location.pathname==='/home') get('HomeTimeline',{});
+if(location.pathname==='/i/account_analytics'){const D=864e5,to=(Math.floor(Date.now()/D)+1)*D;get('accountOverviewDailyQuery',{current_from:to-7*D,current_to:to})}
+if(location.pathname==='/i/jf/creators/original_content_rewards') setTimeout(()=>{document.querySelector('section').innerHTML='<div><p>至少有 500 名已验证粉丝</p><div><p>120</p></div></div><div><p>过去 90 天内，累积至少 50 万次已验证首页时间线曝光</p><div><p>6.4K</p></div></div>'},300);
 if(tab==='followers'){get('UserByScreenName',{});let cur,busy=false,end=false;const more=async()=>{if(busy||end)return;busy=true;const j=await get('Followers',{userId:'${ME}',cursor:cur});
  if(!j){const b=document.createElement('button');b.textContent='重试';b.onclick=()=>{b.remove();busy=false;more()};document.querySelector('section').append(b);return}
  const es=j.data.user.result.timeline.timeline.instructions[0].entries;for(const e of es){if(e.content.cursorType==='Bottom')cur=e.content.value;if(e.entryId){const d=document.createElement('div');d.dataset.testid='UserCell';d.style.height='80px';d.textContent=e.entryId;document.getElementById('list').append(d)}}
@@ -51,6 +54,16 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
     return list('followsMe', 20);
   }
   if (op === 'UserByScreenName') return json({ data: { user: { result: user(ME, { handle: 'me_test', followers: [...people.values()].filter((p) => p.followsMe).length }) } } });
+  if (op === 'accountOverviewDailyQuery') {
+    if (noPremium) return json({ errors: [{ message: 'no' }] });
+    const e = (t, engagement_type, count, v) => ({ timestamp: t, engagement_type, count, ...(v != null && { is_engaging_user_verified: String(v) }) });
+    const days = Array.from({ length: 7 }, (_, i) => vars.current_from + i * 864e5);
+    return json({ data: { viewer_v2: { user_results: { result: {
+      current_time_series: days.slice(0, 6).flatMap((t) => [e(t, 'Displayed', 3000, true), e(t, 'Displayed', 7000, false), e(t, 'TweetCreate', 8, true), e(t, 'ReplyCreate', 164, true)]),
+      hourly_backfill: [e(days[6], 'Displayed', 12932), e(days[6], 'TweetCreate', 7), e(days[6], 'QuoteCreate', 2), e(days[6], 'ReplyCreate', 30), e(days[6], 'Follow', 27), e(days[6], 'Unfollow', 12)],
+      legacy_current_metrics: [],
+    } } } } });
+  }
   if (op === 'HomeTimeline') return json(feed([post(501, user(1, { followers: 800 }), { views: 12000, text: '小号爆款' }), post(502, user(2, { followers: 900000 }), { views: 90000, text: '大号帖子' })], [post(503, user(3))]));
   if (/friendships/.test(u.pathname)) {
     let body = '';
@@ -459,11 +472,66 @@ try {
   await p.run("(()=>{const s=document.querySelector('#curve svg'),r=s.getBoundingClientRect();s.dispatchEvent(new MouseEvent('click',{clientX:r.left+60,clientY:r.top+50}))})()");
   assert.match(await text('.read'), /^90/);
   await p.run("document.querySelector('#curve svg').dispatchEvent(new KeyboardEvent('keydown',{key:'End'}))");
+  // 每日数据：读分析页和创作者页，读完回到原来的页面
+  await x.run("location.href='/home'");
+  await p.until("chrome.tabs.query({url:'https://x.com/home'}).then(t=>t[0]?.status==='complete')", 'X 回到首页');
+  await p.until("!document.getElementById('scan').dataset.go", '连上');
+  assert.match(await text('#daily'), /更新一次就知道/);
+  noPremium = true;
+  await click('#dailyGet');
+  await said(/X Premium/, '没开 Premium');
+  noPremium = false;
+  await p.until("!document.getElementById('dailyGet').disabled && chrome.tabs.query({url:'https://x.com/home'}).then(t=>t[0]?.status==='complete')", '可以再更新');
+  await click('#dailyGet');
+  await said(/有效曝光从今天开始记/, '第一次更新');
+  await p.until("chrome.tabs.query({url:'https://x.com/home'}).then(t=>t[0]?.status==='complete')", '读完回首页');
+  const today = () => p.run("[...document.querySelectorAll('#daily dd')].map(d=>d.textContent).join('|')");
+  assert.equal(await today(), '9|30|+15|1.3 万|—|—');
+  // 把这次的记录挪到昨天，再更新一次
+  await p.run("(async()=>{const s=(await chrome.storage.local.get('state_999')).state_999;s.marks=[{at:Date.now()-864e5,n:6100,views:9000}];await chrome.storage.local.set({state_999:s});location.reload()})()");
+  await sleep(1000);
+  await p.until("/@me_test/.test(document.getElementById('account').textContent)", '重新连上');
+  await tab('stats');
+  await click('#dailyGet');
+  await said(/^已更新$/, '第二次更新');
+  assert.equal(await today(), '9|30|+15|1.3 万|约 300|约 2.2%'); // 300 ÷ (昨天剩下的 1000 + 今天 12932)
+  assert.equal(await p.run("document.querySelectorAll('#daily tbody tr').length"), 7);
+  assert.match(await p.run("document.querySelector('#daily tbody tr:nth-child(2)').textContent"), /8\/1641 万30%0—$/);
+  await p.run("navigator.clipboard.writeText=async(t)=>{window.copied=t}");
+  await click('#dailyCopy');
+  await said(/战报已复制/, '复制战报');
+  assert.match(await p.run('window.copied'), /X 数据\n发帖 9，回复 30\n曝光 12,932\n涨粉 \+15\n有效曝光约 300，转化率约 2.2%$/);
+  for (const w of [320, 360, 400]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 760, deviceScaleFactor: 2, mobile: false }, p.sessionId);
+    await p.shot('7-每日数据-' + w);
+    assert.deepEqual(await p.run("[...document.querySelectorAll('#daily, #daily table, #daily dd')].filter(n=>n.scrollWidth>n.clientWidth+1||n.getBoundingClientRect().right>innerWidth).map(n=>n.id+n.tagName+n.textContent.slice(0,9))"), [], w + ' 宽时每日数据撑破页面');
+  }
+  await p.run("document.querySelector('details').open=true");
+  await p.shot('7-每日数据说明');
+  step('每日数据：没开 Premium 有提示；读完回到原来的页面；算得出转化率；能复制战报');
+  await p.until("document.querySelector('#curve .trend') && document.getElementById('week').ariaLabel", '统计页');
+  await p.run("document.getElementById('curve').previousElementSibling.scrollIntoView()");
   await p.shot('7-统计');
   await p.run("document.getElementById('week').scrollIntoView()");
   await p.shot('7-统计下');
   if (shots) writeFileSync(shots + '/7-小结图.png', Buffer.from((await p.run("document.getElementById('week').toDataURL()")).split(',')[1], 'base64'));
   step('统计：粉丝曲线能点能按方向键，看得到当天谁来谁走；走了又回来；周小结图');
+
+  // 扫描中途 X 页面被切走：停下来等，切回来接着扫完
+  await cdp('Page.enable', {}, x.sessionId);
+  const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: "Object.defineProperty(document,'hidden',{get:()=>true,configurable:true})" }, x.sessionId);
+  await click('#scanFull');
+  assert.equal(await p.run("document.getElementById('hold').checkVisibility()"), true, '扫描时要提示别切走');
+  await p.until("/已暂停，切回 X 页面就继续/.test(document.getElementById('progressText').textContent)", '暂停提示');
+  await p.shot('7-扫描暂停');
+  await sleep(3000);
+  assert.equal(await p.run("document.getElementById('progress').hidden"), false, '切走后扫描不该自己结束');
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier }, x.sessionId);
+  await x.run('delete document.hidden');
+  await p.until("document.getElementById('progress').hidden", '切回来扫完', 90000);
+  assert.equal(await text('#message'), '扫描完成。');
+  assert.equal(await p.run("document.getElementById('hold').checkVisibility()"), false);
+  step('扫描时提示别切走；切走就暂停，切回来接着扫完');
 
   // 备份：导出，清掉备注，再恢复
   await tab('settings');

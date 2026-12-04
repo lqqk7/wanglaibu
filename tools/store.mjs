@@ -58,6 +58,12 @@ function demo() {
   ev(seven, 1, 'in'); ev(mumu, 1, 'in'); ev(qiang, 1, 'out');
   for (const id of [momo, aze, hippo, lin]) ev(id, 0, 'in');
   ev(ye, 0, 'out'); ev(zhou, 0, 'out');
+  // 每日数据：按 UTC 分天，NOW 是北京时间 21:40，同一天
+  const utc = (n) => new Date(NOW - n * day).toISOString().slice(0, 10);
+  [[12, 186, 18420, null, 41, 4], [9, 203, 24310, 6940, 36, 3], [14, 158, 15280, 4720, 22, 5], [7, 121, 9640, 3110, 15, 2], [11, 240, 31750, 8830, 58, 6], [8, 97, 8120, 2650, 9, 4], [10, 164, 12930, 4010, 19, 1]]
+    .forEach(([posts, replies, views, blue, came, left], i) => { (s.daily ||= {})[utc(i)] = { posts, replies, views, blue, in: came, out: left }; });
+  s.marks = [43100, 44200, 44900, 47300, 48200, 49600, 51800, 53600].map((n, i, all) => { const ago = all.length - 1 - i; return { at: NOW - ago * day, n, views: s.daily[utc(ago)]?.views ?? 0 }; });
+  s.dailyAt = NOW;
   s.notes[zhou] = tr('聊过 AI 写需求文档，约了年后再聊。');
 
   const data = { state_999: s, caps: { follow: 15, unfollow: 15 }, capture: true, consent: NOW };
@@ -90,8 +96,9 @@ const SHOTS = {
   '3-batch': ['批量处理，<br>上限你定', '单次数量和冷却时间自己设，<br>动手前先确认，随时能停。', `go('roster');await t(300);d.getElementById('pick').click();await t(100);d.getElementById('bulk').click()`],
   '4-person': ['每个人，<br>都有来往经过', '哪天关注，哪天走的，<br>再写句只有你看得到的备注。', `[...d.querySelectorAll('.ledger .left button')].find(b=>/老周|Leo/.test(b.textContent)).click()`],
   '5-hot': ['刷到的帖子，<br>还在涨吗', '只统计你自己刷到的，不是全站。<br>默认不记录，打开才记。', `go('hot')`],
-  '6-stats': ['粉丝涨跌，<br>点开看是谁', '每次扫描记下总数，连成一条线。<br>点某一天，看谁来谁走。', `go('stats')`],
+  '6-stats': ['粉丝涨跌，<br>点开看是谁', '每次扫描记下总数，连成一条线。<br>点某一天，看谁来谁走。', `go('stats');await t(500);d.getElementById('curve').previousElementSibling.scrollIntoView();await t(200)`],
   '7-week': ['一周小结，<br>一张图发出去', '来了几个，走了几个，谁回你最多。<br>走了又回来的人也记着。', `go('stats');await t(500);d.getElementById('weekBox').previousElementSibling.previousElementSibling.scrollIntoView();await t(200)`],
+  '8-daily': ['今天的转化率，<br>替你算好', '发帖、回复、曝光、有效曝光，<br>点一下更新，一键复制战报。', `go('stats')`],
 };
 const EN = {
   '1-today': ['Who came,<br>who left', 'One scan, one page.<br>New on the left, gone on the right.'],
@@ -101,6 +108,7 @@ const EN = {
   '5-hot': ['Is that post<br>still rising?', 'Only posts you have seen, not all of X. Off until you turn it on.'],
   '6-stats': ['Your follower<br>count, by day', 'Each scan saves the total. Pick a day to see who came and who left.'],
   '7-week': ['Your week in<br>one image', 'New followers, unfollows, and who replied to you most. Ready to post.'],
+  '8-daily': ['Your daily rate,<br>worked out', 'Posts, replies, views and qualified views.<br>Update once, copy the summary.'],
 };
 const FONT = `font-family:"PingFang SC","Noto Sans SC",sans-serif`;
 const shotPage = ([title, sub, js], en) => `<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0;width:1280px;height:800px;overflow:hidden;background:#fff;color:#15171A;${FONT}}

@@ -45,7 +45,7 @@ After updating the source, reload the extension on the extensions page and refre
 | Today | Lists new followers and unfollows by day. Reminds you of new followers to follow back, people who haven’t followed back after 7 days, and mutuals reaching 100 days or an anniversary |
 | People | Four lists: unfollowed me, don’t follow me, I don’t follow, mutual. Search, verification filter, time-since-follow filter, sorting, batch actions and CSV export |
 | Person | Your history with one person, a private note, follow or unfollow, skip in batch unfollows |
-| Stats | Follower count over time, with who came and left on any day you pick. A 7-day summary image to copy or download. People who left and came back, and how often |
+| Stats | Daily posts, replies, views, net follows, qualified views and rate, with a summary you can copy. Follower count over time, with who came and left on any day you pick. A 7-day summary image to copy or download. People who left and came back, and how often |
 | Hot | Tracks posts you have seen and estimates whether they are still rising. Off by default, and not a ranking of all of X |
 | Settings | Display language, Chinese text for X Analytics, skip list, cooldown, backup and restore, clear local data |
 
@@ -61,11 +61,23 @@ After updating the source, reload the extension on the extensions page and refre
 | --- | --- |
 | ![Follower count](store/en/6-stats.png) | ![Weekly summary](store/en/7-week.png) |
 
+| Daily numbers |
+| --- |
+| ![Daily numbers](store/en/8-daily.png) |
+
 Accounts, posts and numbers in the screenshots are samples.
 
 The interface is available in English and Simplified Chinese. It follows Chrome’s language by default and can be changed in Settings.
 
 **X Analytics in Chinese**: much of X’s own [Analytics page](https://x.com/i/account_analytics) has no Chinese translation. A switch in Settings shows that text in Chinese. Post text and numbers are unchanged, and turning it off restores the page. It is off by default. CSV files downloaded from that page stay in English.
+
+**Daily numbers**: select “Update” in Stats. The extension opens X’s Analytics and creator pages in turn, reads your own numbers and returns to where you were. Analytics requires X Premium.
+
+- **Posts, replies, views and net follows** come from X Analytics. Posts include quotes. Net follows are new follows minus unfollows. Days follow UTC.
+- **Qualified views** are times verified users saw your posts in their Home timeline, not counting replies. This is the number that must reach 500K in 90 days for creator payouts. X only gives a 90-day total, so the extension subtracts one update from the next. Results start on the second day.
+- **Rate** = new qualified views ÷ all views in the same period. X rounds the total, so the result is approximate. No rate is shown if the total went down or a day in between is missing.
+- **Verified share** = views from verified users ÷ all views. X provides it a day or two late.
+- Accounts already earning creator payouts may not have this total. Qualified views and the rate are then not shown.
 
 ## Before you use it
 
@@ -76,7 +88,7 @@ The interface is available in English and Simplified Chinese. It follows Chrome�
 - **Full scan** reads every account you follow and every follower. It is the most complete, and takes longer on larger accounts. The first scan is always a full scan.
 - **Quick scan** reads every account you follow, but only the top of your follower list. It stops after 40 known followers in a row. If someone you don’t follow unfollows you, a quick scan cannot tell who it was. The extension checks against the follower count X shows and suggests a full scan when the numbers differ. One new follower and one unfollow cancel out and cannot be caught this way, so run a full scan from time to time.
 
-Only the X page itself can load the follower list, so the page scrolls on its own during a scan. The extension reads the list data the page receives. It does not take screenshots.
+Only the X page itself can load the follower list, so the page scrolls on its own during a scan. The extension reads the list data the page receives. It does not take screenshots. Keep that X page visible during a scan. Don’t switch tabs, minimize the window or close the side panel. The scan pauses while the page is hidden and continues when you return. Closing the side panel stops it.
 
 **Follow dates are not always exact.** X does not provide them, so the extension shows:
 

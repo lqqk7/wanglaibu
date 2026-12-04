@@ -2,7 +2,7 @@
 (() => {
   if (window.__wanglaibuLoaded) return;
   window.__wanglaibuLoaded = true;
-  const { normUser, parseUserPage, parsePosts } = globalThis.__wanglaibuParse;
+  const { normUser, parseUserPage, parsePosts, parseOverview, parseCount, isEarned } = globalThis.__wanglaibuParse;
 
   // X 网页版对所有访客公开的固定值，不是谁的私钥；抓到页面自己用的就换成那个
   let bearer = 'Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
@@ -11,6 +11,7 @@
   const meta = { Followers: { version: 0 }, Following: { version: 0 } };
   let limitedUntil = 0;
   let counts = null;
+  let overview = null; // X 分析页的每日数据，面板来要才交出去
   let agreed = null; // 用户同意过数据说明没有。null：还没传过来，先压着不读
   let capture = false;
   let early = [];
@@ -41,6 +42,8 @@
     } else if (op === 'UserByScreenName') {
       const u = normUser(body()?.data?.user?.result);
       if (u && u.id === viewerId()) counts = { followers: u.followers, following: u.following };
+    } else if (op === 'accountOverviewDailyQuery') {
+      overview = parseOverview(body(), JSON.parse(new URL(url, location.origin).searchParams.get('variables') || '{}')) || overview;
     } else if (capture && FEEDS.has(op)) {
       const me = viewerId();
       const posts = parsePosts(body()).map(({ replyTo, ...p }) => (me && replyTo === me ? { ...p, toMe: me } : p));
@@ -138,6 +141,13 @@
     const old = known && new Set(known);
     const caught = () => { const tail = old ? [...list.keys()].slice(-40) : []; return tail.length === 40 && tail.every((id) => old.has(id)); };
     while (!me.stop && !m.end && idle < 10 && !caught()) {
+      // 页面不在屏幕上时 X 不加载，停下来等，不算翻到底
+      if (document.hidden) {
+        send('progress', { reqId: me.reqId, got: list.size, total: op === 'Followers' ? counts?.followers : counts?.following, hidden: true });
+        idle = 0;
+        await sleep(500);
+        continue;
+      }
       if (Date.now() < limitedUntil) {
         await waitLimit(me, list.size);
         // 限流后 X 会停在「重试」按钮上
@@ -150,7 +160,7 @@
       window.scrollTo(0, document.documentElement.scrollHeight);
       for (let i = 0; i < 30 && !me.stop && m.version === v && Date.now() >= limitedUntil; i++) await sleep(100);
       idle = m.version === v ? idle + 1 : 0;
-      send('progress', { reqId: me.reqId, got: list.size, total: op === 'Followers' ? counts?.followers : counts?.following, hidden: document.hidden });
+      send('progress', { reqId: me.reqId, got: list.size, total: op === 'Followers' ? counts?.followers : counts?.following });
       await sleep(400 + Math.random() * 600);
     }
     return { ok: true, end: !!m.end, caught: caught(), stopped: me.stop, users: [...list.values()], counts };
@@ -164,6 +174,22 @@
     } finally {
       job = null;
     }
+  }
+
+  async function waitFor(get, ms) {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(300)) { const v = get(); if (v != null) return v; }
+    return null;
+  }
+  // 创作者页「90 天内 50 万次」那条进度的数字。页面上可能还有已验证粉丝的进度，按旁边的说明区分
+  function progressOnPage() {
+    for (const p of document.querySelectorAll('p')) {
+      const n = parseCount(p.textContent);
+      if (n == null) continue;
+      let box = p;
+      while (box && box.textContent.trim().length < p.textContent.trim().length + 8) box = box.parentElement;
+      if (isEarned(box?.textContent || '')) return n;
+    }
+    return null;
   }
 
   async function relation(d) {
@@ -187,6 +213,8 @@
     following: runScan,
     scroll: runScan,
     relation,
+    overview: async () => ({ ok: true, days: await waitFor(() => overview, 15000) }),
+    earned: async () => ({ ok: true, n: await waitFor(progressOnPage, 10000) }),
   };
   window.addEventListener('message', async (e) => {
     const d = e.data;
@@ -195,7 +223,7 @@
       agreed = !!d.agreed;
       capture = agreed && !!d.capture;
       for (const f of early.splice(0)) gate(f);
-      if (!agreed) for (const list of Object.values(seen)) list.clear();
+      if (!agreed) { overview = null; for (const list of Object.values(seen)) list.clear(); }
     } else if (d.type === 'stop') { if (job?.reqId === d.reqId) job.stop = true; }
     else if (agreed && Object.hasOwn(handlers, d.type)) {
       const r = await Promise.resolve(handlers[d.type](d)).catch((err) => ({ ok: false, halt: true, error: String(err) }));

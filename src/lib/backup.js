@@ -34,6 +34,9 @@ export function cleanState(v) {
     events: arr(s.events).filter((e) => ID.test(obj(e).id) && num(e.at) && ['in', 'out', 'follow', 'unfollow'].includes(e.type)).map((e) => ({ id: String(e.id), at: e.at, type: e.type })).sort((a, b) => a.at - b.at).slice(-5000),
     counts: num(counts.followers) == null ? null : { followers: counts.followers, following: num(counts.following) },
     history: arr(s.history).filter((h) => num(obj(h).at) && num(h.n) != null).map((h) => ({ at: h.at, n: h.n })).sort((a, b) => a.at - b.at).slice(-3000),
+    daily: Object.fromEntries(Object.entries(obj(s.daily)).filter(([k]) => /^\d{4}-\d\d-\d\d$/.test(k)).map(([k, v]) => { const d = obj(v); return [k, { posts: num(d.posts) || 0, replies: num(d.replies) || 0, views: num(d.views) || 0, blue: num(d.blue), in: num(d.in) || 0, out: num(d.out) || 0 }]; })),
+    dailyAt: num(s.dailyAt) || 0,
+    marks: arr(s.marks).filter((m) => num(obj(m).at) && num(m.n) != null && num(m.views) != null).map((m) => ({ at: m.at, n: m.n, views: m.views })).sort((a, b) => a.at - b.at).slice(-400),
     gap: Number.isFinite(s.gap) ? s.gap : null,
     unseen: Number.isFinite(s.unseen) ? s.unseen : 0,
   };

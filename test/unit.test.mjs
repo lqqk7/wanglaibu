@@ -7,7 +7,7 @@ import * as B from '../src/lib/backup.js';
 import { addSnap, hotPosts, trend } from '../src/lib/heat.js';
 import { user, userPage, post, feed } from './fixtures.mjs';
 
-const { normUser, parseUserPage, parsePosts } = globalThis.__wanglaibuParse;
+const { normUser, parseUserPage, parsePosts, parseOverview, parseCount, isEarned } = globalThis.__wanglaibuParse;
 const U = (id, o) => normUser(user(id, o));
 const full = (now) => ({ complete: true, now });
 const types = (s) => s.events.map((e) => e.type + e.id);
@@ -239,9 +239,48 @@ test('粉丝总数一天留一条；刻度是整数且盖住数据', () => {
   }
 });
 
+test('每日数据：按 UTC 分天，最近两天用更新快的那份，蓝 V 曝光保留', () => {
+  const D = 864e5, t0 = Date.parse('2026-12-01');
+  const e = (d, type, count, v) => ({ timestamp: t0 + d * D, engagement_type: type, count, ...(v != null && { is_engaging_user_verified: String(v) }) });
+  const json = { data: { viewer_v2: { user_results: { result: {
+    current_time_series: [e(0, 'Displayed', 30, true), e(0, 'Displayed', 70, false), e(0, 'TweetCreate', 3, true), e(0, 'QuoteCreate', 2, true), e(0, 'ReplyCreate', 9, true), e(1, 'Displayed', 50, true), e(1, 'Follow', 8, true), e(9, 'Displayed', 999, true)],
+    hourly_backfill: [e(1, 'Displayed', 120), e(1, 'ReplyCreate', 4), e(2, 'Displayed', 40), e(2, 'Displayed', 5)],
+    legacy_current_metrics: [{ timestamp: { iso8601_time: '2026-12-02T00:00:00Z' }, metric_values: [{ metric_type: 'Follows', metric_value: 6 }, { metric_type: 'Unfollows' }] }],
+  } } } } };
+  const vars = { current_from: t0, current_to: t0 + 4 * D };
+  assert.deepEqual(parseOverview(json, vars), {
+    '2026-12-01': { posts: 5, replies: 9, views: 100, blue: 30, in: 0, out: 0 },
+    '2026-12-02': { posts: 0, replies: 4, views: 120, blue: 50, in: 6, out: 0 },
+    '2026-12-03': { posts: 0, replies: 0, views: 45, blue: null, in: 0, out: 0 },
+    '2026-12-04': { posts: 0, replies: 0, views: 0, blue: null, in: 0, out: 0 },
+  });
+  assert.equal(parseOverview({ errors: [{}] }, vars), null);
+  assert.equal(parseOverview(json, {}), null);
+  for (const [a, b] of [['6.1K', 6100], ['612', 612], ['1,234', 1234], ['6,1 K', 6100], ['1,234K', 1234000], ['12.5 万', 125000], ['1.2M', 1200000], ['6-5', null], ['90 天', null], ['', null]]) assert.equal(parseCount(a), b, a);
+  assert.deepEqual(['过去 90 天内，累积至少 50 万次已验证首页时间线曝光6.1K', 'At least 500K Verified Home Timeline impressions6.1K', '至少有 500 名已验证粉丝120'].map(isEarned), [true, true, false]);
+});
+
+test('转化率：两次记录之间的有效曝光 ÷ 同期曝光，缺一天就不算', () => {
+  const at = (s) => Date.parse(s + 'Z');
+  const day = (views, blue = null) => ({ posts: 1, replies: 2, views, blue, in: 3, out: 1 });
+  let marks = S.noteMark([], at('2026-12-01T10:00'), 6000, 400);
+  assert.equal(S.noteMark(marks, at('2026-12-01T11:00'), null, 9), marks, '没读到就不记');
+  marks = S.noteMark(marks, at('2026-12-01T20:00'), 6100, 800); // 同一天只留最后一次
+  assert.equal(marks.length, 1);
+  const daily = { '2026-12-01': day(1000, 250), '2026-12-02': day(2000), '2026-12-03': day(700) };
+  const s = { daily, marks: S.noteMark(marks, at('2026-12-03T12:00'), 6353, 500) };
+  assert.deepEqual(S.gained(s, '2026-12-03'), { n: 253, since: at('2026-12-01T20:00'), rate: 253 / 2700 }); // 200 + 2000 + 500
+  assert.equal(S.gained(s, '2026-12-01'), null, '第一次记录没得比');
+  assert.equal(S.gained(s, '2026-12-02'), null, '这天没记');
+  assert.equal(S.gained({ ...s, daily: { '2026-12-01': day(1000) } }, '2026-12-03').rate, null, '中间缺一天');
+  assert.equal(S.gained({ ...s, marks: [marks[0], { at: at('2026-12-03T12:00'), n: 5000, views: 1 }] }, '2026-12-03'), null, '累计变少');
+  assert.deepEqual(S.dailyRows(s, 3).map((r) => [r.day, r.blueRate]), [['2026-12-03', null], ['2026-12-02', null], ['2026-12-01', 0.25]]);
+  assert.equal(S.mergeDaily(daily, { '2026-12-01': day(1100) })['2026-12-01'].blue, 250, '没给蓝 V 的不冲掉已有的');
+});
+
 test('备份：能原样恢复，带不走限速和同意，坏文件不收', () => {
   let s = R.applyFollowers(R.emptyState(), [U(1, { followsMe: true, blue: true })], full(1));
-  s = { ...s, notes: { 1: '备注' }, counts: { followers: 1, following: 2 }, history: [{ at: 1, n: 1 }], gap: 0, lost: { 5: { at: 3, confirmed: false } } };
+  s = { ...s, notes: { 1: '备注' }, counts: { followers: 1, following: 2 }, history: [{ at: 1, n: 1 }], gap: 0, daily: { '2026-12-01': { posts: 1, replies: 2, views: 3, blue: null, in: 4, out: 5 } }, dailyAt: 7, marks: [{ at: 1, n: 2, views: 3 }], lost: { 5: { at: 3, confirmed: false } } };
   const saved = { state_9: s, caps: { follow: 999, unfollow: 5 }, cool: 10, lang: 'en', blue: 'yes', consent: 1, capture: true, cool_9: 5, actions_9: [1] };
   const p = { id: '7', uid: '1', handle: 'user1', name: 'x', text: '帖', postedAt: 1, seenAt: 2, views: 3, snaps: [{ t: 2, v: 3 }, { t: 'x' }] };
   const file = B.make(saved, [p], [{ id: '8', me: '9', uid: '1', at: 4 }], 100);

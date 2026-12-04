@@ -93,5 +93,48 @@
     return [...posts.values()];
   }
 
-  globalThis.__wanglaibuParse = { normUser, parseUserPage, parsePosts };
+  // X 分析页的每日数据，按 UTC 分天。最近两天在 hourly_backfill 里更新更快，但不分蓝 V
+  function parseOverview(json, vars) {
+    const r = json?.data?.viewer_v2?.user_results?.result;
+    if (!Array.isArray(r?.current_time_series) || !(vars?.current_from < vars?.current_to)) return null;
+    const DAY = 864e5;
+    const key = (t) => new Date(Math.floor(t / DAY) * DAY).toISOString().slice(0, 10);
+    const days = {};
+    for (let t = vars.current_from; t < vars.current_to; t += DAY) days[key(t)] = { posts: 0, replies: 0, views: 0, blue: null, in: 0, out: 0 };
+    const FIELD = { TweetCreate: 'posts', QuoteCreate: 'posts', ReplyCreate: 'replies', Displayed: 'views', Follow: 'in', Unfollow: 'out' };
+    const sum = (list) => {
+      const by = {};
+      for (const p of list || []) {
+        const f = FIELD[p.engagement_type];
+        const k = f && key(p.timestamp);
+        if (!days[k]) continue;
+        const d = (by[k] ||= {});
+        d[f] = (d[f] || 0) + (num(p.count) || 0);
+        if (f === 'views') d.blue = (d.blue || 0) + (String(p.is_engaging_user_verified) === 'true' ? num(p.count) || 0 : 0);
+      }
+      return by;
+    };
+    for (const [k, d] of Object.entries(sum(r.current_time_series))) Object.assign(days[k], d);
+    for (const [k, { blue, ...d }] of Object.entries(sum(r.hourly_backfill))) Object.assign(days[k], d);
+    // 关注和取关以 X 图表用的这份为准
+    for (const m of r.legacy_current_metrics || []) {
+      const d = days[key(Date.parse(m.timestamp?.iso8601_time) || 0)];
+      for (const v of (d && m.metric_values) || []) if (v.metric_type === 'Follows') d.in = num(v.metric_value) || 0; else if (v.metric_type === 'Unfollows') d.out = num(v.metric_value) || 0;
+    }
+    return days;
+  }
+
+  // 6.1K、12 万、1,234 这类写法
+  function parseCount(text) {
+    const m = String(text).trim().match(/^(\d[\d.,]*)\s*(K|M|B|万|萬|亿|億)?$/i);
+    if (!m) return null;
+    const unit = { K: 1e3, M: 1e6, B: 1e9, 万: 1e4, 萬: 1e4, 亿: 1e8, 億: 1e8 }[m[2]?.toUpperCase()];
+    const n = Number(unit ? m[1].replace(/,(?=\d{3}\b)/g, '').replace(',', '.') : m[1].replace(/[.,]/g, ''));
+    return Number.isFinite(n) ? Math.round(n * (unit || 1)) : null;
+  }
+
+  // 创作者页上一格文字，是不是「90 天内 50 万次曝光」那条。粉丝数那条不算
+  const isEarned = (text) => /曝光|impression|\b90\b/i.test(text);
+
+  globalThis.__wanglaibuParse = { normUser, parseUserPage, parsePosts, parseOverview, parseCount, isEarned };
 })();

@@ -70,3 +70,39 @@ export function ticks(min, max) {
   for (let v = Math.floor(min / step) * step; v < max + step; v += step) out.push(v);
   return out;
 }
+
+// ---------- 每日数据 ----------
+// 和 X 分析页一致，按 UTC 分天
+export const utcDay = (t) => new Date(t).toISOString().slice(0, 10);
+
+export function mergeDaily(daily, days) {
+  const out = { ...daily };
+  for (const [k, d] of Object.entries(days)) out[k] = { ...d, blue: d.blue ?? out[k]?.blue ?? null };
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : 1)).slice(-400));
+}
+export function noteMark(marks, at, n, views) {
+  if (n == null) return marks;
+  return [...marks.filter((m) => utcDay(m.at) !== utcDay(at)), { at, n, views }].slice(-400);
+}
+
+// 这天比上一个记录日多了多少有效曝光，占同期曝光多少。
+// 同期曝光 = 上次那天剩下的 + 中间各天 + 这天到记录时为止；缺一天就不算，免得算错
+export function gained(s, day) {
+  const i = s.marks.findIndex((m) => utcDay(m.at) === day);
+  if (i < 1) return null;
+  const [a, b] = [s.marks[i - 1], s.marks[i]];
+  const n = b.n - a.n;
+  if (n < 0) return null; // 90 天前的曝光掉出去了，看不出新增多少
+  let views = b.views - a.views;
+  for (let t = Date.parse(utcDay(a.at)); t < Date.parse(day); t += DAY) {
+    const d = s.daily[utcDay(t)];
+    if (!d) return { n, since: a.at, rate: null };
+    views += d.views;
+  }
+  return { n, since: a.at, rate: views > 0 && n <= views ? n / views : null };
+}
+
+export function dailyRows(s, count = 7) {
+  return Object.entries(s.daily).sort(([a], [b]) => (a < b ? 1 : -1)).slice(0, count)
+    .map(([day, d]) => ({ day, ...d, blueRate: d.blue != null && d.views ? Math.min(1, d.blue / d.views) : null, gain: gained(s, day) }));
+}
