@@ -53,6 +53,14 @@
     return { users: [...users.values()], cursor, end };
   }
 
+  // X 写在网页里的初始数据，带着登录账号自己的关注数和粉丝数。字符串里的引号都有转义，不会误中简介
+  function parseInitialCounts(text, id) {
+    const at = text.indexOf(`"${id}":{`);
+    const pick = (k) => num(at < 0 ? null : text.slice(at).match(new RegExp(`"${k}":(\\d+)`))?.[1]);
+    const followers = pick('followers_count');
+    return followers == null ? null : { followers, following: pick('friends_count') };
+  }
+
   function normPost(t) {
     if (t?.__typename === 'TweetWithVisibilityResults') t = t.tweet;
     const original = t?.legacy?.retweeted_status_result?.result;
@@ -136,5 +144,5 @@
   // 创作者页上一格文字，是不是「90 天内 50 万次曝光」那条。粉丝数那条不算
   const isEarned = (text) => /曝光|impression|\b90\b/i.test(text);
 
-  globalThis.__wanglaibuParse = { normUser, parseUserPage, parsePosts, parseOverview, parseCount, isEarned };
+  globalThis.__wanglaibuParse = { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned };
 })();

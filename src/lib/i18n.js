@@ -26,6 +26,7 @@ export const EN = {
   '扫描正在关注': 'Scanning following', '扫描粉丝': 'Scanning followers', '扫描新粉丝': 'Scanning new followers', '快速扫描': 'Quick scan', '完整扫描': 'Full scan', '快速扫描完成。': 'Quick scan complete. ', '粉丝列表没翻够，新粉丝可能漏了': 'Not enough of the follower list was read, so new followers may be missing', '正在关注': 'Following', '粉丝': 'Followers', '，X 限流，约 {t}后继续': ', limited by X, resuming in about {t}', '正在停止…': 'Stopping…',
   'X 页面没有响应': 'The X page did not respond', 'X 页面刷新或关闭了': 'The X page was refreshed or closed', '没读到你的用户名，等 X 页面加载完再试': 'Could not read your username. Wait for X to finish loading and try again',
   '读取「正在关注」失败：{e}': 'Could not read Following: {e}', '读取粉丝失败：{e}': 'Could not read followers: {e}', '「正在关注」没扫全': 'Following was not fully scanned', '打不开粉丝页，「正在关注」的结果已保存': 'Could not open your followers page. Following results are saved',
+  '没读到粉丝总数，没法核对扫没扫全，这次只更新能确定的': 'Could not read your follower total to check the scan, so only confirmed changes were updated',
   '粉丝没扫全（{n}），这次只更新能确定的': 'Followers were not fully scanned ({n}), so only confirmed changes were updated',
   '已停止。': 'Stopped. ', '扫描完成。': 'Scan complete. ', '现状已记下，下次扫描起能看到谁来了、谁走了。': 'Your starting point is saved. The next scan will show who came and went. ',
   '找不到接口编号': 'X endpoint not found', 'X 返回 {n}': 'X returned {n}', '网络请求失败': 'network request failed', 'X 重复返回同一页': 'X returned the same page twice', '已经有一个扫描在跑': 'a scan is already running', 'X 登录账号变了，请重新扫描': 'the signed-in X account changed, scan again',
@@ -34,7 +35,7 @@ export const EN = {
   '，已暂停，切回 X 页面就继续': ', paused. Go back to the X page to continue',
 
   // 每日数据
-  '每日数据': 'Daily numbers', '更新数据': 'Update', '复制战报': 'Copy summary', '这些数怎么算的': 'How these are calculated',
+  '每日数据': 'Daily numbers', '更新数据': 'Update', '复制文字': 'Copy text', '战报': 'daily', '这些数怎么算的': 'How these are calculated',
   '点「更新数据」，会依次打开 X 的分析页和创作者页，读完回到原来的页面。只读你自己的数据，只存本机。分析页要开通 X Premium 才有。': '“Update” opens X’s Analytics and creator pages in turn, then returns to where you were. It reads only your own numbers and keeps them on this device. Analytics requires X Premium.',
   '发帖含引用，回复是你回别人的。涨粉是新关注减取关。前几项和 X 分析页一样，按 UTC 日期算，北京时间早上 8 点换天。': 'Posts include quotes. Replies are the ones you sent. Net follows are new follows minus unfollows. Like X Analytics, days follow UTC.',
   '有效曝光是蓝 V 用户在首页看到你帖子的次数，回复不算，也就是创作者收益要满 50 万的那个数。X 只给 90 天累计，往来簿拿两次更新相减，得出新增。': 'Qualified views are times verified users saw your posts in their Home timeline, not counting replies. This is the number that must reach 500K for creator payouts. X only gives a 90-day total, so Wanglaibu subtracts one update from the next.',
@@ -47,7 +48,7 @@ export const EN = {
   '今天发了多少、回了多少、转化率多少，更新一次就知道。': 'Update to see today’s posts, replies and qualified rate.',
   '约 {n}': '~{n}', '{t} 更新': 'Updated {t}', '有效曝光从 {t} 算起': 'Qualified views since {t}',
   '发帖': 'Posts', '回复': 'Replies', '涨粉': 'Net follows', '曝光': 'Views', '有效曝光': 'Qualified', '转化率': 'Rate', '日期': 'Date', '发帖/回复': 'Posts / replies', '蓝 V 占比': 'Verified share',
-  '{d} X 数据': 'My X numbers, {d}', '发帖 {a}，回复 {b}': 'Posts {a}, replies {b}', '曝光 {n}': 'Views {n}', '涨粉 {n}': 'Net follows {n}', '有效曝光约 {n}': 'Qualified views ~{n}', '，转化率约 {n}': ', rate ~{n}',
+  '{d} X 战报': 'My X numbers, {d}', '发帖 {a}，回复 {b}': 'Posts {a}, replies {b}', '曝光 {n}': 'Views {n}', '涨粉 {n}（新关注 {a}，取关 {b}）': 'Net follows {n} ({a} new, {b} left)', '，现在 {n} 粉丝': ', {n} followers now', '近 {d} 天：发帖 {a}，回复 {b}，曝光 {c}，涨粉 {e}': 'Past {d} days: posts {a}, replies {b}, views {c}, net follows {e}', '，蓝 V 占比 {n}': ', verified share {n}', '近 {d} 天共 {n}': '{n} in the past {d} days', '90 天有效曝光 {n}，50 万完成 {p}': '90-day qualified views {n}, {p} of 500K', '有效曝光约 {n}': 'Qualified views ~{n}', '，转化率约 {n}': ', rate ~{n}',
   '战报已复制，去 X 发帖框里粘贴': 'Copied. Paste it into a post on X', '复制失败，再点一次试试': 'Copy failed. Try again',
 
   // 关注和取关

@@ -70,11 +70,11 @@
     </section>
 
     <section id="view-stats" hidden>
-      <header class="top"><h1 tabindex="-1">统计</h1></header>
+      <header class="top"><h1 tabindex="-1">统计</h1><button type="button" id="dailyGet" class="solid">更新数据</button></header>
       <h2 class="band">每日数据</h2>
       <div id="daily"></div>
       <div class="block">
-        <div class="btns"><button type="button" id="dailyGet" class="solid">更新数据</button><button type="button" id="dailyCopy" hidden>复制战报</button></div>
+        <div id="dailyBox" hidden><canvas id="dailyImg" width="1200" height="675" role="img"></canvas><div class="btns"><button type="button" id="dailyCopy">复制文字</button><button type="button" id="dailyImgCopy">复制图片</button><button type="button" id="dailyImgSave">下载图片</button></div></div>
         <p class="dim">点「更新数据」，会依次打开 X 的分析页和创作者页，读完回到原来的页面。只读你自己的数据，只存本机。分析页要开通 X Premium 才有。</p>
         <details><summary>这些数怎么算的</summary>
           <p>发帖含引用，回复是你回别人的。涨粉是新关注减取关。前几项和 X 分析页一样，按 UTC 日期算，北京时间早上 8 点换天。</p>

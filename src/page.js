@@ -2,7 +2,7 @@
 (() => {
   if (window.__wanglaibuLoaded) return;
   window.__wanglaibuLoaded = true;
-  const { normUser, parseUserPage, parsePosts, parseOverview, parseCount, isEarned } = globalThis.__wanglaibuParse;
+  const { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned } = globalThis.__wanglaibuParse;
 
   // X 网页版对所有访客公开的固定值，不是谁的私钥；抓到页面自己用的就换成那个
   let bearer = 'Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
@@ -138,6 +138,8 @@
     const list = seen[op];
     const m = meta[op];
     let idle = 0;
+    // 粉丝页不一定单独请求自己的资料，那就用网页自带的
+    counts ||= parseInitialCounts([...document.scripts].find((s) => s.textContent.startsWith('window.__INITIAL_STATE__'))?.textContent || '', viewerId());
     const old = known && new Set(known);
     const caught = () => { const tail = old ? [...list.keys()].slice(-40) : []; return tail.length === 40 && tail.every((id) => old.has(id)); };
     while (!me.stop && !m.end && idle < 10 && !caught()) {

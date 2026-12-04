@@ -36,7 +36,7 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 
 你可以将名单导出为 CSV 文件，也可以导出备份文件，用于换电脑或重装后恢复。备份包含名单、往来记录、粉丝总数、每日数据、备注、设置以及已记录的帖子和回复，不包含登录校验信息。两种文件均未加密，由你自行保管。
 
-一周小结图在你的浏览器中生成，扩展不会上传或代为发布。图中可能包含回复你最多的人的用户名，发布前请自行确认。
+战报图和一周小结图在你的浏览器中生成，扩展不会上传或代为发布。战报图包含你的用户名和每日数据，小结图可能包含回复你最多的人的用户名，发布前请自行确认。
 
 设置页中的赞赏码是一张图片。扫码后的付款由微信处理，扩展不会获得付款信息。
 
@@ -98,7 +98,7 @@ Data is not shared with third parties. The extension communicates only with X's 
 
 You can export lists as CSV files, and export a backup file to restore on another computer or after reinstalling. A backup contains your lists, connection history, follower counts, daily numbers, notes, settings, and any recorded posts and replies. It does not contain sign-in verification data. Neither file is encrypted, and you are responsible for keeping them safe.
 
-The weekly summary image is created in your browser. The extension does not upload or post it. It may include the username of the person who replied to you most, so check it before you share it.
+The daily and weekly summary images are created in your browser. The extension does not upload or post them. The daily image includes your username and daily numbers. The weekly image may include the username of the person who replied to you most. Check them before you share them.
 
 The tip code in Settings is an image. Payments made by scanning it are handled by WeChat, and the extension receives no payment information.
 

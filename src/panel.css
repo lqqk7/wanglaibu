@@ -156,7 +156,8 @@ summary { cursor: pointer; color: var(--ink); font-weight: 700; }
 #curve .dot { fill: var(--in); stroke: var(--sheet); stroke-width: 2; }
 .read { padding: 14px 20px 4px; }
 .read b { color: var(--fans); font-size: 24px; line-height: 1.2; }
-#week { display: block; width: 100%; height: auto; border: 1px solid var(--rule); }
+#dailyBox { margin-bottom: 16px; }
+#week, #dailyImg { display: block; width: 100%; height: auto; border: 1px solid var(--rule); }
 
 .block label.check { padding: 0; font-weight: 400; }
 .check { display: flex; align-items: baseline; gap: 8px; padding: 0 20px; }

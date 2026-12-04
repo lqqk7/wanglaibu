@@ -98,7 +98,7 @@ const SHOTS = {
   '5-hot': ['刷到的帖子，<br>还在涨吗', '只统计你自己刷到的，不是全站。<br>默认不记录，打开才记。', `go('hot')`],
   '6-stats': ['粉丝涨跌，<br>点开看是谁', '每次扫描记下总数，连成一条线。<br>点某一天，看谁来谁走。', `go('stats');await t(500);d.getElementById('curve').previousElementSibling.scrollIntoView();await t(200)`],
   '7-week': ['一周小结，<br>一张图发出去', '来了几个，走了几个，谁回你最多。<br>走了又回来的人也记着。', `go('stats');await t(500);d.getElementById('weekBox').previousElementSibling.previousElementSibling.scrollIntoView();await t(200)`],
-  '8-daily': ['今天的转化率，<br>替你算好', '发帖、回复、曝光、有效曝光，<br>点一下更新，一键复制战报。', `go('stats')`],
+  '8-daily': ['今天的转化率，<br>替你算好', '发帖、回复、曝光、有效曝光，<br>点一下更新，战报文字和图片都有。', `go('stats');await t(500);d.querySelector('.six').scrollIntoView();await t(200)`],
 };
 const EN = {
   '1-today': ['Who came,<br>who left', 'One scan, one page.<br>New on the left, gone on the right.'],
@@ -108,7 +108,7 @@ const EN = {
   '5-hot': ['Is that post<br>still rising?', 'Only posts you have seen, not all of X. Off until you turn it on.'],
   '6-stats': ['Your follower<br>count, by day', 'Each scan saves the total. Pick a day to see who came and who left.'],
   '7-week': ['Your week in<br>one image', 'New followers, unfollows, and who replied to you most. Ready to post.'],
-  '8-daily': ['Your daily rate,<br>worked out', 'Posts, replies, views and qualified views.<br>Update once, copy the summary.'],
+  '8-daily': ['Your daily rate,<br>worked out', 'Posts, replies, views and qualified views.<br>Copy the summary as text or an image.'],
 };
 const FONT = `font-family:"PingFang SC","Noto Sans SC",sans-serif`;
 const shotPage = ([title, sub, js], en) => `<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0;width:1280px;height:800px;overflow:hidden;background:#fff;color:#15171A;${FONT}}

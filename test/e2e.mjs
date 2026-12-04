@@ -23,13 +23,15 @@ let failNext = null;
 let noPremium = false;
 const page = `<!doctype html><title>X</title><body style="margin:0"><a data-testid="AppTabBar_Profile_Link" href="/me_test">我</a>
 <div data-testid="primaryColumn"><section><div id="list"></div></section></div><script src="/client-web/main.js"></script>`;
+// 真实的 X 把登录账号自己的资料写在网页里，粉丝页不再单独请求
+const initial = () => `<script>window.__INITIAL_STATE__=${JSON.stringify({ entities: { users: { entities: { [ME]: { id_str: ME, followers_count: [...people.values()].filter((p) => p.followsMe).length, friends_count: [...people.values()].filter((p) => p.iFollow).length } } } } })};</script>`;
 const main = `/* queryId:"QF",operationName:"Following" queryId:"QR",operationName:"Followers" */
 const get=(op,v)=>new Promise(r=>{const x=new XMLHttpRequest();x.open('GET','/i/api/graphql/Q/'+op+'?variables='+encodeURIComponent(JSON.stringify(v)));x.setRequestHeader('authorization','Bearer page');x.setRequestHeader('x-client-transaction-id','t');x.onload=()=>r(x.status===200?JSON.parse(x.responseText):null);x.send()});
 const tab=location.pathname.split('/')[2];
 if(location.pathname==='/home') get('HomeTimeline',{});
 if(location.pathname==='/i/account_analytics'){const D=864e5,to=(Math.floor(Date.now()/D)+1)*D;get('accountOverviewDailyQuery',{current_from:to-7*D,current_to:to})}
 if(location.pathname==='/i/jf/creators/original_content_rewards') setTimeout(()=>{document.querySelector('section').innerHTML='<div><p>至少有 500 名已验证粉丝</p><div><p>120</p></div></div><div><p>过去 90 天内，累积至少 50 万次已验证首页时间线曝光</p><div><p>6.4K</p></div></div>'},300);
-if(tab==='followers'){get('UserByScreenName',{});let cur,busy=false,end=false;const more=async()=>{if(busy||end)return;busy=true;const j=await get('Followers',{userId:'${ME}',cursor:cur});
+if(tab==='followers'){let cur,busy=false,end=false;const more=async()=>{if(busy||end)return;busy=true;const j=await get('Followers',{userId:'${ME}',cursor:cur});
  if(!j){const b=document.createElement('button');b.textContent='重试';b.onclick=()=>{b.remove();busy=false;more()};document.querySelector('section').append(b);return}
  const es=j.data.user.result.timeline.timeline.instructions[0].entries;for(const e of es){if(e.content.cursorType==='Bottom')cur=e.content.value;if(e.entryId){const d=document.createElement('div');d.dataset.testid='UserCell';d.style.height='80px';d.textContent=e.entryId;document.getElementById('list').append(d)}}
  end=cur.startsWith('0|');busy=false};more();addEventListener('scroll',()=>{if(innerHeight+scrollY>document.documentElement.scrollHeight-200)more()})}`;
@@ -53,7 +55,6 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
     if (vars.cursor && !calls.limited++) return json({}, 429, { 'x-rate-limit-reset': String(Math.ceil(Date.now() / 1000) + 2) });
     return list('followsMe', 20);
   }
-  if (op === 'UserByScreenName') return json({ data: { user: { result: user(ME, { handle: 'me_test', followers: [...people.values()].filter((p) => p.followsMe).length }) } } });
   if (op === 'accountOverviewDailyQuery') {
     if (noPremium) return json({ errors: [{ message: 'no' }] });
     const e = (t, engagement_type, count, v) => ({ timestamp: t, engagement_type, count, ...(v != null && { is_engaging_user_verified: String(v) }) });
@@ -75,7 +76,7 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
     return json({ id_str: id });
   }
   if (/^\/user\d+$/.test(u.pathname)) await sleep(1500); // 别人的主页故意慢一点
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': [`twid=u%3D${ME}; Path=/; Secure`, 'ct0=csrf; Path=/; Secure'] }).end(page);
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': [`twid=u%3D${ME}; Path=/; Secure`, 'ct0=csrf; Path=/; Secure'] }).end(page.replace('<body', () => initial() + '<body'));
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 
@@ -500,15 +501,24 @@ try {
   await p.run("navigator.clipboard.writeText=async(t)=>{window.copied=t}");
   await click('#dailyCopy');
   await said(/战报已复制/, '复制战报');
-  assert.match(await p.run('window.copied'), /X 数据\n发帖 9，回复 30\n曝光 12,932\n涨粉 \+15\n有效曝光约 300，转化率约 2.2%$/);
+  const copied = await p.run('window.copied');
+  if (shots) writeFileSync(shots + '/7-战报.txt', copied);
+  assert.match(copied, /X 战报\n\n发帖 9，回复 30\n曝光 12,932\n有效曝光约 300，转化率约 2.2%\n涨粉 \+15（新关注 \d+，取关 \d+），现在 \d+ 粉丝\n\n近 7 天：.+\n90 天有效曝光 6,400，50 万完成 1.3%$/);
+  assert.ok([...copied].reduce((n, c) => n + (c.charCodeAt(0) > 0x10ff ? 2 : 1), 0) <= 280, '战报超过一条帖子的长度');
+  await p.run("navigator.clipboard.write=async([i])=>{window.image=await i.getType('image/png')}");
+  await click('#dailyImgCopy');
+  await said(/图片已复制/, '复制战报图片');
+  assert.deepEqual(await p.run("createImageBitmap(window.image).then(b=>[b.width,b.height])"), [1200, 675]);
+  assert.match(await p.run("document.getElementById('dailyImg').ariaLabel"), /发帖 9，回复 30/);
+  if (shots) writeFileSync(shots + '/7-战报图.png', Buffer.from((await p.run("document.getElementById('dailyImg').toDataURL()")).split(',')[1], 'base64'));
   for (const w of [320, 360, 400]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 760, deviceScaleFactor: 2, mobile: false }, p.sessionId);
     await p.shot('7-每日数据-' + w);
-    assert.deepEqual(await p.run("[...document.querySelectorAll('#daily, #daily table, #daily dd')].filter(n=>n.scrollWidth>n.clientWidth+1||n.getBoundingClientRect().right>innerWidth).map(n=>n.id+n.tagName+n.textContent.slice(0,9))"), [], w + ' 宽时每日数据撑破页面');
+    assert.deepEqual(await p.run("[...document.querySelectorAll('#daily, #daily table, #daily dd, #dailyBox, #dailyBox button')].filter(n=>n.scrollWidth>n.clientWidth+1||n.getBoundingClientRect().right>innerWidth).map(n=>n.id+n.tagName+n.textContent.slice(0,9))"), [], w + ' 宽时每日数据撑破页面');
   }
   await p.run("document.querySelector('details').open=true");
   await p.shot('7-每日数据说明');
-  step('每日数据：没开 Premium 有提示；读完回到原来的页面；算得出转化率；能复制战报');
+  step('每日数据：没开 Premium 有提示；读完回到原来的页面；算得出转化率；战报能复制文字和图片');
   await p.until("document.querySelector('#curve .trend') && document.getElementById('week').ariaLabel", '统计页');
   await p.run("document.getElementById('curve').previousElementSibling.scrollIntoView()");
   await p.shot('7-统计');

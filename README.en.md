@@ -45,7 +45,7 @@ After updating the source, reload the extension on the extensions page and refre
 | Today | Lists new followers and unfollows by day. Reminds you of new followers to follow back, people who haven’t followed back after 7 days, and mutuals reaching 100 days or an anniversary |
 | People | Four lists: unfollowed me, don’t follow me, I don’t follow, mutual. Search, verification filter, time-since-follow filter, sorting, batch actions and CSV export |
 | Person | Your history with one person, a private note, follow or unfollow, skip in batch unfollows |
-| Stats | Daily posts, replies, views, net follows, qualified views and rate, with a summary you can copy. Follower count over time, with who came and left on any day you pick. A 7-day summary image to copy or download. People who left and came back, and how often |
+| Stats | Daily posts, replies, views, net follows, qualified views and rate, with a summary as text or an image. Follower count over time, with who came and left on any day you pick. A 7-day summary image to copy or download. People who left and came back, and how often |
 | Hot | Tracks posts you have seen and estimates whether they are still rising. Off by default, and not a ranking of all of X |
 | Settings | Display language, Chinese text for X Analytics, skip list, cooldown, backup and restore, clear local data |
 
@@ -78,6 +78,7 @@ The interface is available in English and Simplified Chinese. It follows Chrome�
 - **Rate** = new qualified views ÷ all views in the same period. X rounds the total, so the result is approximate. No rate is shown if the total went down or a day in between is missing.
 - **Verified share** = views from verified users ÷ all views. X provides it a day or two late.
 - Accounts already earning creator payouts may not have this total. Qualified views and the rate are then not shown.
+- **The summary** covers the day, the past 7 days and progress towards 500K qualified views. Copy it as text, or copy or download the image. Your follower total appears only if you scanned that day. The image shows your username.
 
 ## Before you use it
 

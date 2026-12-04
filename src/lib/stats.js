@@ -106,3 +106,23 @@ export function dailyRows(s, count = 7) {
   return Object.entries(s.daily).sort(([a], [b]) => (a < b ? 1 : -1)).slice(0, count)
     .map(([day, d]) => ({ day, ...d, blueRate: d.blue != null && d.views ? Math.min(1, d.blue / d.views) : null, gain: gained(s, day) }));
 }
+
+// 战报：最近一天，加上含这天在内的 7 天合计。days 从早到晚
+export const EARN_GOAL = 5e5; // 创作者收益要求的 90 天有效曝光
+export function report(s) {
+  const rows = dailyRows(s, 7);
+  const d = rows[0];
+  if (!d) return null;
+  const days = rows.filter((r) => Date.parse(r.day) > Date.parse(d.day) - 7 * DAY).reverse();
+  const sum = (f, list = days) => list.reduce((n, r) => n + f(r), 0);
+  const known = days.filter((r) => r.blue != null);
+  const views = sum((r) => r.views, known);
+  const total = s.history.at(-1);
+  return {
+    ...d, days,
+    net: d.in - d.out,
+    week: { posts: sum((r) => r.posts), replies: sum((r) => r.replies), views: sum((r) => r.views), net: sum((r) => r.in - r.out), blueRate: views ? Math.min(1, sum((r) => r.blue, known) / views) : null },
+    earned: s.marks.find((m) => utcDay(m.at) === d.day)?.n ?? null,
+    fans: total && utcDay(total.at) === d.day ? total.n : null, // 不是当天扫的总数不拿来用
+  };
+}

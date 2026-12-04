@@ -7,7 +7,7 @@ import * as B from '../src/lib/backup.js';
 import { addSnap, hotPosts, trend } from '../src/lib/heat.js';
 import { user, userPage, post, feed } from './fixtures.mjs';
 
-const { normUser, parseUserPage, parsePosts, parseOverview, parseCount, isEarned } = globalThis.__wanglaibuParse;
+const { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned } = globalThis.__wanglaibuParse;
 const U = (id, o) => normUser(user(id, o));
 const full = (now) => ({ complete: true, now });
 const types = (s) => s.events.map((e) => e.type + e.id);
@@ -19,6 +19,13 @@ test('解析名单页：关系、游标、到底标志', () => {
   assert.equal(p.end, false);
   assert.equal(parseUserPage(userPage([user(1)], '0|9')).end, true);
   assert.equal(parseUserPage({ errors: [{ message: 'x' }] }).end, false, '报错不能当成到底');
+});
+
+test('网页初始数据：只取登录账号自己的关注数和粉丝数', () => {
+  const page = 'window.__INITIAL_STATE__=' + JSON.stringify({ entities: { users: { entities: { 9: { id_str: '9', description: '"followers_count":1', followers_count: 1847, friends_count: 1746 } } } } }) + ';window.x={}';
+  assert.deepEqual(parseInitialCounts(page, '9'), { followers: 1847, following: 1746 });
+  assert.equal(parseInitialCounts(page, '8'), null);
+  assert.equal(parseInitialCounts('', null), null);
 });
 
 test('解析帖子：跳过广告，转帖取原帖，带上回复对象', () => {
@@ -196,12 +203,15 @@ test('快速扫描：只翻前几页不动老名单；总数核对得出没认�
   assert.equal(R.canQuick(s), false, '没对过总数不能快速扫描');
   s = R.reconcile({ ...s, counts: { followers: 5 } }, 5, true); // X 多显示 1 个，是常态
   assert.deepEqual([s.gap, s.unseen, R.canQuick(s)], [1, 0, true]);
-  const quick = (n, list) => R.reconcile(R.applyFollowers(s, list, { complete: false, quick: true, now: 2 }), n, false);
+  const quick = (n, list) => R.reconcile(R.applyFollowers(s, list, { complete: false, now: 2 }), n, false);
   const a = quick(6, [U(9, { followsMe: true }), us[0]]);
   assert.deepEqual([a.unseen, types(a), a.followersDone, a.followerIds[0], R.lists(a).fan.length], [0, ['in9'], true, '9', 5]);
   assert.equal(quick(4, [U(9, { followsMe: true }), us[0]]).unseen, -2, '来 1 个，走 2 个没认出来');
   assert.equal(quick(7, [us[0]]).unseen, 2);
   assert.equal(quick(null, [us[0]]).unseen, 0);
+  const cut = R.applyFollowers(s, [us[0]], { complete: false, now: 2 });
+  assert.deepEqual([R.canQuick(cut), cut.followersDone, cut.followerIds.length], [true, true, 4], '扫全过一次，之后哪次没扫全也还能快速扫描');
+  assert.equal(R.canQuick({ ...s, followersDone: false }), true, '旧版本因为没扫全丢掉的快速扫描要能回来');
   const old = { ...s, gap: null, counts: { followers: 5 } };
   assert.equal(R.withGap(old).gap, 1, '老版本的数据补上差额');
 });
@@ -299,4 +309,15 @@ test('分析页汉化：整句才换，带数字的照样换，别的不动', as
   const tr = globalThis.wlbAnalyticsZh;
   for (const [a, b] of [['Impressions', '曝光'], [' Posts ', ' 帖子 '], ['7D', '7 天'], ['12 views', '12 次观看'], ['1.2万 views', '1.2万 次观看'], ['Watch Time (hours)', '观看时长（小时）'], ['(Likes)', '（喜欢）'], ['Active window: Last 24 hours', '活跃时段：最近 24 小时'], ['United States', '美国'], ['Japan: 9.3%', '日本：9.3%'], ['Other: 19.6%', '其他：19.6%'], ['Turkey', '土耳其'], ['Hong Kong SAR China: 10.8%', '香港：10.8%'], ['Macedonia', '北马其顿'], ['Swaziland', '斯威士兰'], ['Palestinian Territories', '巴勒斯坦领土'], ['Falkland Islands', '福克兰群岛'], ['CN', '中国'], ['(4.5% of total)', '（占总数 4.5%）'], ['3 of 10', '第 3 个，共 10 个']]) assert.equal(tr(a), b);
   for (const s of ['', '1,846', '曝光', 'I got many Impressions today', '(hello)', 'constructor', 'x.com/a: 5%', 'iOS', 'US']) assert.equal(tr(s), null, s);
+});
+
+test('战报：7 天合计只算连着的 7 天；不是当天的粉丝总数和进度不用', () => {
+  const day = (posts, blue = null) => ({ posts, replies: 10, views: 100, blue, in: 3, out: 1 });
+  const s = { ...R.emptyState(), daily: { '2026-11-01': day(99), '2026-12-03': day(1, 40), '2026-12-04': day(2, 20), '2026-12-05': day(4) }, marks: [{ at: Date.parse('2026-12-05T10:00Z'), n: 6400, views: 100 }], history: [{ at: Date.parse('2026-12-05T09:00Z'), n: 1847 }] };
+  const r = S.report(s);
+  assert.deepEqual([r.day, r.days.map((d) => d.posts), r.net, r.earned, r.fans], ['2026-12-05', [1, 2, 4], 2, 6400, 1847]);
+  assert.deepEqual(r.week, { posts: 7, replies: 30, views: 300, net: 6, blueRate: 0.3 });
+  const old = S.report({ ...s, marks: [{ ...s.marks[0], at: Date.parse('2026-12-04T10:00Z') }], history: [{ at: Date.parse('2026-12-04T09:00Z'), n: 1 }] });
+  assert.deepEqual([old.earned, old.fans], [null, null]);
+  assert.equal(S.report(R.emptyState()), null);
 });

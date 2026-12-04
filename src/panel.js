@@ -189,10 +189,10 @@ async function scan(quick = false) {
       counts = r.counts || counts;
       const full = R.isComplete(r.end, r.users.length, counts?.followers);
       const fast = quick && !full;
-      state = R.applyFollowers(state, r.users, { complete: full, quick: fast, now: Date.now() });
+      state = R.applyFollowers(state, r.users, { complete: full, now: Date.now() });
       state = R.reconcile(state, counts?.followers, full);
       if (fast && !r.caught && !stopped) notes.push(T('粉丝列表没翻够，新粉丝可能漏了'));
-      if (!full && !fast) notes.push(T('粉丝没扫全（{n}），这次只更新能确定的', { n: r.users.length + (counts?.followers ? ' / ' + counts.followers : '') }));
+      if (!full && !fast) notes.push(counts?.followers == null && r.end ? T('没读到粉丝总数，没法核对扫没扫全，这次只更新能确定的') : T('粉丝没扫全（{n}），这次只更新能确定的', { n: r.users.length + (counts?.followers ? ' / ' + counts.followers : '') }));
     }
     if (counts) { state.counts = counts; state.history = S.noteTotal(state.history, Date.now(), counts.followers); }
     await save();
@@ -242,7 +242,8 @@ const plus = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
 function renderDaily() {
   const rows = S.dailyRows(state);
   $('dailyGet').disabled = busy;
-  $('dailyCopy').hidden = !rows.length;
+  $('dailyBox').hidden = !rows.length;
+  drawDaily();
   if (!rows.length) return $('daily').replaceChildren(el('p', { className: 'empty', textContent: T('今天发了多少、回了多少、转化率多少，更新一次就知道。') }));
   const d = rows[0];
   const item = (name, value, key) => el('div', { className: key ? 'key' : '' }, el('dt', { textContent: T(name) }), el('dd', { textContent: value }));
@@ -255,15 +256,84 @@ function renderDaily() {
       el('tbody', {}, ...rows.map((r) => line('td', [dayName(r.day), `${fmt(r.posts)}/${fmt(r.replies)}`, fmt(r.views), pct(r.blueRate), plus(r.in - r.out), pct(r.gain?.rate)])))));
 }
 function dailyText() {
-  const d = S.dailyRows(state, 1)[0];
+  const d = S.report(state);
   const n = (v) => v.toLocaleString(locale());
   return [
-    T('{d} X 数据', { d: dayName(d.day, true) }),
+    T('{d} X 战报', { d: dayName(d.day, true) }),
+    '',
     T('发帖 {a}，回复 {b}', { a: n(d.posts), b: n(d.replies) }),
     T('曝光 {n}', { n: n(d.views) }),
-    T('涨粉 {n}', { n: plus(d.in - d.out) }),
     d.gain && T('有效曝光约 {n}', { n: n(d.gain.n) }) + (d.gain.rate == null ? '' : T('，转化率约 {n}', { n: pct(d.gain.rate) })),
-  ].filter(Boolean).join('\n');
+    T('涨粉 {n}（新关注 {a}，取关 {b}）', { n: plus(d.net), a: n(d.in), b: n(d.out) }) + (d.fans == null ? '' : T('，现在 {n} 粉丝', { n: n(d.fans) })),
+    ...(d.days.length < 2 ? [] : ['', T('近 {d} 天：发帖 {a}，回复 {b}，曝光 {c}，涨粉 {e}', { d: d.days.length, a: n(d.week.posts), b: n(d.week.replies), c: n(d.week.views), e: plus(d.week.net) }) + (d.week.blueRate == null ? '' : T('，蓝 V 占比 {n}', { n: pct(d.week.blueRate) }))]),
+    d.earned != null && T('90 天有效曝光 {n}，50 万完成 {p}', { n: n(d.earned), p: pct(Math.min(1, d.earned / S.EARN_GOAL)) }),
+  ].filter((x) => x != null && x !== false).join('\n');
+}
+
+// ---------- 图片 ----------
+// 战报和周小结共用：固定白底 1200×675，直接能发
+const [INK, DIM, BLUE, RED, RULE] = ['#15171A', '#646A73', '#1B55C4', '#C0281B', '#E2E4E8'];
+const icon = new Image();
+icon.src = '../icons/128.png';
+const iconReady = icon.decode().catch(() => {});
+function paper(id, title, side) {
+  const c = $(id).getContext('2d');
+  const box = (color, x, y, w, h) => { c.fillStyle = color; c.fillRect(x, y, w, h); };
+  const text = (s, x, y, size, color, { bold = false, align = 'left', max = 520 } = {}) => {
+    c.font = `${bold ? 700 : 400} ${size}px "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif`;
+    c.fillStyle = color;
+    c.textAlign = align;
+    c.fillText(s, x, y, max);
+  };
+  box('#FFFFFF', 0, 0, 1200, 675);
+  box(INK, 0, 0, 1200, 120);
+  text(title, 60, 78, 48, '#FFFFFF', { bold: true, max: 640 });
+  text(side, 1140, 76, 32, '#C9CDD3', { align: 'right', max: 420 });
+  text(T('往来簿 for X'), 1140, 626, 30, DIM, { align: 'right', max: 320 });
+  if (icon.naturalWidth) c.drawImage(icon, 1084, 530, 56, 56);
+  return { box, text };
+}
+const blobOf = (id) => new Promise((r) => $(id).toBlob(r, 'image/png'));
+async function copyImage(id) {
+  try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobOf(id) })]); say(T('图片已复制，去 X 发帖框里粘贴')); } catch { say(T('复制失败，用「下载图片」吧'), true); }
+}
+
+async function drawDaily() {
+  await iconReady;
+  const d = S.report(state);
+  if (!d) return;
+  const { box, text } = paper('dailyImg', T('{d} X 战报', { d: dayName(d.day, true) }), me?.handle ? '@' + me.handle : '');
+  const n = (v) => v.toLocaleString(locale());
+  // 左边当天曝光，右边 7 天走势
+  box(RED, 594, 120, 4, 280); box(RED, 602, 120, 4, 280);
+  text(T('曝光'), 60, 190, 36, INK, { bold: true });
+  text(n(d.views), 56, 318, 120, BLUE, { bold: true, max: 500 });
+  if (d.days.length > 1) {
+    text(T('近 {d} 天共 {n}', { d: d.days.length, n: n(d.week.views) }), 60, 372, 28, DIM, { max: 500 });
+    const top = Math.max(1, ...d.days.map((r) => r.views));
+    const step = 500 / d.days.length;
+    d.days.forEach((r, i) => {
+      const [x, h, last] = [640 + step * (i + 0.5), Math.max(2, (r.views / top) * 160), r.day === d.day];
+      box(last ? BLUE : '#C9CDD3', x - 22, 350 - h, 44, h);
+      text(fmt(r.views), x, 338 - h, 22, last ? BLUE : DIM, { bold: last, align: 'center', max: step - 6 });
+      text(dayName(r.day), x, 382, 22, last ? INK : DIM, { bold: last, align: 'center', max: step - 6 });
+    });
+  }
+  box(RULE, 0, 400, 1200, 2);
+  const cells = [['发帖', n(d.posts)], ['回复', n(d.replies)], ['涨粉', plus(d.net)], d.gain && ['有效曝光', T('约 {n}', { n: fmt(d.gain.n) })], d.gain?.rate != null && ['转化率', T('约 {n}', { n: pct(d.gain.rate) })]].filter(Boolean);
+  const wide = 1080 / cells.length;
+  cells.forEach(([name, value], i) => {
+    text(T(name), 60 + wide * i, 444, 26, DIM, { max: wide - 20 });
+    text(value, 60 + wide * i, 492, 42, INK, { bold: true, max: wide - 20 });
+  });
+  box(RULE, 0, 516, 1200, 2);
+  if (d.earned != null) {
+    const done = Math.min(1, d.earned / S.EARN_GOAL);
+    text(T('90 天有效曝光 {n}，50 万完成 {p}', { n: n(d.earned), p: pct(done) }), 60, 570, 30, INK, { max: 900 });
+    box(RULE, 60, 590, 700, 8); box(BLUE, 60, 590, Math.max(4, 700 * done), 8);
+  }
+  if (d.fans != null) text(T('现在 {n} 粉丝', { n: n(d.fans) }), 60, d.earned == null ? 590 : 640, 28, DIM, { max: 700 });
+  $('dailyImg').ariaLabel = dailyText();
 }
 
 // ---------- 关注 / 取关 ----------
@@ -614,7 +684,7 @@ function renderCurve() {
   pick(at);
 }
 
-// 周小结图：固定白底 1200×675，直接能发
+// 周小结图
 async function renderWeek() {
   const seq = ++statSeq;
   $('weekBox').hidden = !state.based;
@@ -622,36 +692,20 @@ async function renderWeek() {
   if (!state.based) return;
   const now = Date.now();
   const replies = await db.repliesSince(me?.viewerId || '', S.weekStart(now)).catch(() => []);
-  const icon = new Image();
-  icon.src = '../icons/128.png';
-  await icon.decode().catch(() => {});
+  await iconReady;
   if (seq !== statSeq || view !== 'stats') return;
   const w = S.week(state, replies, now);
-  const c = $('week').getContext('2d');
-  const text = (s, x, y, size, color, { bold = false, align = 'left', max = 520 } = {}) => {
-    c.font = `${bold ? 700 : 400} ${size}px "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif`;
-    c.fillStyle = color;
-    c.textAlign = align;
-    c.fillText(s, x, y, max);
-  };
-  const [ink, dim, blue, red] = ['#15171A', '#646A73', '#1B55C4', '#C0281B'];
-  c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, 1200, 675);
-  c.fillStyle = ink; c.fillRect(0, 0, 1200, 120);
-  text(T('这一周，谁来谁走'), 60, 78, 48, '#FFFFFF', { bold: true, max: 640 });
-  text(`${date(w.from)} – ${date(now)}`, 1140, 76, 32, '#C9CDD3', { align: 'right', max: 420 });
-  c.fillStyle = red; c.fillRect(594, 120, 4, 380); c.fillRect(602, 120, 4, 380);
-  text(T('来了'), 60, 200, 44, ink, { bold: true });
-  text(w.in.toLocaleString(locale()), 54, 430, 220, blue, { bold: true, max: 500 });
-  text(T('走了'), 660, 200, 44, ink, { bold: true });
-  text(w.out.toLocaleString(locale()), 654, 430, 220, red, { bold: true, max: 480 });
-  c.fillStyle = '#E2E4E8'; c.fillRect(0, 500, 1200, 2);
-  if (state.counts) text(T('现在 {n} 粉丝', { n: state.counts.followers.toLocaleString(locale()) }), 60, 570, 36, ink, { bold: true });
-  if (w.top) text(T('回我最多：{who}，{n} 次', { who: '@' + w.top.u.handle, n: w.top.n }), 60, 626, 30, dim, { max: 700 });
-  text(T('往来簿 for X'), 1140, 626, 30, dim, { align: 'right', max: 320 });
-  if (icon.naturalWidth) c.drawImage(icon, 1084, 530, 56, 56);
+  const { box, text } = paper('week', T('这一周，谁来谁走'), `${date(w.from)} – ${date(now)}`);
+  box(RED, 594, 120, 4, 380); box(RED, 602, 120, 4, 380);
+  text(T('来了'), 60, 200, 44, INK, { bold: true });
+  text(w.in.toLocaleString(locale()), 54, 430, 220, BLUE, { bold: true, max: 500 });
+  text(T('走了'), 660, 200, 44, INK, { bold: true });
+  text(w.out.toLocaleString(locale()), 654, 430, 220, RED, { bold: true, max: 480 });
+  box(RULE, 0, 500, 1200, 2);
+  if (state.counts) text(T('现在 {n} 粉丝', { n: state.counts.followers.toLocaleString(locale()) }), 60, 570, 36, INK, { bold: true });
+  if (w.top) text(T('回我最多：{who}，{n} 次', { who: '@' + w.top.u.handle, n: w.top.n }), 60, 626, 30, DIM, { max: 700 });
   $('week').ariaLabel = T('最近 7 天：来了 {a} 人，走了 {b} 人', { a: w.in, b: w.out });
 }
-const weekBlob = () => new Promise((r) => $('week').toBlob(r, 'image/png'));
 function download(blob, name) {
   const url = URL.createObjectURL(blob);
   el('a', { href: url, download: name }).click();
@@ -757,10 +811,10 @@ $('dailyGet').onclick = updateDaily;
 $('dailyCopy').onclick = async () => {
   try { await navigator.clipboard.writeText(dailyText()); say(T('战报已复制，去 X 发帖框里粘贴')); } catch { say(T('复制失败，再点一次试试'), true); }
 };
-$('weekSave').onclick = async () => download(await weekBlob(), `${T('往来簿')}-${R.dayOf(Date.now())}.png`);
-$('weekCopy').onclick = async () => {
-  try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': weekBlob() })]); say(T('图片已复制，去 X 发帖框里粘贴')); } catch { say(T('复制失败，用「下载图片」吧'), true); }
-};
+$('dailyImgCopy').onclick = () => copyImage('dailyImg');
+$('dailyImgSave').onclick = async () => download(await blobOf('dailyImg'), `${T('往来簿')}-${T('战报')}-${S.report(state).day}.png`);
+$('weekCopy').onclick = () => copyImage('week');
+$('weekSave').onclick = async () => download(await blobOf('week'), `${T('往来簿')}-${R.dayOf(Date.now())}.png`);
 let wide = innerWidth;
 addEventListener('resize', () => { if (view === 'stats' && innerWidth !== wide) renderCurve(); wide = innerWidth; });
 $('backup').onclick = async () => {
