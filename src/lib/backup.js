@@ -47,6 +47,7 @@ function cleanPost(v) {
   return {
     id: String(p.id), uid: String(p.uid), handle: p.handle, name: str(p.name, 200) || p.handle, avatar: '', blue: !!p.blue, followers: num(p.followers), text: str(p.text, 30000), postedAt: p.postedAt, seenAt: p.seenAt,
     views: num(p.views), likes: num(p.likes), reposts: num(p.reposts), replies: num(p.replies), bookmarks: num(p.bookmarks),
+    replyToPost: ID.test(p.replyToPost) ? String(p.replyToPost) : '',
     snaps: arr(p.snaps).filter((x) => num(obj(x).t) && num(x.v) != null).map((x) => ({ t: x.t, v: x.v })).slice(-12),
   };
 }
@@ -55,8 +56,8 @@ const cleanReply = (v) => { const r = obj(v); return ID.test(r.id) && ID.test(r.
 // 同意记录、记帖开关、冷却和操作次数不进备份：换电脑要重新同意，恢复也不能绕过限速
 export function make(saved, posts, replies, at) {
   const accounts = Object.fromEntries(Object.entries(saved).filter(([k]) => /^state_\d+$/.test(k)).map(([k, v]) => [k.slice(6), v]));
-  const { caps, cool, scanCool, lang, analyticsZh } = saved;
-  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh }, accounts, posts, replies };
+  const { caps, cool, scanCool, lang, analyticsZh, hotListId } = saved;
+  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh, hotListId }, accounts, posts, replies };
 }
 
 // 不是往来簿的备份，返回 null
@@ -73,5 +74,6 @@ export function read(text) {
   if (set.scanCool != null) settings.scanCool = cleanCool(set.scanCool, SCAN_COOL_DEFAULT);
   if (['auto', 'zh', 'en'].includes(set.lang)) settings.lang = set.lang;
   if (typeof set.analyticsZh === 'boolean') settings.analyticsZh = set.analyticsZh;
+  if (ID.test(set.hotListId)) settings.hotListId = set.hotListId;
   return { at: num(d.at) || 0, accounts, settings, posts: arr(d.posts).map(cleanPost).filter(Boolean), replies: arr(d.replies).map(cleanReply).filter(Boolean) };
 }

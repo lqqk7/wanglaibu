@@ -25,7 +25,7 @@
         <p><strong>刷到的帖子和收到的回复：</strong>默认不记，在「在火」里打开才记。</p>
       </div>
       <h2 class="band">数据用途</h2>
-      <div class="block"><p>只用来显示名单、关注变化、来往经过、每日数据和帖子热度。扫描、更新数据、关注和取关时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。</p></div>
+      <div class="block"><p>只用来显示名单、关注变化、来往经过、每日数据和帖子热度。扫描、更新数据、翻列表、关注和取关时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。</p></div>
       <h2 class="band">数据存放</h2>
       <div class="block"><p>数据只存在你的本地浏览器，不传给开发者，也不给第三方。在设置里点「清空本机数据」，会全部删除并撤回同意。</p></div>
       <h2 class="band">使用风险</h2>
@@ -96,10 +96,16 @@
     <section id="view-hot" hidden>
       <header class="top"><div><h1 tabindex="-1">在火</h1><p id="hotNote" class="dim"></p></div></header>
       <label class="check"><input type="checkbox" id="capture"> 刷 X 时记下看到的帖子，只存本机，保留 30 天</label>
+      <div class="block" id="hListBox">
+        <label for="hListUrl">盯一个列表</label>
+        <div class="pair"><input type="url" id="hListUrl" placeholder="x.com/i/lists/…" aria-describedby="hListNote"><button type="button" id="hListGo">翻一遍</button></div>
+        <p id="hListNote" class="dim">在 X 上建一个列表，放进你想盯的号，把链接贴在这里。点「翻一遍」会打开这个列表往下翻，最多十几屏，翻到一周前就停，读完回到原来的页面。</p>
+      </div>
       <div class="filters">
         <select id="hSize" aria-label="作者粉丝数"><option value="0">所有账号</option><option value="like">和我差不多大的号</option></select>
         <select id="hHours" aria-label="时间"><option value="24">24 小时内</option><option value="72">3 天内</option><option value="168">7 天内</option></select>
-        <select id="hSort" aria-label="排序"><option value="views">曝光最高</option><option value="bookmarks">收藏最多</option><option value="speed">涨得最快</option></select>
+        <select id="hSort" aria-label="排序"><option value="views">曝光最高</option><option value="bookmarks">收藏最多</option><option value="speed">涨得最快</option><option value="breakout">比作者平时火</option></select>
+        <select id="hReply" aria-label="回复"><option value="">回没回过都看</option><option value="no">我还没回复的</option></select>
       </div>
       <ul id="hotList" class="sheet"></ul>
     </section>

@@ -29,9 +29,9 @@ test('网页初始数据：只取登录账号自己的关注数和粉丝数', ()
 });
 
 test('解析帖子：跳过广告，转帖取原帖，带上回复对象', () => {
-  const orig = post(9, user(7), { text: '原帖', views: 8000, legacy: { in_reply_to_user_id_str: '42' } });
+  const orig = post(9, user(7), { text: '原帖', views: 8000, legacy: { in_reply_to_user_id_str: '42', in_reply_to_status_id_str: '41' } });
   const rt = post(10, user(8), { legacy: { retweeted_status_result: { result: orig } } });
-  assert.deepEqual(parsePosts(feed([rt], [post(11, user(6))])).map((p) => [p.id, p.uid, p.views, p.replyTo]), [['9', '7', 8000, '42']]);
+  assert.deepEqual(parsePosts(feed([rt], [post(11, user(6))])).map((p) => [p.id, p.uid, p.views, p.replyTo, p.replyToPost]), [['9', '7', 8000, '42', '41']]);
 });
 
 test('首次扫描只记现状，不算谁来了', () => {
@@ -131,6 +131,24 @@ test('在火：时间、粉丝筛选和排序', () => {
   assert.deepEqual(ids(hotPosts(posts, { now })), ['big', 'small']);
   assert.deepEqual(ids(hotPosts(posts, { now, sort: 'speed' })), ['small', 'big']);
   assert.deepEqual(ids(hotPosts(posts, { now, maxFollowers: 5000 })), ['small']);
+});
+
+test('在火：比作者平时火、只看没回复的', () => {
+  const now = Date.now();
+  const P = (id, uid, views, o = {}) => ({ id, uid, views, followers: 1, bookmarks: 0, postedAt: now - 36e5, seenAt: now, ...o });
+  const posts = [
+    P('a1', 'a', 100), P('a2', 'a', 200), P('a3', 'a', 3000), // a 平时 200，a3 是 15 倍
+    P('b1', 'b', 9000), P('b2', 'b', 10000), P('b3', 'b', 11000), // b 平时 10000，b3 只有 1.1 倍
+    P('c1', 'c', 99999), // c 只刷到一条，比不了
+    P('m1', 'me', 50, { replyToPost: 'b3' }),
+  ];
+  const top = hotPosts(posts, { now, sort: 'breakout' });
+  assert.deepEqual(ids(top).slice(0, 2), ['a3', 'b3']);
+  assert.equal(top[0].times, 15);
+  assert.ok(!ids(top).includes('c1'), '只刷到一条的作者不排');
+  assert.ok(hotPosts(posts, { now, me: 'me' }).find((p) => p.id === 'b3').replied);
+  const left = ids(hotPosts(posts, { now, me: 'me', unreplied: true }));
+  assert.ok(!left.includes('b3') && !left.includes('m1') && left.includes('a3'), '回复过的和自己的都去掉');
 });
 
 test('仅蓝 V、仅非蓝 V、都不勾', () => {
@@ -291,14 +309,14 @@ test('转化率：两次记录之间的有效曝光 ÷ 同期曝光，缺一天�
 test('备份：能原样恢复，带不走限速和同意，坏文件不收', () => {
   let s = R.applyFollowers(R.emptyState(), [U(1, { followsMe: true, blue: true })], full(1));
   s = { ...s, notes: { 1: '备注' }, counts: { followers: 1, following: 2 }, history: [{ at: 1, n: 1 }], gap: 0, daily: { '2026-12-01': { posts: 1, replies: 2, views: 3, blue: null, in: 4, out: 5 } }, dailyAt: 7, marks: [{ at: 1, n: 2, views: 3 }], lost: { 5: { at: 3, confirmed: false } } };
-  const saved = { state_9: s, caps: { follow: 999, unfollow: 5 }, cool: 10, scanCool: 9999, scan_9: { at: 1, quick: true }, lang: 'en', blue: 'yes', consent: 1, capture: true, cool_9: 5, actions_9: [1] };
-  const p = { id: '7', uid: '1', handle: 'user1', name: 'x', text: '帖', postedAt: 1, seenAt: 2, views: 3, snaps: [{ t: 2, v: 3 }, { t: 'x' }] };
+  const saved = { state_9: s, caps: { follow: 999, unfollow: 5 }, cool: 10, scanCool: 9999, scan_9: { at: 1, quick: true }, lang: 'en', blue: 'yes', consent: 1, capture: true, cool_9: 5, actions_9: [1], hotListId: '123456' };
+  const p = { id: '7', uid: '1', handle: 'user1', name: 'x', text: '帖', postedAt: 1, seenAt: 2, views: 3, replyToPost: '6', snaps: [{ t: 2, v: 3 }, { t: 'x' }] };
   const file = B.make(saved, [p], [{ id: '8', me: '9', uid: '1', at: 4 }], 100);
   assert.doesNotMatch(JSON.stringify(file), /consent|capture|actions_|cool_|scan_/);
   const d = B.read(JSON.stringify(file));
   assert.deepEqual(d.accounts['9'], JSON.parse(JSON.stringify(s)));
-  assert.deepEqual(d.settings, { caps: { follow: R.CAP_MAX, unfollow: 5 }, cool: 10, scanCool: R.COOL_MAX, lang: 'en' });
-  assert.deepEqual([d.posts[0].snaps, d.replies.length], [[{ t: 2, v: 3 }], 1]);
+  assert.deepEqual(d.settings, { caps: { follow: R.CAP_MAX, unfollow: 5 }, cool: 10, scanCool: R.COOL_MAX, lang: 'en', hotListId: '123456' });
+  assert.deepEqual([d.posts[0].snaps, d.posts[0].replyToPost, d.replies.length], [[{ t: 2, v: 3 }], '6', 1]);
   for (const bad of ['', '[]', 'null', '{"app":"别的"}', '{"app":"wanglaibu","version":1,"accounts":{"x":{}}}']) assert.equal(B.read(bad), null);
   const evil = B.read('{"app":"wanglaibu","version":1,"accounts":{"9":{"users":{"__proto__":{"handle":"a"},"1":{"handle":"../x"},"2":{"handle":"ok","avatar":"https://evil.com/a.png","followers":"9"}},"events":[{"id":"1","at":"x","type":"in"},null],"known":"abc","followingIds":[{}]}}}').accounts['9'];
   assert.deepEqual([Object.keys(evil.users), evil.users['2'].avatar, evil.users['2'].followers, evil.events, evil.known, evil.followingIds], [['2'], '', null, [], {}, []]);

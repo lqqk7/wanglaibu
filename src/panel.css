@@ -164,6 +164,9 @@ summary { cursor: pointer; color: var(--ink); font-weight: 700; }
 .block label.check { padding: 0; font-weight: 400; }
 .check { display: flex; align-items: baseline; gap: 8px; padding: 0 20px; }
 #hotList { border-top: 1px solid var(--rule); }
+.pair { display: flex; gap: 8px; align-self: stretch; }
+.pair input { flex: 1; min-width: 0; height: 40px; padding: 0 8px; font: inherit; color: var(--ink); background: var(--sheet); border: 1px solid var(--edge); border-radius: 4px; }
+.pair button { flex: none; }
 .hot { padding: 14px 20px; border-bottom: 1px solid var(--rule); }
 .hot .line { display: flex; justify-content: space-between; gap: 12px; }
 .hot .line b { flex: none; }

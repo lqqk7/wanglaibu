@@ -74,6 +74,7 @@
       text: String(t.note_tweet?.note_tweet_results?.result?.text || L.full_text || '').slice(0, 600),
       postedAt,
       replyTo: L.in_reply_to_user_id_str || '',
+      replyToPost: L.in_reply_to_status_id_str || '',
       views: num(t.views?.count),
       likes: num(L.favorite_count) || 0,
       reposts: (num(L.retweet_count) || 0) + (num(L.quote_count) || 0),

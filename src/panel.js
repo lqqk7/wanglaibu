@@ -216,6 +216,37 @@ async function scan(quick = false) {
   }
 }
 
+// ---------- 翻列表 ----------
+const listId = (v) => String(v || '').match(/(?:^|lists\/)(\d{4,25})(?:\D|$)/)?.[1] || null;
+async function refreshList() {
+  if (busy) return;
+  if (!me || $('scan').dataset.go) return say(T('连不上 X 页面，先打开或刷新一下 X'), true);
+  const id = listId($('hListUrl').value.trim());
+  if (!id) return say(T('贴一个 X 列表的链接，像 x.com/i/lists/123456'), true);
+  await store.set({ hotListId: id });
+  if (!(await store.get('capture')).capture) return say(T('先勾选上面的记录开关，再翻列表'), true);
+  const t = await findTab();
+  if (!t) return connect();
+  let stopped = false;
+  let c = null;
+  setBusy(true);
+  $('hold').hidden = false;
+  say('');
+  stopWork = () => { stopped = true; c?.stop(); };
+  try {
+    showProgress('正在翻列表', 0);
+    if (!(await openPage(t.id, `i/lists/${id}`)) || stopped) return say(stopped ? T('已停止。') : T('打不开这个列表'), !stopped);
+    c = call(t.id, { type: 'feed', screens: 15, hours: 168 }, { onProgress: progressOf('正在翻列表') });
+    if (stopped) c.stop();
+    const r = await c.done;
+    if (!r.ok) return say(T('翻列表失败：{e}', { e: reason(r.error) }), true);
+    say(stopped ? T('已停止。') : T('列表翻完了，读到 {n} 条帖子', { n: r.n }));
+  } finally {
+    if (t.url?.startsWith('https://x.com/')) await chrome.tabs.update(t.id, { url: t.url }).catch(() => {});
+    setBusy(false);
+  }
+}
+
 // ---------- 每日数据 ----------
 async function updateDaily() {
   if (busy) return;
@@ -609,25 +640,28 @@ const TREND = { up: '还在涨', top: '快到头了', off: '已经过了', unkno
 let hotSeq = 0;
 async function renderHot() {
   const seq = ++hotSeq;
-  const { capture } = await store.get('capture');
+  const { capture, hotListId } = await store.get(['capture', 'hotListId']);
   const posts = await db.allPosts();
   if (seq !== hotSeq) return;
   const now = Date.now();
   const hours = +$('hHours').value;
+  const sort = $('hSort').value;
   const mine = state.counts?.followers;
   const max = $('hSize').value === 'like' ? Math.max(5000, (mine || 0) * 3) : 0;
-  const list = hotPosts(posts, { hours, sort: $('hSort').value, maxFollowers: max, now });
+  const list = hotPosts(posts, { hours, sort, maxFollowers: max, now, me: me?.viewerId || '', unreplied: $('hReply').value === 'no' });
   $('capture').checked = !!capture;
-  $('hotNote').textContent = T('来自你刷到的 {n} 条帖子，不是全站', { n: posts.length }) + (max ? T('。只看 {n} 粉以下', { n: fmt(max) }) : '');
+  $('hListGo').disabled = busy;
+  if (hotListId && !$('hListUrl').value) $('hListUrl').value = 'https://x.com/i/lists/' + hotListId;
+  $('hotNote').textContent = T('来自你刷到的 {n} 条帖子，不是全站', { n: posts.length }) + (max ? T('。只看 {n} 粉以下', { n: fmt(max) }) : '') + (sort === 'breakout' ? T('。只排刷到过 3 条以上的作者') : '');
   $('hotList').replaceChildren(...list.slice(0, 100).map((p) => {
     const stale = now - p.seenAt > 2 * 36e5 && p.trend !== 'unknown' && p.trend !== 'off';
     return el('li', { className: 'hot' },
       el('div', { className: 'line' }, el('span', {}, el('strong', { textContent: p.name }), ' ', fansOf(p.followers)), el('b', { className: p.trend, textContent: stale ? T('{t}前{trend}', { t: ago(now - p.seenAt), trend: T(TREND[p.trend]) }) : T(TREND[p.trend]) })),
       el('p', { className: 'text', textContent: p.text }),
-      el('div', { className: 'line' }, el('small', { textContent: T('发了 {t}，{views} 曝光，{saves} 收藏', { t: ago(now - p.postedAt), views: fmt(p.views), saves: fmt(p.bookmarks) }) }),
+      el('div', { className: 'line' }, el('small', { textContent: T('发了 {t}，{views} 曝光，{saves} 收藏', { t: ago(now - p.postedAt), views: fmt(p.views), saves: fmt(p.bookmarks) }) + (p.times != null && sort === 'breakout' ? T('，是平时的 {n} 倍', { n: +p.times.toFixed(1) }) : '') + (p.replied ? T('，你回复过') : '') }),
         el('a', { href: `https://x.com/${encodeURIComponent(p.handle)}/status/${p.id}`, target: '_blank', rel: 'noopener', textContent: T('看原帖') })));
   }));
-  if (!list.length) $('hotList').append(el('li', { className: 'empty', textContent: T(capture ? '去 X 上刷一会儿再回来看。' : '先勾选上面的记录开关，再去刷 X。') }));
+  if (!list.length) $('hotList').append(el('li', { className: 'empty', textContent: T(!capture ? '先勾选上面的记录开关，再去刷 X。' : sort === 'breakout' && posts.length ? '同一个作者刷到 3 条以上才能比，再多刷一会儿。' : '去 X 上刷一会儿再回来看。') }));
 }
 
 // ---------- 统计 ----------
@@ -827,7 +861,8 @@ $('pNote').oninput = () => {
   else delete state.notes[person];
   if (me) save();
 };
-for (const id of ['hSize', 'hHours', 'hSort']) $(id).oninput = renderHot;
+for (const id of ['hSize', 'hHours', 'hSort', 'hReply']) $(id).oninput = renderHot;
+$('hListGo').onclick = refreshList;
 $('analyticsZh').onchange = (e) => store.set({ analyticsZh: e.target.checked });
 $('capture').onchange = (e) => store.set({ capture: e.target.checked }).then(renderHot);
 $('dailyGet').onclick = updateDaily;

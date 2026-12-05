@@ -19,11 +19,23 @@ export function trend(p) {
   return r >= 0.7 ? 'up' : r >= 0.2 ? 'top' : 'off';
 }
 
-export function hotPosts(posts, { hours = 24, sort = 'views', maxFollowers = 0, now }) {
+const median = (a) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+// 作者平时一条帖子多少曝光：同一个作者刷到过 3 条以上才算
+export function usualViews(posts) {
+  const by = new Map();
+  for (const p of posts) if (p.views != null) { if (!by.has(p.uid)) by.set(p.uid, []); by.get(p.uid).push(p.views); }
+  return new Map([...by].filter(([, v]) => v.length >= 3).map(([k, v]) => [k, median(v)]));
+}
+
+// me：我的账号编号，用来认出我回复过哪些帖子。unreplied：只留我还没回复、也不是我发的
+export function hotPosts(posts, { hours = 24, sort = 'views', maxFollowers = 0, now, me = '', unreplied = false }) {
+  const usual = usualViews(posts);
+  const replied = new Set(me ? posts.filter((p) => p.uid === me && p.replyToPost).map((p) => p.replyToPost) : []);
   const speed = (p) => (p.views || 0) / Math.max(1, (p.seenAt - p.postedAt) / 36e5);
-  const key = { views: (p) => p.views || 0, bookmarks: (p) => p.bookmarks, speed }[sort];
+  const key = { views: (p) => p.views || 0, bookmarks: (p) => p.bookmarks, speed, breakout: (p) => p.times }[sort];
   return posts
     .filter((p) => now - p.postedAt <= hours * 36e5 && (!maxFollowers || (p.followers != null && p.followers <= maxFollowers)))
-    .map((p) => ({ ...p, trend: trend(p) }))
+    .map((p) => ({ ...p, trend: trend(p), replied: replied.has(p.id), times: usual.get(p.uid) ? (p.views || 0) / usual.get(p.uid) : null }))
+    .filter((p) => (!unreplied || (!p.replied && p.uid !== me)) && (sort !== 'breakout' || p.times != null))
     .sort((a, b) => key(b) - key(a));
 }

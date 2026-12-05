@@ -15,7 +15,7 @@ export const EN = {
   '关注和粉丝名单：': 'Following and follower lists: ', '对方的用户名、昵称、头像地址、简介、粉丝数等公开资料，还有你们谁关注了谁。': 'public profile details such as username, display name, avatar address, bio and follower count, plus who follows whom.',
   '来往记录：': 'History: ', '谁来了、谁走了，你在这里点的关注和取关，还有你写的备注。': 'who followed or unfollowed you, follows and unfollows you make here, and your notes.',
   '刷到的帖子和收到的回复：': 'Posts you see and replies you get: ', '默认不记，在「在火」里打开才记。': 'off by default. Saved only after you turn it on in Hot.',
-  '数据用途': 'How data is used', '只用来显示名单、关注变化、来往经过、每日数据和帖子热度。扫描、更新数据、关注和取关时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。': 'Only to show your lists, follower changes, history and how posts are trending. Scans, follows and unfollows send requests to X using your current X session. Passwords and direct messages are never read.',
+  '数据用途': 'How data is used', '只用来显示名单、关注变化、来往经过、每日数据和帖子热度。扫描、更新数据、翻列表、关注和取关时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。': 'Only to show your lists, follower changes, history and how posts are trending. Scans, data updates, list reads, follows and unfollows send requests to X using your current X session. Passwords and direct messages are never read.',
   '数据存放': 'Data storage', '数据只存在你的本地浏览器，不传给开发者，也不给第三方。在设置里点「清空本机数据」，会全部删除并撤回同意。': 'Data stays in your local browser. Nothing goes to the developer or third parties. “Clear local data” in Settings deletes everything and withdraws your consent.',
   '使用风险': 'Risk', 'X 的规则不允许批量或自动关注、取关，做多了账号可能被限制或封禁。': 'X’s rules do not allow bulk or automated follows and unfollows. Overuse may get your account limited or suspended.',
   '同意并开始使用': 'Agree and start', '不同意就关掉侧边栏，往来簿不会读取你的 X 数据。': 'If you do not agree, close the side panel. Wanglaibu will not read your X data.',
@@ -96,7 +96,11 @@ export const EN = {
 
   // 在火
   '还在涨': 'Rising', '快到头了': 'Peaking', '已经过了': 'Faded', '再刷到一次才能判断': 'Needs another view', '{t}前{trend}': '{trend} {t} ago',
-  '刷 X 时记下看到的帖子，只存本机，保留 30 天': 'Save posts I see on X, on this device only, for 30 days', '作者粉丝数': 'Author’s followers', '所有账号': 'All accounts', '和我差不多大的号': 'About my size', '时间': 'Time', '24 小时内': '24 hours', '3 天内': '3 days', '7 天内': '7 days', '曝光最高': 'Most views', '收藏最多': 'Most bookmarks', '涨得最快': 'Fastest',
+  '刷 X 时记下看到的帖子，只存本机，保留 30 天': 'Save posts I see on X, on this device only, for 30 days', '作者粉丝数': 'Author’s followers', '所有账号': 'All accounts', '和我差不多大的号': 'About my size', '时间': 'Time', '24 小时内': '24 hours', '3 天内': '3 days', '7 天内': '7 days', '曝光最高': 'Most views', '收藏最多': 'Most bookmarks', '涨得最快': 'Fastest', '比作者平时火': 'Above author’s usual', '回复': 'Replies', '回没回过都看': 'Replied or not', '我还没回复的': 'Not replied yet',
+  '盯一个列表': 'Watch a list', '翻一遍': 'Read list', '在 X 上建一个列表，放进你想盯的号，把链接贴在这里。点「翻一遍」会打开这个列表往下翻，最多十几屏，翻到一周前就停，读完回到原来的页面。': 'Make a list on X with the accounts you want to watch and paste its link here. “Read list” opens the list and scrolls up to about 15 screens, stopping at posts a week old, then returns to your page.',
+  '贴一个 X 列表的链接，像 x.com/i/lists/123456': 'Paste an X list link, like x.com/i/lists/123456', '先勾选上面的记录开关，再翻列表': 'Tick the box above before reading a list', '先勾选记录开关': 'Turn on saving posts first',
+  '正在翻列表': 'Reading list', '打不开这个列表': 'Could not open this list', '翻列表失败：{e}': 'Could not read the list: {e}', '列表翻完了，读到 {n} 条帖子': ({ n }) => `Done. Read ${s(n, 'post')} from the list`,
+  '。只排刷到过 3 条以上的作者': '. Only authors with 3+ saved posts', '，是平时的 {n} 倍': ', {n}× their usual', '，你回复过': ', you replied', '同一个作者刷到 3 条以上才能比，再多刷一会儿。': 'Needs 3+ posts from the same author. Browse a bit more.',
   '来自你刷到的 {n} 条帖子，不是全站': ({ n }) => `From ${s(n, 'post')} you have seen, not all of X`, '。只看 {n} 粉以下': '. Authors under {n} followers',
   '发了 {t}，{views} 曝光，{saves} 收藏': '{t} old, {views} views, {saves} bookmarks', '看原帖': 'Open post', '去 X 上刷一会儿再回来看。': 'Browse X for a while, then come back.', '先勾选上面的记录开关，再去刷 X。': 'Tick the box above, then browse X.',
 

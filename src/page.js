@@ -16,6 +16,8 @@
   let capture = false;
   let early = [];
   let job = null; // 当前扫描的 { reqId, stop }
+  const fed = new Set(); // 这个页面打开后记下的帖子，翻列表时报数
+  let fedNewest = Infinity; // 最近一页里最新那条的发帖时间
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const cookie = (k) => document.cookie.match(new RegExp('(?:^|; )' + k + '=([^;]+)'))?.[1] || '';
@@ -47,6 +49,8 @@
     } else if (capture && FEEDS.has(op)) {
       const me = viewerId();
       const posts = parsePosts(body()).map(({ replyTo, ...p }) => (me && replyTo === me ? { ...p, toMe: me } : p));
+      for (const p of posts) fed.add(p.id);
+      if (posts.length) fedNewest = Math.max(...posts.map((p) => p.postedAt));
       if (posts.length) send('posts', { posts });
     }
   }
@@ -168,10 +172,28 @@
     return { ok: true, end: !!m.end, caught: caught(), stopped: me.stop, users: [...list.values()], counts };
   }
 
+  // 往下翻列表页，帖子由上面的监听记下。最多翻 screens 屏；连着 3 屏没新帖，或者新读到的一页全是 hours 小时以前的，就停
+  async function scrollFeed(me, screens, hours) {
+    if (!capture) return { ok: false, error: '先勾选记录开关' };
+    let idle = 0;
+    for (let i = 0; i < screens && idle < 3 && !me.stop && Date.now() - fedNewest < hours * 36e5;) {
+      if (document.hidden) { send('progress', { reqId: me.reqId, got: fed.size, hidden: true }); await sleep(500); continue; }
+      const n = fed.size;
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      for (let k = 0; k < 30 && fed.size === n && !me.stop; k++) await sleep(100);
+      idle = fed.size === n ? idle + 1 : 0;
+      i++;
+      send('progress', { reqId: me.reqId, got: fed.size });
+      await sleep(500 + Math.random() * 600);
+    }
+    return { ok: true, n: fed.size, stopped: me.stop };
+  }
+
   async function runScan(d) {
     if (job) return { ok: false, error: '已经有一个扫描在跑', users: [] };
     const me = (job = { reqId: d.reqId, stop: false });
     try {
+      if (d.type === 'feed') return await scrollFeed(me, Math.min(30, d.screens || 15), d.hours || 168);
       return d.type === 'following' ? await readFollowing(me) : await scrollList(me, d.op === 'Following' ? 'Following' : 'Followers', d.known);
     } finally {
       job = null;
@@ -214,6 +236,7 @@
     hello: () => ({ ok: true, viewerId: viewerId(), handle: document.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href')?.slice(1) || null, counts }),
     following: runScan,
     scroll: runScan,
+    feed: runScan,
     relation,
     overview: async () => ({ ok: true, days: await waitFor(() => overview, 15000) }),
     earned: async () => ({ ok: true, n: await waitFor(progressOnPage, 10000) }),

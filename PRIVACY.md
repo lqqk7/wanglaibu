@@ -12,8 +12,8 @@
 - **你的关注和粉丝名单**：对方的账号编号、用户名、昵称、头像地址、简介、认证状态、关注数和粉丝数、账号是否锁定或受限，以及你们之间的关注关系。
 - **往来记录**：扩展发现的新增关注和取关、你在扩展中执行的关注和取关，以及对应时间；每天最后一次扫描时的粉丝总数。
 - **你的每日数据**：每天的发帖数、回复数、曝光数、蓝 V 用户带来的曝光数、新增关注和取关数，以及更新时的有效曝光累计值。仅在你点击「更新数据」后，从 X 的分析页和创作者页读取并保存。
-- **你填写的内容**：备注、跳过名单、单次上限、冷却时间、界面语言和 X 分析页汉化开关。
-- **你浏览到的帖子（默认关闭）**：仅在你打开“在火”中的记录开关后保存，包括帖子文字、发布时间、公开互动数据、作者公开资料和看到的时间，以及谁在何时回复过你。
+- **你填写的内容**：备注、跳过名单、单次上限、冷却时间、界面语言、X 分析页汉化开关，以及你在“在火”中填写的 X 列表编号。
+- **你浏览到的帖子（默认关闭）**：仅在你打开“在火”中的记录开关后保存，包括帖子文字、发布时间、公开互动数据、作者公开资料、所回复帖子的编号和看到的时间，以及谁在何时回复过你。你在“在火”中点击“翻一遍”时，扩展会打开你填写的 X 列表页并向下滚动，由 X 页面自身加载帖子，读取完毕后回到原来的页面。
 - **登录校验信息**：扩展使用 X 网页当前的登录状态和校验信息，向 x.com 读取名单或提交关注、取关请求。校验信息不会保存，也不会发送给其他方。扩展不读取你的密码和私信。
 
 首次打开扩展时，会先显示“使用条款与数据说明”。在你点击“同意并开始使用”之前，扩展不会连接或保存你的 X 数据。同意后，扩展会识别 x.com 页面自身加载的名单、帖子和分析页数据；未开始扫描、未点击更新、未打开记录开关时，这些数据只临时留在页面内存中，不会保存。
@@ -74,8 +74,8 @@ Effective December 5, 2026
 - **Your following and follower lists**: each account's ID, username, display name, avatar address, bio, verification status, following and follower counts, whether it is protected or restricted, and how you follow each other.
 - **Connection history**: follows and unfollows the extension detects, those you carry out in the extension, their times, and your follower count at the last scan of each day.
 - **Your daily numbers**: posts, replies, views, views from verified users, new follows and unfollows for each day, and your qualified view total at each update. These are read from X's Analytics and creator pages and saved only after you select “Update”.
-- **What you enter**: notes, skip list, batch limits, cooldown time, display language and the X Analytics translation switch.
-- **Posts you view (off by default)**: saved only after you turn on recording in the Hot tab. This includes post text, publication time, public engagement counts, the author's public profile, when you saw the post, and who replied to you and when.
+- **What you enter**: notes, skip list, batch limits, cooldown time, display language, the X Analytics translation switch, and the X list ID you enter in the Hot tab.
+- **Posts you view (off by default)**: saved only after you turn on recording in the Hot tab. This includes post text, publication time, public engagement counts, the author's public profile, the ID of the post it replies to, when you saw the post, and who replied to you and when. When you select “Read list” in the Hot tab, the extension opens the X list you entered and scrolls it so that the X page loads its posts, then returns to your previous page.
 - **Sign-in verification data**: the extension uses the current X page's signed-in session and verification values to read lists from x.com and submit follow or unfollow requests. Verification values are not saved or sent to anyone else. The extension does not read your password or direct messages.
 
 The extension shows “Terms and data use” when first opened. Until you select “Agree and start”, it does not connect to or save your X data. After you agree, it recognizes list, post and analytics data that x.com pages load. Unless you start a scan, select “Update” or turn on recording, this data stays temporarily in page memory and is not saved.

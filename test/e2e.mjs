@@ -18,7 +18,7 @@ const people = new Map();
 for (let i = 1; i <= 120; i++) people.set(i, { iFollow: i <= 70, followsMe: i > 20, blue: i % 3 === 0, bio: i === 1 ? '<img src=x onerror=alert(1)>' : '简介' });
 people.get(3).name = '徐老师的AI工具铺｜Agent 实战与 AI 落地，名字特别特别长';
 // 1-20 未回关我；21-70 互关；71-120 我未回关
-const calls = { destroy: [], create: [], direct404: 0, fans: 0, limited: 0 };
+const calls = { destroy: [], create: [], direct404: 0, fans: 0, limited: 0, list: [] };
 let failNext = null;
 let noPremium = false;
 const page = `<!doctype html><title>X</title><body style="margin:0"><a data-testid="AppTabBar_Profile_Link" href="/me_test">我</a>
@@ -29,6 +29,7 @@ const main = `/* queryId:"QF",operationName:"Following" queryId:"QR",operationNa
 const get=(op,v)=>new Promise(r=>{const x=new XMLHttpRequest();x.open('GET','/i/api/graphql/Q/'+op+'?variables='+encodeURIComponent(JSON.stringify(v)));x.setRequestHeader('authorization','Bearer page');x.setRequestHeader('x-client-transaction-id','t');x.onload=()=>r(x.status===200?JSON.parse(x.responseText):null);x.send()});
 const tab=location.pathname.split('/')[2];
 if(location.pathname==='/home') get('HomeTimeline',{});
+if(location.pathname.startsWith('/i/lists/')){let n=0,busy=false;const more=async()=>{if(busy)return;busy=true;await get('ListLatestTweetsTimeline',{listId:location.pathname.split('/')[3],n:n++});const d=document.createElement('div');d.style.height='3000px';document.getElementById('list').append(d);busy=false};more();addEventListener('scroll',()=>{if(innerHeight+scrollY>document.documentElement.scrollHeight-200)more()})}
 if(location.pathname==='/i/account_analytics'){const D=864e5,to=(Math.floor(Date.now()/D)+1)*D;get('accountOverviewDailyQuery',{current_from:to-7*D,current_to:to})}
 if(location.pathname==='/i/jf/creators/original_content_rewards') setTimeout(()=>{document.querySelector('section').innerHTML='<div><p>至少有 500 名已验证粉丝</p><div><p>120</p></div></div><div><p>过去 90 天内，累积至少 50 万次已验证首页时间线曝光</p><div><p>6.4K</p></div></div>'},300);
 if(tab==='followers'){let cur,busy=false,end=false;const more=async()=>{if(busy||end)return;busy=true;const j=await get('Followers',{userId:'${ME}',cursor:cur});
@@ -64,6 +65,14 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
       hourly_backfill: [e(days[6], 'Displayed', 12932), e(days[6], 'TweetCreate', 7), e(days[6], 'QuoteCreate', 2), e(days[6], 'ReplyCreate', 30), e(days[6], 'Follow', 27), e(days[6], 'Unfollow', 12)],
       legacy_current_metrics: [],
     } } } } });
+  }
+  if (op === 'ListLatestTweetsTimeline') {
+    calls.list.push([vars.listId, vars.n]);
+    const a = user(4, { followers: 500 });
+    const pages = [[post(600, a, { views: 100 }), post(601, a, { views: 200, text: '我回过的帖' })], [post(602, a, { views: 300 }), post(603, a, { views: 9000, text: '列表爆款' })],
+      [post(604, a, { views: 250 }), post(700, user(ME), { views: 30, text: '我的回复', legacy: { in_reply_to_status_id_str: '601', in_reply_to_user_id_str: '4' } })],
+      [post(605, a, { views: 80, at: Date.now() - 10 * 864e5 })], [post(606, a, { views: 80, at: Date.now() - 11 * 864e5 })]]; // 一周前的那页读完就该停
+    return json(feed(pages[vars.n] || []));
   }
   if (op === 'HomeTimeline') return json(feed([post(501, user(1, { followers: 800 }), { views: 12000, text: '小号爆款' }), post(502, user(2, { followers: 900000 }), { views: 90000, text: '大号帖子' })], [post(503, user(3))]));
   if (/friendships/.test(u.pathname)) {
@@ -408,6 +417,27 @@ try {
   await p.shot('5-在火');
   step('在火：收录、热度判断、小号筛选正常，广告不收录');
 
+  const sel = (id, v) => p.run(`document.getElementById('${id}').value='${v}'; document.getElementById('${id}').dispatchEvent(new Event('input'))`);
+  await p.run("document.getElementById('hListUrl').value='随便写的'");
+  await click('#hListGo');
+  await p.until("/贴一个 X 列表的链接/.test(document.getElementById('message').textContent)", '链接不对先提示');
+  await p.run("document.getElementById('hListUrl').value='https://x.com/i/lists/1234567'");
+  await click('#hListGo');
+  await p.until("/列表翻完了，读到 7 条帖子/.test(document.getElementById('message').textContent)", '翻完列表', 60000);
+  assert.deepEqual(calls.list, [0, 1, 2, 3].map((n) => ['1234567', n]), '翻到一周前那页就停');
+  await p.until("chrome.tabs.query({url:'https://x.com/home'}).then(t=>t[0]?.status==='complete')", '翻完回到原来的页面');
+  assert.equal(await p.run("chrome.storage.local.get('hotListId').then(r=>r.hotListId)"), '1234567');
+  await sel('hSort', 'breakout');
+  await p.until("document.querySelector('.hot .text')?.textContent === '列表爆款'", '比平时火排第一');
+  assert.match(await text('.hot small'), /是平时的 40 倍/);
+  await sel('hSort', 'views');
+  await p.until("[...document.querySelectorAll('.hot')].some(e=>/我回过的帖/.test(e.textContent) && /你回复过/.test(e.textContent))", '标出回复过');
+  await sel('hReply', 'no');
+  await p.until("![...document.querySelectorAll('.hot .text')].some(e=>/我回过的帖|我的回复/.test(e.textContent)) && document.querySelectorAll('.hot').length > 0", '只看没回复的');
+  await p.shot('5-在火-列表');
+  await sel('hReply', '');
+  step('盯列表：链接不对先提示；翻到一周前就停，回到原页面；比作者平时火、标出和筛掉回复过的帖子');
+
   await tab('today');
   await tab('settings');
   await p.until("document.getElementById('rewardImg').complete", '赞赏码读取');
@@ -659,7 +689,7 @@ try {
 
   // 切到英文：当场生效，各页不剩中文，窄屏也放得下
   const setLang = (v) => p.run(`(()=>{const b=document.getElementById('lang');b.value='${v}';b.dispatchEvent(new Event('change'))})()`);
-  const leftover = `(()=>{const out=[];for(const w=document.createTreeWalker(document.body,5);w.nextNode();){const n=w.currentNode;if((n.nodeType===3?n.parentElement:n).closest('[hidden],dialog:not([open])'))continue;const all=n.nodeType===3?[n.nodeValue]:[...n.attributes].map(a=>a.value);for(const v of all)if(/[\\u4e00-\\u9fff]/.test(v)&&!/用户\\d|徐老师|大号帖子|小号爆款|简体中文|语言/.test(v))out.push(v)}return out})()`;
+  const leftover = `(()=>{const out=[];for(const w=document.createTreeWalker(document.body,5);w.nextNode();){const n=w.currentNode;if((n.nodeType===3?n.parentElement:n).closest('[hidden],dialog:not([open]),.hot .text'))continue;const all=n.nodeType===3?[n.nodeValue]:[...n.attributes].map(a=>a.value);for(const v of all)if(/[\\u4e00-\\u9fff]/.test(v)&&!/用户\\d|徐老师|大号帖子|小号爆款|简体中文|语言/.test(v))out.push(v)}return out})()`;
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, p.sessionId);
   await tab('settings');
   await setLang('en');
