@@ -28,15 +28,18 @@
 
 > Currently under review. You can install it from this link once it is approved and published.
 
-Until then, install from source. Chrome 123 or later is required.
+Until then, install it manually from the release package. Chrome 123 or later is required.
 
-1. Download and unzip this repository, or use `git clone`.
-2. Open `chrome://extensions` and turn on Developer mode in the top right.
-3. Click “Load unpacked” and choose the folder that contains `manifest.json`.
-4. Sign in to [x.com](https://x.com), refresh the page, then click the extension icon to open the side panel.
-5. Read “Terms and data use”, click “Agree and start”, then start a scan.
+1. Open the [latest release](https://github.com/lqqk7/wanglaibu/releases/latest) and download `wanglaibu-<version>.zip` under Assets.
+2. Unzip it into a permanent folder. Do not move or delete the folder after installing, or the extension will stop working.
+3. Open `chrome://extensions` and turn on Developer mode in the top right.
+4. Click “Load unpacked” and choose the unzipped folder that contains `manifest.json`.
+5. Sign in to [x.com](https://x.com), refresh the page, then click the extension icon to open the side panel.
+6. Read “Terms and data use”, click “Agree and start”, then start a scan.
 
-After updating the source, reload the extension on the extensions page and refresh any open X pages.
+**Updating**: manual installs do not update automatically. Download the new package, replace the contents of the original folder with its files, reload the extension on the extensions page and refresh any open X pages. Do not remove the extension first or use a different folder, or your existing records will be lost or unavailable.
+
+**Switching to the store version**: the two versions do not share data. Export a backup in Settings of the manual install, install the store version and restore the backup there, then remove the manual install.
 
 ## Features
 
