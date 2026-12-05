@@ -132,7 +132,8 @@ try {
   const p = await newPage(`chrome-extension://${id}/src/panel.html`, 400, 780);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 400, height: 760, deviceScaleFactor: 2, mobile: false }, p.sessionId);
   const click = (sel) => p.run(`document.querySelector(${JSON.stringify(sel)}).click()`);
-  const scan = async (quick) => { await click(quick || (await p.run("document.getElementById('scanFull').hidden")) ? '#scan' : '#scanFull'); await p.until("!document.getElementById('scan').hidden", '扫描结束', 90000); return p.run("document.getElementById('message').textContent"); };
+  // 先等扫描真的开始（或者当场给了提示），再等它结束；不然点完立刻检查，会拿到开始前的空消息
+  const scan = async (quick) => { await click(quick || (await p.run("document.getElementById('scanFull').hidden")) ? '#scan' : '#scanFull'); await p.until("!document.getElementById('progress').hidden || document.getElementById('message').textContent", '扫描开始'); await p.until("document.getElementById('progress').hidden && !document.getElementById('scan').hidden", '扫描结束', 90000); return p.run("document.getElementById('message').textContent"); };
   const confirm = async (yes = true) => { await p.until("document.getElementById('confirm').open", '确认框'); await click(yes ? '#confirmYes' : '#confirm button'); };
 
   const text = (sel) => p.run(`document.querySelector(${JSON.stringify(sel)}).textContent`);

@@ -66,7 +66,7 @@ function demo() {
   s.dailyAt = NOW;
   s.notes[zhou] = tr('聊过 AI 写需求文档，约了年后再聊。');
 
-  const data = { state_999: s, caps: { follow: 15, unfollow: 15 }, capture: true, consent: NOW };
+  const data = { state_999: s, caps: { follow: 15, unfollow: 15 }, capture: true, consent: NOW, hotListId: '1234567890' };
   const none = { addListener() {} };
   const tab = { id: 1, url: 'https://x.com/home', status: 'complete' };
   window.chrome = {
@@ -85,6 +85,10 @@ function demo() {
       post('3', noback[5], '我用一个周末把书房改成了录音棚，总共 860 块', 22, 730, [[12, 86000], [0.5, 91000]]),
       post('4', aze, '别再收藏提示词了，说说我只留下的三条', 3, 288, [[1.5, 6000], [0.1, 16000]]),
     ]) for (const [ago, views] of snaps) await db.savePosts([{ ...p, views }], NOW - ago * h);
+    // 作者往常的帖子：两天以前发的，不进 24 小时榜，只用来算「平时」
+    for (const [uid, list] of [[hippo, [3000, 4200, 5100]], [aze, [900, 1200, 1500]], [noback[3], [20000, 26000, 31000]]])
+      for (const [i, views] of list.entries()) await db.savePosts([{ ...post(`o${uid}-${i}`, uid, '', 50 + i * 30, 10)[0], views }], NOW - (40 + i * 30) * h);
+    await db.savePosts([{ id: 'm1', uid: '999', handle: 'me_demo', name: 'me', avatar: '', blue: false, followers: 1842, text: '', postedAt: NOW - 10 * h, replyToPost: '2', views: 300, likes: 0, reposts: 0, replies: 0, bookmarks: 0 }], NOW);
     for (const [i, age] of [20, 50, 90].entries()) await db.savePosts([{ id: 'r' + i, uid: lin, toMe: '999', text: '', postedAt: NOW - age * h }], NOW);
     await db.savePosts([{ id: '9', uid: zhou, toMe: '999', text: tr('同意，需求文档最怕写给自己看'), postedAt: NOW - 15 * day }], NOW);
   };
@@ -95,7 +99,7 @@ const SHOTS = {
   '2-roster': ['没回关的，<br>都在这儿', '取关了我、没回关我、我没回关、互相关注，四份名单分开看。', `go('roster')`],
   '3-batch': ['批量处理，<br>上限你定', '单次数量和冷却时间自己设，<br>动手前先确认，随时能停。', `go('roster');await t(300);d.getElementById('pick').click();await t(100);d.getElementById('bulk').click()`],
   '4-person': ['每个人，<br>都有来往经过', '哪天关注，哪天走的，<br>再写句只有你看得到的备注。', `[...d.querySelectorAll('.ledger .left button')].find(b=>/老周|Leo/.test(b.textContent)).click()`],
-  '5-hot': ['刷到的帖子，<br>还在涨吗', '只统计你自己刷到的，不是全站。<br>默认不记录，打开才记。', `go('hot')`],
+  '5-hot': ['盯住的号，<br>谁比平时火', '把想盯的号建成 X 列表，翻一遍就知道。<br>只统计你刷到的，不是全站。', `go('hot');await t(300);const s=d.getElementById('hSort');s.value='breakout';s.dispatchEvent(new Event('input'));await t(500);d.getElementById('hListBox').scrollIntoView();await t(200)`],
   '6-stats': ['粉丝涨跌，<br>点开看是谁', '每次扫描记下总数，连成一条线。<br>点某一天，看谁来谁走。', `go('stats');await t(500);d.getElementById('curve').previousElementSibling.scrollIntoView();await t(200)`],
   '7-week': ['一周小结，<br>一张图发出去', '来了几个，走了几个，谁回你最多。<br>走了又回来的人也记着。', `go('stats');await t(500);d.getElementById('weekBox').previousElementSibling.previousElementSibling.scrollIntoView();await t(200)`],
   '8-daily': ['今天的转化率，<br>替你算好', '发帖、回复、曝光、有效曝光，<br>点一下更新，战报文字和图片都有。', `go('stats');await t(500);d.querySelector('.six').scrollIntoView();await t(200)`],
@@ -105,7 +109,7 @@ const EN = {
   '2-roster': ['Not following<br>you back', 'Unfollowed me, don’t follow me, I don’t follow, mutual. Four separate lists.'],
   '3-batch': ['Batches with<br>your limits', 'Set the batch size and cooldown. Confirm first, stop any time.'],
   '4-person': ['A history for<br>every person', 'When they followed, when they left, and a note only you can see.'],
-  '5-hot': ['Is that post<br>still rising?', 'Only posts you have seen, not all of X. Off until you turn it on.'],
+  '5-hot': ['Who is beating<br>their usual?', 'Put the accounts you watch in an X list and read it in one click. Only posts you have seen.'],
   '6-stats': ['Your follower<br>count, by day', 'Each scan saves the total. Pick a day to see who came and who left.'],
   '7-week': ['Your week in<br>one image', 'New followers, unfollows, and who replied to you most. Ready to post.'],
   '8-daily': ['Your daily rate,<br>worked out', 'Posts, replies, views and qualified views.<br>Copy the summary as text or an image.'],

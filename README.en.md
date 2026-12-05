@@ -49,7 +49,7 @@ Until then, install it manually from the release package. Chrome 123 or later is
 | People | Four lists: unfollowed me, don’t follow me, I don’t follow, mutual. Search, verification filter, time-since-follow filter, sorting, batch actions and CSV export |
 | Person | Your history with one person, a private note, follow or unfollow, skip in batch unfollows |
 | Stats | Daily posts, replies, views, net follows, qualified views and rate, with a summary as text or an image. Follower count over time, with who came and left on any day you pick. A 7-day summary image to copy or download. People who left and came back, and how often |
-| Hot | Tracks posts you have seen and estimates whether they are still rising. Can read an X list you choose, rank posts above their author’s usual views, and show only posts you have not replied to. Off by default, and not a ranking of all of X |
+| Hot | Tracks posts you have seen and estimates whether they are still rising. Can read an X list you choose, rank posts above their author’s usual views (“Above usual”), and show only posts you have not replied to. Off by default, and not a ranking of all of X |
 | Settings | Display language, Chinese text for X Analytics, skip list, scan and batch cooldowns, backup and restore, clear local data |
 
 | People | Batch actions |

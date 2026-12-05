@@ -96,7 +96,7 @@ export const EN = {
 
   // 在火
   '还在涨': 'Rising', '快到头了': 'Peaking', '已经过了': 'Faded', '再刷到一次才能判断': 'Needs another view', '{t}前{trend}': '{trend} {t} ago',
-  '刷 X 时记下看到的帖子，只存本机，保留 30 天': 'Save posts I see on X, on this device only, for 30 days', '作者粉丝数': 'Author’s followers', '所有账号': 'All accounts', '和我差不多大的号': 'About my size', '时间': 'Time', '24 小时内': '24 hours', '3 天内': '3 days', '7 天内': '7 days', '曝光最高': 'Most views', '收藏最多': 'Most bookmarks', '涨得最快': 'Fastest', '比作者平时火': 'Above author’s usual', '回复': 'Replies', '回没回过都看': 'Replied or not', '我还没回复的': 'Not replied yet',
+  '刷 X 时记下看到的帖子，只存本机，保留 30 天': 'Save posts I see on X, on this device only, for 30 days', '作者粉丝数': 'Author’s followers', '所有账号': 'All accounts', '和我差不多大的号': 'About my size', '时间': 'Time', '24 小时内': '24 hours', '3 天内': '3 days', '7 天内': '7 days', '曝光最高': 'Most views', '收藏最多': 'Most bookmarks', '涨得最快': 'Fastest', '比平时火': 'Above usual', '回复': 'Replies', '回没回过都看': 'Replied or not', '我还没回复的': 'Not replied yet',
   '盯一个列表': 'Watch a list', '翻一遍': 'Read list', '在 X 上建一个列表，放进你想盯的号，把链接贴在这里。点「翻一遍」会打开这个列表往下翻，最多十几屏，翻到一周前就停，读完回到原来的页面。': 'Make a list on X with the accounts you want to watch and paste its link here. “Read list” opens the list and scrolls up to about 15 screens, stopping at posts a week old, then returns to your page.',
   '贴一个 X 列表的链接，像 x.com/i/lists/123456': 'Paste an X list link, like x.com/i/lists/123456', '先勾选上面的记录开关，再翻列表': 'Tick the box above before reading a list', '先勾选记录开关': 'Turn on saving posts first',
   '正在翻列表': 'Reading list', '打不开这个列表': 'Could not open this list', '翻列表失败：{e}': 'Could not read the list: {e}', '列表翻完了，读到 {n} 条帖子': ({ n }) => `Done. Read ${s(n, 'post')} from the list`,
