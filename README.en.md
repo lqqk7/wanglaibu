@@ -6,7 +6,7 @@
 
 <p>
   <img src="https://img.shields.io/github/manifest-json/v/lqqk7/wanglaibu?label=version&color=C0281B" alt="version">
-  <a href="https://chromewebstore.google.com/detail/flmgdcaippgapkggomckmikjbegcbhcg"><img src="https://img.shields.io/chrome-web-store/v/flmgdcaippgapkggomckmikjbegcbhcg?label=Chrome%20Web%20Store&color=1B55C4" alt="Chrome Web Store"></a>
+  <a href="https://chromewebstore.google.com/detail/omoankipfkdheplfofaffcoiealfffpf"><img src="https://img.shields.io/chrome-web-store/v/omoankipfkdheplfofaffcoiealfffpf?label=Chrome%20Web%20Store&color=1B55C4" alt="Chrome Web Store"></a>
   <a href="https://github.com/lqqk7/wanglaibu/releases"><img src="https://img.shields.io/github/downloads/lqqk7/wanglaibu/total?color=2E7D32" alt="downloads"></a>
   <img src="https://img.shields.io/badge/Chrome-123%2B-1B55C4?logo=googlechrome&logoColor=white" alt="Chrome 123+">
   <img src="https://img.shields.io/badge/Manifest-V3-646A73" alt="Manifest V3">
@@ -26,7 +26,7 @@
 
 ## Install
 
-Install it from the **Chrome Web Store**: [Wanglaibu](https://chromewebstore.google.com/detail/flmgdcaippgapkggomckmikjbegcbhcg). Click “Add to Chrome” and it updates automatically. Then sign in to [x.com](https://x.com), click the extension icon to open the side panel, read “Terms and data use”, click “Agree and start” and start a scan.
+Install it from the **Chrome Web Store**: [Wanglaibu](https://chromewebstore.google.com/detail/omoankipfkdheplfofaffcoiealfffpf). Click “Add to Chrome” and it updates automatically. Then sign in to [x.com](https://x.com), click the extension icon to open the side panel, read “Terms and data use”, click “Agree and start” and start a scan.
 
 Store updates go through review and may arrive a few days after a GitHub release. To get a new version sooner, install it manually from the release package. Chrome 123 or later is required.
 

@@ -6,7 +6,7 @@
 
 <p>
   <img src="https://img.shields.io/github/manifest-json/v/lqqk7/wanglaibu?label=version&color=C0281B" alt="version">
-  <a href="https://chromewebstore.google.com/detail/flmgdcaippgapkggomckmikjbegcbhcg"><img src="https://img.shields.io/chrome-web-store/v/flmgdcaippgapkggomckmikjbegcbhcg?label=Chrome%20%E5%BA%94%E7%94%A8%E5%95%86%E5%BA%97&color=1B55C4" alt="Chrome 应用商店"></a>
+  <a href="https://chromewebstore.google.com/detail/omoankipfkdheplfofaffcoiealfffpf"><img src="https://img.shields.io/chrome-web-store/v/omoankipfkdheplfofaffcoiealfffpf?label=Chrome%20%E5%BA%94%E7%94%A8%E5%95%86%E5%BA%97&color=1B55C4" alt="Chrome 应用商店"></a>
   <a href="https://github.com/lqqk7/wanglaibu/releases"><img src="https://img.shields.io/github/downloads/lqqk7/wanglaibu/total?color=2E7D32" alt="downloads"></a>
   <img src="https://img.shields.io/badge/Chrome-123%2B-1B55C4?logo=googlechrome&logoColor=white" alt="Chrome 123+">
   <img src="https://img.shields.io/badge/Manifest-V3-646A73" alt="Manifest V3">
@@ -26,7 +26,7 @@
 
 ## 安装
 
-推荐从 **Chrome 应用商店**安装：[往来簿](https://chromewebstore.google.com/detail/flmgdcaippgapkggomckmikjbegcbhcg)。点击「添加至 Chrome」即可，之后自动更新。安装后登录 [x.com](https://x.com)，点击扩展图标打开侧边栏，阅读使用条款与数据说明，点击「同意并开始使用」，然后开始扫描。
+推荐从 **Chrome 应用商店**安装：[往来簿](https://chromewebstore.google.com/detail/omoankipfkdheplfofaffcoiealfffpf)。点击「添加至 Chrome」即可，之后自动更新。安装后登录 [x.com](https://x.com)，点击扩展图标打开侧边栏，阅读使用条款与数据说明，点击「同意并开始使用」，然后开始扫描。
 
 商店版需经审核才会更新，可能比 GitHub 上的最新版本晚几天。如需提前使用新版本，可以下载安装包手动安装，需要 Chrome 123 或更高版本：
 
