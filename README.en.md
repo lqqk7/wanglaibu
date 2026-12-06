@@ -26,7 +26,15 @@
 
 ## Install
 
-Install it from the **Chrome Web Store**: [Wanglaibu](https://chromewebstore.google.com/detail/omoankipfkdheplfofaffcoiealfffpf). Click “Add to Chrome” and it updates automatically. Then sign in to [x.com](https://x.com), click the extension icon to open the side panel, read “Terms and data use”, click “Agree and start” and start a scan.
+### From the Chrome Web Store (recommended)
+
+1. Open [Wanglaibu in the Chrome Web Store](https://chromewebstore.google.com/detail/omoankipfkdheplfofaffcoiealfffpf) and click “Add to Chrome”. The store version updates automatically.
+2. Sign in to [x.com](https://x.com), then click the extension icon in the browser toolbar to open the side panel.
+3. Read “Terms and data use”, click “Agree and start”, then start a scan.
+
+> An earlier store listing has been unpublished and will not be updated. If Wanglaibu shows the ID `flmgdcaippgapkggomckmikjbegcbhcg` in `chrome://extensions`, you have the old listing. Export a backup in its Settings, install the version above, restore the backup there, then remove the old one.
+
+### Manual install
 
 Store updates go through review and may arrive a few days after a GitHub release. To get a new version sooner, install it manually from the release package. Chrome 123 or later is required.
 

@@ -26,7 +26,15 @@
 
 ## 安装
 
-推荐从 **Chrome 应用商店**安装：[往来簿](https://chromewebstore.google.com/detail/omoankipfkdheplfofaffcoiealfffpf)。点击「添加至 Chrome」即可，之后自动更新。安装后登录 [x.com](https://x.com)，点击扩展图标打开侧边栏，阅读使用条款与数据说明，点击「同意并开始使用」，然后开始扫描。
+### 从 Chrome 应用商店安装（推荐）
+
+1. 打开[往来簿的商店页面](https://chromewebstore.google.com/detail/omoankipfkdheplfofaffcoiealfffpf)，点击「添加至 Chrome」。商店版会自动更新。
+2. 登录 [x.com](https://x.com)，点击浏览器工具栏的扩展图标打开侧边栏。
+3. 阅读使用条款与数据说明，点击「同意并开始使用」，然后开始扫描。
+
+> 往来簿在商店有过一个旧条目，现已停止发布，不再更新。在 `chrome://extensions` 中，如果往来簿的 ID 是 `flmgdcaippgapkggomckmikjbegcbhcg`，说明装的是旧条目：请先在设置页导出备份，安装上面的新版后从备份恢复，再移除旧版。
+
+### 手动安装
 
 商店版需经审核才会更新，可能比 GitHub 上的最新版本晚几天。如需提前使用新版本，可以下载安装包手动安装，需要 Chrome 123 或更高版本：
 
