@@ -72,9 +72,9 @@ Store updates go through review and may arrive a few days after a GitHub release
 | --- | --- |
 | ![Follower count](store/en/6-stats.png) | ![Weekly summary](store/en/7-week.png) |
 
-| Daily numbers |
-| --- |
-| ![Daily numbers](store/en/8-daily.png) |
+| Daily numbers | Reply context |
+| --- | --- |
+| ![Daily numbers](store/en/8-daily.png) | ![Reply context on Notifications](store/en/9-reply.png) |
 
 Accounts, posts and numbers in the screenshots are samples.
 
