@@ -8,10 +8,10 @@
 
   async function syncAllow() {
     if (gone()) return;
-    const { consent, capture } = await chrome.storage.local.get(['consent', 'capture']);
-    toPage({ type: 'allow', agreed: !!consent, capture: !!capture });
+    const { consent, capture, replyCtx } = await chrome.storage.local.get(['consent', 'capture', 'replyCtx']);
+    toPage({ type: 'allow', agreed: !!consent, capture: !!capture, ctx: !!replyCtx });
   }
-  chrome.storage.onChanged.addListener((c, area) => area === 'local' && (c.consent || c.capture) && syncAllow());
+  chrome.storage.onChanged.addListener((c, area) => area === 'local' && (c.consent || c.capture || c.replyCtx) && syncAllow());
 
   // 每个指令一条连接；面板关掉，连接断开，扫描随之停止
   chrome.runtime.onConnect.addListener((port) => {

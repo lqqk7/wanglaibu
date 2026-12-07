@@ -2,7 +2,7 @@
 (() => {
   if (window.__wanglaibuLoaded) return;
   window.__wanglaibuLoaded = true;
-  const { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned } = globalThis.__wanglaibuParse;
+  const { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery } = globalThis.__wanglaibuParse;
 
   // X 网页版对所有访客公开的固定值，不是谁的私钥；抓到页面自己用的就换成那个
   let bearer = 'Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
@@ -18,6 +18,13 @@
   let job = null; // 当前扫描的 { reqId, stop }
   const fed = new Set(); // 这个页面打开后记下的帖子，翻列表时报数
   let fedNewest = Infinity; // 最近一页里最新那条的发帖时间
+  // 通知页的回复上下文：只在这个页面的内存里，不保存
+  let ctxOn = false;
+  const ctxPosts = new Map(); // 帖子编号 → 精简的帖子；null 是取过但看不到
+  const ctxAsked = new Set(); // 通知页上等着补上下文的回复
+  const ctxWant = new Set(); // 要向 X 取的帖子
+  const ctxFailed = new Set();
+  let ctxTimer = null, ctxBusy = false, ctxQuery, ctxPausedUntil = 0; // 取帖限流单独算，不耽误扫描
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const cookie = (k) => document.cookie.match(new RegExp('(?:^|; )' + k + '=([^;]+)'))?.[1] || '';
@@ -46,7 +53,9 @@
       if (u && u.id === viewerId()) counts = { followers: u.followers, following: u.following };
     } else if (op === 'accountOverviewDailyQuery') {
       overview = parseOverview(body(), JSON.parse(new URL(url, location.origin).searchParams.get('variables') || '{}')) || overview;
-    } else if (capture && FEEDS.has(op)) {
+    } else if (FEEDS.has(op) || op === 'NotificationsTimeline') {
+      if (ctxOn) for (const p of parsePosts(body())) remember(p);
+      if (!capture || !FEEDS.has(op)) return;
       const me = viewerId();
       const posts = parsePosts(body()).map(({ replyTo, ...p }) => (me && replyTo === me ? { ...p, toMe: me } : p));
       for (const p of posts) fed.add(p.id);
@@ -94,13 +103,70 @@
     }
   }
 
-  async function queryId(op) {
+  async function queryInfo(op) {
     for (const s of document.querySelectorAll('script[src*="client-web"]')) {
-      const js = await rawFetch(s.src).then((r) => r.text()).catch(() => '');
-      const m = js.match(new RegExp(`queryId:"([^"]+)",operationName:"${op}"`));
-      if (m) return m[1];
+      const q = findQuery(await rawFetch(s.src).then((r) => r.text()).catch(() => ''), op);
+      if (q) return q;
     }
     return null;
+  }
+  const queryId = async (op) => (await queryInfo(op))?.id || null;
+
+  // ---------- 回复上下文 ----------
+  const slim = (p) => p && { id: p.id, uid: p.uid, handle: p.handle, name: p.name, text: p.text.slice(0, 300), postedAt: p.postedAt, replyToPost: p.replyToPost };
+  function remember(p) {
+    ctxPosts.delete(p.id);
+    ctxPosts.set(p.id, slim(p));
+    if (ctxPosts.size > 3000) ctxPosts.delete(ctxPosts.keys().next().value);
+  }
+  function want(id) {
+    if (ctxFailed.has(id)) return false;
+    ctxWant.add(id);
+    ctxTimer ||= setTimeout(flushCtx, 300);
+    return true;
+  }
+  // 往上找两层：回复的是哪条，那条又回的是哪条。缺的先去取，取回来再报
+  function resolveCtx() {
+    const items = [];
+    for (const id of ctxAsked) {
+      const r = ctxPosts.get(id);
+      const parent = r?.replyToPost && ctxPosts.get(r.replyToPost);
+      const gp = parent?.replyToPost && ctxPosts.get(parent.replyToPost);
+      const missing = r === undefined ? id : r && r.replyToPost && parent === undefined ? r.replyToPost : parent?.replyToPost && gp === undefined ? parent.replyToPost : null;
+      if (missing && want(missing)) continue;
+      ctxAsked.delete(id);
+      items.push(r?.replyToPost && !missing ? { id, parent: parent || null, gp: gp || null } : { id, none: true }); // none：不是回复，或者取不到
+    }
+    if (items.length) send('ctx', { items });
+  }
+  async function flushCtx() {
+    ctxTimer = null;
+    if (ctxBusy || !ctxOn || !ctxWant.size) return;
+    if (Date.now() < ctxPausedUntil) { ctxTimer = setTimeout(flushCtx, ctxPausedUntil - Date.now()); return; }
+    ctxBusy = true;
+    const ids = [...ctxWant].slice(0, 50);
+    for (const id of ids) ctxWant.delete(id);
+    try {
+      if (ctxQuery === undefined) ctxQuery = await queryInfo('TweetResultsByRestIds');
+      if (!ctxQuery) throw new Error('no query');
+      const vars = { tweetIds: ids, withCommunity: false, includePromotedContent: false, withVoice: false };
+      const features = Object.fromEntries(ctxQuery.features.map((k) => [k, true]));
+      const res = await rawFetch(`/i/api/graphql/${ctxQuery.id}/TweetResultsByRestIds?variables=${encodeURIComponent(JSON.stringify(vars))}&features=${encodeURIComponent(JSON.stringify(features))}`, { credentials: 'include', headers: headers() });
+      if (res.status === 429) { const t = Number(res.headers.get('x-rate-limit-reset')) * 1000; ctxPausedUntil = t > Date.now() ? Math.min(t + 2000, Date.now() + 16 * 60e3) : Date.now() + 60e3; for (const id of ids) ctxWant.add(id); }
+      else if (!res.ok) throw new Error(res.status);
+      else {
+        const got = parseByIds(await res.json().catch(() => null));
+        if (!ctxOn) return;
+        for (const p of got) if (p) remember(p);
+        for (const id of ids) if (!ctxPosts.has(id)) ctxPosts.set(id, null); // 删了、锁了或者看不到
+      }
+    } catch {
+      for (const id of ids) ctxFailed.add(id);
+    } finally {
+      ctxBusy = false;
+    }
+    resolveCtx();
+    if (ctxWant.size) ctxTimer ||= setTimeout(flushCtx, 1000);
   }
 
   // 直接翻页读「正在关注」
@@ -243,10 +309,17 @@
   };
   window.addEventListener('message', async (e) => {
     const d = e.data;
-    if (e.source !== window || d?.from !== 'wanglaibu-content') return;
+    if (e.source !== window) return;
+    if (d?.from === 'wanglaibu-ctx' && d.type === 'need' && ctxOn && Array.isArray(d.ids)) {
+      for (const id of d.ids.slice(0, 100)) if (/^\d{1,25}$/.test(id)) ctxAsked.add(id);
+      return resolveCtx();
+    }
+    if (d?.from !== 'wanglaibu-content') return;
     if (d.type === 'allow') {
       agreed = !!d.agreed;
       capture = agreed && !!d.capture;
+      ctxOn = agreed && !!d.ctx;
+      if (!ctxOn) { ctxPosts.clear(); ctxAsked.clear(); ctxWant.clear(); ctxFailed.clear(); }
       for (const f of early.splice(0)) gate(f);
       if (!agreed) { overview = null; for (const list of Object.values(seen)) list.clear(); }
     } else if (d.type === 'stop') { if (job?.reqId === d.reqId) job.stop = true; }

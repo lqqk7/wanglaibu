@@ -18,17 +18,18 @@ const people = new Map();
 for (let i = 1; i <= 120; i++) people.set(i, { iFollow: i <= 70, followsMe: i > 20, blue: i % 3 === 0, bio: i === 1 ? '<img src=x onerror=alert(1)>' : '简介' });
 people.get(3).name = '徐老师的AI工具铺｜Agent 实战与 AI 落地，名字特别特别长';
 // 1-20 未回关我；21-70 互关；71-120 我未回关
-const calls = { destroy: [], create: [], direct404: 0, fans: 0, limited: 0, list: [] };
+const calls = { destroy: [], create: [], direct404: 0, fans: 0, limited: 0, list: [], byIds: [] };
 let failNext = null;
 let noPremium = false;
 const page = `<!doctype html><title>X</title><body style="margin:0"><a data-testid="AppTabBar_Profile_Link" href="/me_test">我</a>
 <div data-testid="primaryColumn"><section><div id="list"></div></section></div><script src="/client-web/main.js"></script>`;
 // 真实的 X 把登录账号自己的资料写在网页里，粉丝页不再单独请求
 const initial = () => `<script>window.__INITIAL_STATE__=${JSON.stringify({ entities: { users: { entities: { [ME]: { id_str: ME, followers_count: [...people.values()].filter((p) => p.followsMe).length, friends_count: [...people.values()].filter((p) => p.iFollow).length } } } } })};</script>`;
-const main = `/* queryId:"QF",operationName:"Following" queryId:"QR",operationName:"Followers" */
+const main = `/* queryId:"QF",operationName:"Following" queryId:"QR",operationName:"Followers" queryId:"QB",operationName:"TweetResultsByRestIds",operationType:"query",metadata:{featureSwitches:["f_one","f_two"],fieldToggles:[]} */
 const get=(op,v)=>new Promise(r=>{const x=new XMLHttpRequest();x.open('GET','/i/api/graphql/Q/'+op+'?variables='+encodeURIComponent(JSON.stringify(v)));x.setRequestHeader('authorization','Bearer page');x.setRequestHeader('x-client-transaction-id','t');x.onload=()=>r(x.status===200?JSON.parse(x.responseText):null);x.send()});
 const tab=location.pathname.split('/')[2];
 if(location.pathname==='/home') get('HomeTimeline',{});
+if(location.pathname.startsWith('/notifications')) get('NotificationsTimeline',{}).then(()=>{document.getElementById('list').innerHTML=[['11','好呀'],['21','对的'],['31','早']].map(a=>'<article data-testid="tweet"><div>回复 @me_test</div><a href="/u/status/'+a[0]+'"><time>1</time></a><div data-testid="tweetText">'+a[1]+'</div></article>').join('')});
 if(location.pathname.startsWith('/i/lists/')){let n=0,busy=false;const more=async()=>{if(busy)return;busy=true;await get('ListLatestTweetsTimeline',{listId:location.pathname.split('/')[3],n:n++});const d=document.createElement('div');d.style.height='3000px';document.getElementById('list').append(d);busy=false};more();addEventListener('scroll',()=>{if(innerHeight+scrollY>document.documentElement.scrollHeight-200)more()})}
 if(location.pathname==='/i/account_analytics'){const D=864e5,to=(Math.floor(Date.now()/D)+1)*D;get('accountOverviewDailyQuery',{current_from:to-7*D,current_to:to})}
 if(location.pathname==='/i/jf/creators/original_content_rewards') setTimeout(()=>{document.querySelector('section').innerHTML='<div><p>至少有 500 名已验证粉丝</p><div><p>120</p></div></div><div><p>过去 90 天内，累积至少 50 万次已验证首页时间线曝光</p><div><p>6.4K</p></div></div>'},300);
@@ -73,6 +74,19 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
       [post(604, a, { views: 250 }), post(700, user(ME), { views: 30, text: '我的回复', legacy: { in_reply_to_status_id_str: '601', in_reply_to_user_id_str: '4' } })],
       [post(605, a, { views: 80, at: Date.now() - 10 * 864e5 })], [post(606, a, { views: 80, at: Date.now() - 11 * 864e5 })]]; // 一周前的那页读完就该停
     return json(feed(pages[vars.n] || []));
+  }
+  // 通知页的回复上下文：11 回我的 10，10 回 user4 的 9；21 回的 20 删了；31 不是回复
+  const ctxPost = (id) => ({
+    9: post(9, user(4), { text: 'Kimi K3 上线了，长文实测' }),
+    10: post(10, user(ME), { text: '@user4 有空一起测一下新版？', legacy: { in_reply_to_status_id_str: '9', in_reply_to_user_id_str: '4' } }),
+    11: post(11, user(7), { text: '@user999 好呀', legacy: { in_reply_to_status_id_str: '10', in_reply_to_user_id_str: ME } }),
+    21: post(21, user(8), { text: '@user999 对的', legacy: { in_reply_to_status_id_str: '20', in_reply_to_user_id_str: ME } }),
+    31: post(31, user(9), { text: '@user999 早' }),
+  })[id];
+  if (op === 'NotificationsTimeline') return json(feed([ctxPost(11), ctxPost(31)]));
+  if (op === 'TweetResultsByRestIds') {
+    calls.byIds.push([...vars.tweetIds].sort().join() + '|' + Object.keys(JSON.parse(u.searchParams.get('features') || '{}')).join());
+    return json({ data: { tweetResult: vars.tweetIds.map((i) => (ctxPost(i) ? { result: ctxPost(i) } : {})) } });
   }
   if (op === 'HomeTimeline') return json(feed([post(501, user(1, { followers: 800 }), { views: 12000, text: '小号爆款' }), post(502, user(2, { followers: 900000 }), { views: 90000, text: '大号帖子' })], [post(503, user(3))]));
   if (/friendships/.test(u.pathname)) {
@@ -687,6 +701,31 @@ try {
   await p.run("document.querySelector('#view-settings > :last-child a').scrollIntoView()");
   await p.shot('8-设置底');
   step('X 分析页汉化：只换分析页，开关当场生效，关掉还原；反馈邮箱');
+
+  // 通知页回复上下文：默认关；打开后往上找两层，删了的说看不到，不是回复的不加；关掉就撤
+  await x.run("location.href='/notifications/mentions'");
+  await x.until("document.querySelectorAll('article').length === 3", '通知页', 10000);
+  await sleep(800);
+  assert.equal(await x.run("document.querySelectorAll('[data-wlb-ctx]').length"), 0, '默认不该显示');
+  assert.equal(calls.byIds.length, 0, '默认不该取帖');
+  assert.equal(await p.run("document.getElementById('replyCtx').checked"), false);
+  await click('#replyCtx');
+  const box = (i) => `document.querySelector('a[href="/u/status/${i}"]').closest('article').querySelector('[data-wlb-ctx]')`;
+  await x.until(`${box(11)} && ${box(21)}`, '补上下文', 10000);
+  assert.match(await x.run(`${box(11)}.textContent`), /^↪ 回的是你说的：「有空一起测一下新版？」 · .+你当时回的是 @user4：「Kimi K3 上线了，长文实测」 · /);
+  assert.equal(await x.run(`${box(11)}.querySelector('a').getAttribute('href')`), '/user999/status/10');
+  assert.equal(await x.run(`${box(21)}.textContent`), '↪ 回的那条看不到了，可能删了或者设了保护');
+  assert.equal(await x.run(`${box(31)}`), null, '不是回复的不加');
+  assert.ok(await x.run(`${box(11)}.nextElementSibling.dataset.testid === 'tweetText'`));
+  assert.deepEqual(calls.byIds, ['11,21,31|f_one,f_two', '10,20|f_one,f_two', '9|f_one,f_two'], '页面打开后才开：回复本身也要取');
+  calls.byIds = [];
+  await x.run("window.__old = 1; location.reload()");
+  await x.until(`!window.__old && document.querySelectorAll('article').length === 3 && ${box(11)} && ${box(21)}`, '重开后补上下文', 10000);
+  assert.deepEqual(calls.byIds, ['10,21|f_one,f_two', '20,9|f_one,f_two'], '通知接口里有的回复不再取');
+  assert.equal(await x.run("document.querySelectorAll('[data-wlb-ctx]').length"), 2);
+  await click('#replyCtx');
+  await x.until("!document.querySelector('[data-wlb-ctx]')", '关掉就撤', 5000);
+  step('通知页回复上下文：默认关，打开后补两层、删了的说看不到，关掉就撤');
 
   // 切到英文：当场生效，各页不剩中文，窄屏也放得下
   const setLang = (v) => p.run(`(()=>{const b=document.getElementById('lang');b.value='${v}';b.dispatchEvent(new Event('change'))})()`);

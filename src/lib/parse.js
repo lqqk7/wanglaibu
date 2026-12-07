@@ -145,5 +145,19 @@
   // 创作者页上一格文字，是不是「90 天内 50 万次曝光」那条。粉丝数那条不算
   const isEarned = (text) => /曝光|impression|\b90\b/i.test(text);
 
-  globalThis.__wanglaibuParse = { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned };
+  // 按编号批量取帖（TweetResultsByRestIds）的返回。删了、锁了、看不到的那条给 null
+  function parseByIds(json) {
+    return (Array.isArray(json?.data?.tweetResult) ? json.data.tweetResult : []).map((x) => normPost(x?.result));
+  }
+
+  // X 网页脚本里某个接口的编号和它要的开关名
+  function findQuery(js, op) {
+    const m = String(js).match(new RegExp(`queryId:"([^"]+)",operationName:"${op}"[^}]*?featureSwitches:\\[([^\\]]*)\\]`)) || String(js).match(new RegExp(`queryId:"([^"]+)",operationName:"${op}"`));
+    return m ? { id: m[1], features: (m[2] || '').replace(/"/g, '').split(',').filter(Boolean) } : null;
+  }
+
+  // 回复正文开头 X 自动带上的一串 @，显示上下文时去掉
+  const stripMentions = (text) => String(text).replace(/^(@\w+\s+)+/, '').trim();
+
+  globalThis.__wanglaibuParse = { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions };
 })();

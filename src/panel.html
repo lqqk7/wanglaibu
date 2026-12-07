@@ -25,7 +25,7 @@
         <p><strong>刷到的帖子和收到的回复：</strong>默认不记，在「在火」里打开才记。</p>
       </div>
       <h2 class="band">数据用途</h2>
-      <div class="block"><p>只用来显示名单、关注变化、来往经过、每日数据和帖子热度。扫描、更新数据、翻列表、关注和取关时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。</p></div>
+      <div class="block"><p>只用来显示名单、关注变化、来往经过、每日数据、帖子热度和回复上下文。扫描、更新数据、翻列表、关注和取关，以及在通知页补回复上下文时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。</p></div>
       <h2 class="band">数据存放</h2>
       <div class="block"><p>数据只存在你的本地浏览器，不传给开发者，也不给第三方。在设置里点「清空本机数据」，会全部删除并撤回同意。</p></div>
       <h2 class="band">使用风险</h2>
@@ -116,6 +116,8 @@
       <div class="block"><select id="lang" aria-label="界面语言"><option value="auto">跟随浏览器</option><option value="zh">简体中文</option><option value="en">English</option></select></div>
       <h2 class="band">X 分析页</h2>
       <div class="block"><label class="check"><input type="checkbox" id="analyticsZh" aria-describedby="analyticsNote"> 把 X 自带的分析页显示成中文</label><p id="analyticsNote">只换页面上的文字，不改数字。X 改版后可能有漏翻。</p></div>
+      <h2 class="band">通知页</h2>
+      <div class="block"><label class="check"><input type="checkbox" id="replyCtx" aria-describedby="replyCtxNote"> 在通知页显示每条回复回的是哪条帖子</label><p id="replyCtxNote">别人隔了很久回你一句，看不出在接哪句话时用。打开后，往来簿会向 X 读取被回复的帖子，往上找两层，只在当前页面临时记着，不保存。</p></div>
       <h2 class="band">批量取关时跳过</h2>
       <ul id="kept" class="sheet"></ul>
       <h2 class="band">扫描</h2>

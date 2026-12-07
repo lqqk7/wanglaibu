@@ -864,6 +864,7 @@ $('pNote').oninput = () => {
 for (const id of ['hSize', 'hHours', 'hSort', 'hReply']) $(id).oninput = renderHot;
 $('hListGo').onclick = refreshList;
 $('analyticsZh').onchange = (e) => store.set({ analyticsZh: e.target.checked });
+$('replyCtx').onchange = (e) => store.set({ replyCtx: e.target.checked });
 $('capture').onchange = (e) => store.set({ capture: e.target.checked }).then(renderHot);
 $('dailyGet').onclick = updateDaily;
 $('dailyCopy').onclick = async () => {
@@ -936,6 +937,7 @@ store.onChanged.addListener((c) => {
     connect();
   }
   if (c.analyticsZh) $('analyticsZh').checked = !!c.analyticsZh.newValue;
+  if (c.replyCtx) $('replyCtx').checked = !!c.replyCtx.newValue;
   if (c.cool) cool = c.cool.newValue ?? R.COOL_DEFAULT;
   if (c.scanCool) scanCool = c.scanCool.newValue ?? R.SCAN_COOL_DEFAULT;
   if (me && c[scanKey()]) lastScan = c[scanKey()].newValue || null;
@@ -947,7 +949,7 @@ chrome.tabs.onActivated.addListener(connect);
 chrome.tabs.onUpdated.addListener((_, c, t) => c.status === 'complete' && t.url?.startsWith('https://x.com/') && connect());
 chrome.tabs.onRemoved.addListener(connect);
 db.prune().catch(console.error);
-const saved = await store.get(['caps', 'cool', 'scanCool', 'consent', 'lang', 'analyticsZh']);
+const saved = await store.get(['caps', 'cool', 'scanCool', 'consent', 'lang', 'analyticsZh', 'replyCtx']);
 agreed = !!saved.consent;
 useLang(saved.lang);
 document.body.hidden = false;
@@ -956,5 +958,6 @@ cool = saved.cool ?? R.COOL_DEFAULT;
 scanCool = saved.scanCool ?? R.SCAN_COOL_DEFAULT;
 store.remove('blue'); // 旧版会记住蓝 V 筛选
 $('analyticsZh').checked = !!saved.analyticsZh;
+$('replyCtx').checked = !!saved.replyCtx;
 go('today');
 connect();

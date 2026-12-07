@@ -7,7 +7,7 @@ import * as B from '../src/lib/backup.js';
 import { addSnap, hotPosts, trend } from '../src/lib/heat.js';
 import { user, userPage, post, feed } from './fixtures.mjs';
 
-const { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned } = globalThis.__wanglaibuParse;
+const { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions } = globalThis.__wanglaibuParse;
 const U = (id, o) => normUser(user(id, o));
 const full = (now) => ({ complete: true, now });
 const types = (s) => s.events.map((e) => e.type + e.id);
@@ -309,13 +309,13 @@ test('转化率：两次记录之间的有效曝光 ÷ 同期曝光，缺一天�
 test('备份：能原样恢复，带不走限速和同意，坏文件不收', () => {
   let s = R.applyFollowers(R.emptyState(), [U(1, { followsMe: true, blue: true })], full(1));
   s = { ...s, notes: { 1: '备注' }, counts: { followers: 1, following: 2 }, history: [{ at: 1, n: 1 }], gap: 0, daily: { '2026-12-01': { posts: 1, replies: 2, views: 3, blue: null, in: 4, out: 5 } }, dailyAt: 7, marks: [{ at: 1, n: 2, views: 3 }], lost: { 5: { at: 3, confirmed: false } } };
-  const saved = { state_9: s, caps: { follow: 999, unfollow: 5 }, cool: 10, scanCool: 9999, scan_9: { at: 1, quick: true }, lang: 'en', blue: 'yes', consent: 1, capture: true, cool_9: 5, actions_9: [1], hotListId: '123456' };
+  const saved = { state_9: s, caps: { follow: 999, unfollow: 5 }, cool: 10, scanCool: 9999, scan_9: { at: 1, quick: true }, lang: 'en', blue: 'yes', consent: 1, capture: true, cool_9: 5, actions_9: [1], hotListId: '123456', replyCtx: true };
   const p = { id: '7', uid: '1', handle: 'user1', name: 'x', text: '帖', postedAt: 1, seenAt: 2, views: 3, replyToPost: '6', snaps: [{ t: 2, v: 3 }, { t: 'x' }] };
   const file = B.make(saved, [p], [{ id: '8', me: '9', uid: '1', at: 4 }], 100);
   assert.doesNotMatch(JSON.stringify(file), /consent|capture|actions_|cool_|scan_/);
   const d = B.read(JSON.stringify(file));
   assert.deepEqual(d.accounts['9'], JSON.parse(JSON.stringify(s)));
-  assert.deepEqual(d.settings, { caps: { follow: R.CAP_MAX, unfollow: 5 }, cool: 10, scanCool: R.COOL_MAX, lang: 'en', hotListId: '123456' });
+  assert.deepEqual(d.settings, { caps: { follow: R.CAP_MAX, unfollow: 5 }, cool: 10, scanCool: R.COOL_MAX, lang: 'en', replyCtx: true, hotListId: '123456' });
   assert.deepEqual([d.posts[0].snaps, d.posts[0].replyToPost, d.replies.length], [[{ t: 2, v: 3 }], '6', 1]);
   for (const bad of ['', '[]', 'null', '{"app":"别的"}', '{"app":"wanglaibu","version":1,"accounts":{"x":{}}}']) assert.equal(B.read(bad), null);
   const evil = B.read('{"app":"wanglaibu","version":1,"accounts":{"9":{"users":{"__proto__":{"handle":"a"},"1":{"handle":"../x"},"2":{"handle":"ok","avatar":"https://evil.com/a.png","followers":"9"}},"events":[{"id":"1","at":"x","type":"in"},null],"known":"abc","followingIds":[{}]}}}').accounts['9'];
@@ -349,4 +349,19 @@ test('扫描冷却：扫完两种都要等；快速扫描后人数对不上，�
   assert.equal(R.scanWait({ at: 0, quick: false }, 15, false, 5 * min, -1), 10 * min);
   assert.deepEqual([[15, 15 * min], [0, 1]].map(([m, now]) => R.scanWait({ at: 0, quick: false }, m, true, now)), [0, 0]);
   assert.equal(R.cleanCool('', R.SCAN_COOL_DEFAULT), 15);
+});
+
+test('回复上下文：按编号取帖，删了的给 null；接口编号和开关名；去掉开头的 @', () => {
+  const a = user(4, { handle: 'alice' });
+  const reply = post(11, a, { text: '@me_test @bob 好呀', legacy: { in_reply_to_status_id_str: '10', in_reply_to_user_id_str: '999' } });
+  const got = parseByIds({ data: { tweetResult: [{ result: reply }, {}, { result: { __typename: 'TweetTombstone' } }, { result: { __typename: 'TweetWithVisibilityResults', tweet: post(12, a) } }] } });
+  assert.deepEqual(got.map((p) => p?.id ?? null), ['11', null, null, '12']);
+  assert.equal(got[0].replyToPost, '10');
+  assert.equal(got[0].handle, 'alice');
+  assert.deepEqual(parseByIds(null), []);
+  const js = 'e.exports={queryId:"QB",operationName:"TweetResultsByRestIds",operationType:"query",metadata:{featureSwitches:["a_b","c"],fieldToggles:["x"]}}';
+  assert.deepEqual(findQuery(js, 'TweetResultsByRestIds'), { id: 'QB', features: ['a_b', 'c'] });
+  assert.deepEqual(findQuery('queryId:"QF",operationName:"Following"', 'Following'), { id: 'QF', features: [] });
+  assert.equal(findQuery(js, 'Followers'), null);
+  assert.equal(stripMentions('@me_test @bob 好呀 @carol'), '好呀 @carol');
 });
