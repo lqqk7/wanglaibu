@@ -130,6 +130,22 @@ export function afterAction(prev, id, action, now) {
   return s;
 }
 
+// 在 X 页面上（时间线的关注按钮）做的关注，记进名册。名册里没有的人先补上资料
+export function absorb(prev, list, now) {
+  let s = prev;
+  for (const e of list) {
+    if (!/^\d+$/.test(e?.id) || !['follow', 'unfollow'].includes(e.action)) continue;
+    if (e.user?.id === e.id && !s.users[e.id]) {
+      s = structuredClone(s);
+      const { at, ...u } = e.user;
+      s.users[e.id] = u;
+      s.met[e.id] ??= e.at || now;
+    }
+    s = afterAction(s, e.id, e.action, e.at || now);
+  }
+  return s;
+}
+
 export const isRestricted = (u) => ['fake_account', 'timeout'].includes(u?.notice);
 
 export function lists(s) {

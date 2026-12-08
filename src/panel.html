@@ -10,6 +10,7 @@
 <body hidden>
   <div id="status">
     <div id="progress" hidden><progress id="bar" aria-label="进度"></progress><span id="progressText"></span><button type="button" id="stop">停止</button><p id="hold" hidden>扫描时让这个 X 页面一直露在屏幕上：别切标签页，别最小化窗口，也别关侧边栏。</p></div>
+    <div id="idle" hidden><span id="idleText" role="status"></span><button type="button" id="idleStop">停止挂机</button></div>
     <p id="message" role="status"></p>
   </div>
 
@@ -112,25 +113,72 @@
 
     <section id="view-settings" hidden>
       <header class="top"><h1 tabindex="-1">设置</h1></header>
-      <h2 class="band">语言（Language）</h2>
-      <div class="block"><select id="lang" aria-label="界面语言"><option value="auto">跟随浏览器</option><option value="zh">简体中文</option><option value="en">English</option></select></div>
-      <h2 class="band">X 分析页</h2>
-      <div class="block"><label class="check"><input type="checkbox" id="analyticsZh" aria-describedby="analyticsNote"> 把 X 自带的分析页显示成中文</label><p id="analyticsNote">只换页面上的文字，不改数字。X 改版后可能有漏翻。</p></div>
-      <h2 class="band">通知页</h2>
-      <div class="block"><label class="check"><input type="checkbox" id="replyCtx" aria-describedby="replyCtxNote"> 在通知页显示每条回复回的是哪条帖子</label><p id="replyCtxNote">别人隔了很久回你一句，看不出在接哪句话时用。打开后，往来簿会向 X 读取被回复的帖子，往上找两层，只在当前页面临时记着，不保存。</p></div>
-      <h2 class="band">批量取关时跳过</h2>
-      <ul id="kept" class="sheet"></ul>
-      <h2 class="band">扫描</h2>
-      <div class="block"><p><label>扫描冷却时间 <input type="number" id="scanCool" min="0" max="1440" step="1" inputmode="numeric" aria-describedby="scanCoolNote"> 分钟</label></p><p id="scanCoolNote"><strong>默认 15 分钟，不建议改得太低，容易触发 X 限速。</strong><br>扫完开始倒计时，结束前不能再扫。只有快速扫描后人数对不上，才能马上接一次完整扫描。填 0 就不冷却，改了马上生效。</p><p>X 每 15 分钟只让读一定页数。扫得太勤，扫到一半会停下来等，往来簿会自动接着扫。</p></div>
-      <h2 class="band">批量操作</h2>
-      <div class="block"><p><label>冷却时间 <input type="number" id="cool" min="0" max="1440" step="1" inputmode="numeric" aria-describedby="coolNote"> 分钟</label></p><p id="coolNote"><strong>默认 30 分钟，不建议改得太低，容易触发 X 限速。</strong><br>每批做完开始倒计时，结束前不能再批量回关或取关。填 0 就不冷却。改动从下一批起算。</p><p>单次上限在名册底部改，回关和取关分开记，最多 200 个。</p><p>每个间隔 5 到 8 秒，每 15 分钟最多 15 个，满了自动等。X 一报错就停。</p><p>X 的规则不允许批量或自动关注、取关，做多了账号可能被限制。这些限速只能降低风险。</p><p><strong>使用风险由你自己承担。账号被限制或封禁，与开发者无关。</strong></p></div>
-      <h2 class="band">数据</h2>
-      <div class="block"><p>名单、记录和备注只存在你的本地浏览器。删除扩展会一起删掉。清空后要重新同意使用条款才能用。</p><p>换电脑或重装前，先导出一份备份。备份文件没有加密，里面有你的名单和备注，自己收好。</p><div class="btns"><button type="button" id="backup">导出备份</button><button type="button" id="restore">从备份恢复</button></div><input type="file" id="file" accept=".json,application/json" hidden><button type="button" id="wipe" class="danger">清空本机数据</button></div>
-      <section id="reward" hidden><h2 class="band">赞赏（工具永久免费使用，赞赏随缘）</h2><div class="block"><p>赏口猫粮，随缘就好</p><img id="rewardImg" src="reward.png" alt="作者的赞赏码，用手机扫码"></div></section>
-      <h2 class="band">反馈与建议</h2>
-      <div class="block"><p>用着有问题，或者想要什么功能，发邮件给我：<br><a href="mailto:mail@liqq.me">mail@liqq.me</a></p></div>
-      <h2 class="band">开源</h2>
-      <div class="block"><p>代码全部公开，怎么读数据、存了什么，都能自己查。用着顺手，欢迎点个 Star。<br><a href="https://github.com/lqqk7/wanglaibu" target="_blank" rel="noopener">github.com/lqqk7/wanglaibu</a></p></div>
+      <div class="card">
+        <h2><span class="ico" aria-hidden="true">🌐</span>语言（Language）</h2>
+        <select id="lang" aria-label="界面语言"><option value="auto">跟随浏览器</option><option value="zh">简体中文</option><option value="en">English</option></select>
+      </div>
+      <div class="card">
+        <h2><span class="ico" aria-hidden="true">📊</span>X 分析页</h2>
+        <label class="check"><input type="checkbox" id="analyticsZh" aria-describedby="analyticsNote"> 把 X 自带的分析页显示成中文</label>
+        <p id="analyticsNote" class="note">只换页面上的文字，不改数字。X 改版后可能有漏翻。</p>
+      </div>
+      <div class="card">
+        <h2><span class="ico" aria-hidden="true">🔔</span>通知页</h2>
+        <label class="check"><input type="checkbox" id="replyCtx" aria-describedby="replyCtxNote"> 在通知页显示每条回复回的是哪条帖子</label>
+        <ul id="replyCtxNote" class="pts note"><li>别人隔了很久回你一句、看不出在接哪句话时打开。</li><li>会向 X 读取被回复的帖子，往上找两层，只在当前页面临时记着，不保存。</li></ul>
+      </div>
+      <div class="card">
+        <h2><span class="ico" aria-hidden="true">🏠</span>主页和帖子页</h2>
+        <label class="check"><input type="checkbox" id="followBtn" aria-describedby="followBtnNote"> 在主页时间线、帖子页和评论右上角显示关注按钮</label>
+        <ul id="followBtnNote" class="pts note"><li>没关注显示「关注」，对方关注了你显示「回关」，点一下就关注。</li><li>你关注了对方：没回关显示「已关注」，互相关注显示「已互关」，只显示不能点。</li><li>关系来自 X 页面自己加载的数据，不额外请求。关注计入每 15 分钟 15 次的限速，会记进名册。</li><li>打开后新加载的帖子才有按钮，往下刷一刷就出来。</li></ul>
+      </div>
+      <div class="card">
+        <h2><span class="ico" aria-hidden="true">🙈</span>批量取关时跳过</h2>
+        <p class="note">这里的人，批量取关和睡眠挂机都不会取关。</p>
+        <ul id="kept" class="sheet"></ul>
+      </div>
+      <div class="card">
+        <h2><span class="ico" aria-hidden="true">🔍</span>扫描</h2>
+        <label class="field">扫描冷却时间 <input type="number" id="scanCool" min="0" max="1440" step="1" inputmode="numeric" aria-describedby="scanCoolNote"> 分钟</label>
+        <p id="scanCoolNote" class="tip">💡 默认 15 分钟，改得太低容易触发 X 限速。</p>
+        <ul class="pts"><li>扫完开始倒计时，结束前不能再扫。</li><li>快速扫描后人数对不上，可以马上接一次完整扫描。</li><li>填 0 就不冷却，改了马上生效。</li><li>X 每 15 分钟只让读一定页数，扫得太勤会中途停下来等，往来簿会自动接着扫。</li></ul>
+      </div>
+      <div class="card">
+        <h2><span class="ico" aria-hidden="true">⚡</span>批量操作</h2>
+        <label class="field">冷却时间 <input type="number" id="cool" min="0" max="1440" step="1" inputmode="numeric" aria-describedby="coolNote"> 分钟</label>
+        <p id="coolNote" class="tip">💡 默认 30 分钟，改得太低容易触发 X 限速。</p>
+        <ul class="pts"><li>每批做完开始倒计时，结束前不能再批量回关或取关。填 0 就不冷却，改动从下一批起算。</li><li>单次上限在名册底部改，回关和取关分开记，最多 200 个。</li><li>每个间隔 5 到 8 秒，每 15 分钟最多 15 个，满了自动等。X 一报错就停。</li></ul>
+        <p class="warn">⚠️ X 的规则不允许批量或自动关注、取关，做多了账号可能被限制或封禁。限速只能降低风险，使用风险由你自己承担，与开发者无关。</p>
+      </div>
+      <div class="card">
+        <h2><span class="ico" aria-hidden="true">🌙</span>睡眠挂机</h2>
+        <p>侧边栏开着时，每隔 30 到 60 分钟（随机）自动跑一轮：</p>
+        <ol class="steps"><li><strong>扫描</strong>平时快速扫描；人数对不上，或距上次完整扫描超过 4 小时，才完整扫描。</li><li><strong>回关</strong>先回关「我没回关」里的蓝 V。</li><li><strong>取关</strong>蓝 V 这一轮能回关完，剩下的名额取关「没回关我」的人，不分是不是蓝 V，最早关注的先取关。</li></ol>
+        <p class="tip">🔢 一轮共 15 个。限速和批量冷却照旧，X 一报错就停。</p>
+        <ul class="pts"><li>你取关过的人不会被关回来。</li><li>跳过名单里的人不会被取关。</li></ul>
+        <label class="field">取关门槛 <select id="idleDays" aria-describedby="idleNote"><option value="3">关注满 3 天还没回关</option><option value="5">关注满 5 天还没回关</option><option value="7">关注满 7 天还没回关</option><option value="0">只要没回关就取关</option></select></label>
+        <p id="idleNote" class="tip">💻 挂机期间：电脑保持唤醒，浏览器别关，X 页面别动，侧边栏也别关。关掉侧边栏挂机就停。</p>
+        <p class="warn">⚠️ X 的规则不允许自动关注、取关，做多了账号可能被限制或封禁。使用风险由你自己承担，与开发者无关。</p>
+        <button type="button" id="idleGo" class="solid">开始挂机</button>
+      </div>
+      <div class="card">
+        <h2><span class="ico" aria-hidden="true">💾</span>数据</h2>
+        <ul class="pts"><li>名单、记录和备注只存在你的本地浏览器，删除扩展会一起删掉。</li><li>换电脑或重装前，先导出一份备份。备份没有加密，里面有你的名单和备注，自己收好。</li></ul>
+        <div class="btns"><button type="button" id="backup">导出备份</button><button type="button" id="restore">从备份恢复</button></div><input type="file" id="file" accept=".json,application/json" hidden>
+        <div class="zone"><button type="button" id="wipe" class="danger">清空本机数据</button><p class="note">清空后要重新同意使用条款才能用。</p></div>
+      </div>
+      <div class="card" id="reward" hidden>
+        <h2><span class="ico" aria-hidden="true">🐱</span>赞赏（工具永久免费使用，赞赏随缘）</h2>
+        <p>赏口猫粮，随缘就好</p><img id="rewardImg" src="reward.png" alt="作者的赞赏码，用手机扫码">
+      </div>
+      <div class="card">
+        <h2><span class="ico" aria-hidden="true">✉️</span>反馈与建议</h2>
+        <p>用着有问题，或者想要什么功能，发邮件给我：<br><a href="mailto:mail@liqq.me">mail@liqq.me</a></p>
+      </div>
+      <div class="card">
+        <h2><span class="ico" aria-hidden="true">⭐</span>开源</h2>
+        <p>代码全部公开，怎么读数据、存了什么，都能自己查。用着顺手，欢迎点个 Star。<br><a href="https://github.com/lqqk7/wanglaibu" target="_blank" rel="noopener">github.com/lqqk7/wanglaibu</a></p>
+      </div>
     </section>
   </main>
 
@@ -138,6 +186,13 @@
     <button type="button" data-go="today">今日</button><button type="button" data-go="roster">名册</button><button type="button" data-go="stats">统计</button><button type="button" data-go="hot">在火</button><button type="button" data-go="settings">设置</button>
   </nav>
 
+  <dialog id="idleSum" aria-labelledby="idleSumTitle">
+    <h1 id="idleSumTitle">本次挂机总结</h1>
+    <p id="idleSumWhy" class="why"></p>
+    <ul id="idleSumList" class="sum"></ul>
+    <div id="idleSumWho"></div>
+    <form method="dialog"><button value="ok" class="solid" autofocus>知道了</button></form>
+  </dialog>
   <dialog id="confirm" aria-labelledby="confirmTitle">
     <h1 id="confirmTitle"></h1>
     <p id="confirmText"></p>

@@ -56,8 +56,8 @@ const cleanReply = (v) => { const r = obj(v); return ID.test(r.id) && ID.test(r.
 // 同意记录、记帖开关、冷却和操作次数不进备份：换电脑要重新同意，恢复也不能绕过限速
 export function make(saved, posts, replies, at) {
   const accounts = Object.fromEntries(Object.entries(saved).filter(([k]) => /^state_\d+$/.test(k)).map(([k, v]) => [k.slice(6), v]));
-  const { caps, cool, scanCool, lang, analyticsZh, replyCtx, hotListId } = saved;
-  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh, replyCtx, hotListId }, accounts, posts, replies };
+  const { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId } = saved;
+  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId }, accounts, posts, replies };
 }
 
 // 不是往来簿的备份，返回 null
@@ -75,6 +75,8 @@ export function read(text) {
   if (['auto', 'zh', 'en'].includes(set.lang)) settings.lang = set.lang;
   if (typeof set.analyticsZh === 'boolean') settings.analyticsZh = set.analyticsZh;
   if (typeof set.replyCtx === 'boolean') settings.replyCtx = set.replyCtx;
+  if (typeof set.followBtn === 'boolean') settings.followBtn = set.followBtn;
+  if ([0, 3, 5, 7].includes(set.idleDays)) settings.idleDays = set.idleDays;
   if (ID.test(set.hotListId)) settings.hotListId = set.hotListId;
   return { at: num(d.at) || 0, accounts, settings, posts: arr(d.posts).map(cleanPost).filter(Boolean), replies: arr(d.replies).map(cleanReply).filter(Boolean) };
 }

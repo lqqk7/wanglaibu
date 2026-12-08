@@ -28,7 +28,9 @@ const initial = () => `<script>window.__INITIAL_STATE__=${JSON.stringify({ entit
 const main = `/* queryId:"QF",operationName:"Following" queryId:"QR",operationName:"Followers" queryId:"QB",operationName:"TweetResultsByRestIds",operationType:"query",metadata:{featureSwitches:["f_one","f_two"],fieldToggles:[]} */
 const get=(op,v)=>new Promise(r=>{const x=new XMLHttpRequest();x.open('GET','/i/api/graphql/Q/'+op+'?variables='+encodeURIComponent(JSON.stringify(v)));x.setRequestHeader('authorization','Bearer page');x.setRequestHeader('x-client-transaction-id','t');x.onload=()=>r(x.status===200?JSON.parse(x.responseText):null);x.send()});
 const tab=location.pathname.split('/')[2];
-if(location.pathname==='/home') get('HomeTimeline',{});
+if(location.pathname==='/home'&&location.search==='?tl') get('HomeTimeline',{tl:1}).then(()=>{document.getElementById('list').innerHTML=[401,402,403,404].map(i=>'<article data-testid="tweet"><div data-testid="User-Name"><a href="/user'+i+'">用户'+i+'</a></div><div class="r"><div><div><button data-testid="caret">…</button></div></div></div><a href="/user'+i+'/status/'+(600+i)+'"><time>1</time></a></article>').join('');setTimeout(()=>{for(const r of document.querySelectorAll('.r')){const g=document.createElement('div');g.innerHTML='<button aria-label="Grok">G</button>';r.prepend(g)}},1500)});
+else if(location.pathname==='/home') get('HomeTimeline',{});
+if(location.pathname.includes('/status/')) get('TweetDetail',{}).then(()=>{document.getElementById('list').innerHTML=['user401','user403','me_test','user401'].map((h,i)=>'<article data-testid="tweet"><div data-testid="User-Name"><a href="/'+h+'">'+h+'</a></div><div class="r">'+(i?'':'<button data-testid="401-follow">关注</button>')+'<div><button aria-label="Grok">G</button></div><div><div><button data-testid="caret">…</button></div></div></div></article>').join('')});
 if(location.pathname.startsWith('/notifications')) get('NotificationsTimeline',{}).then(()=>{document.getElementById('list').innerHTML=[['11','好呀'],['21','对的'],['31','早']].map(a=>'<article data-testid="tweet"><div>回复 @me_test</div><a href="/u/status/'+a[0]+'"><time>1</time></a><div data-testid="tweetText">'+a[1]+'</div></article>').join('')});
 if(location.pathname.startsWith('/i/lists/')){let n=0,busy=false;const more=async()=>{if(busy)return;busy=true;await get('ListLatestTweetsTimeline',{listId:location.pathname.split('/')[3],n:n++});const d=document.createElement('div');d.style.height='3000px';document.getElementById('list').append(d);busy=false};more();addEventListener('scroll',()=>{if(innerHeight+scrollY>document.documentElement.scrollHeight-200)more()})}
 if(location.pathname==='/i/account_analytics'){const D=864e5,to=(Math.floor(Date.now()/D)+1)*D;get('accountOverviewDailyQuery',{current_from:to-7*D,current_to:to})}
@@ -88,6 +90,8 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
     calls.byIds.push([...vars.tweetIds].sort().join() + '|' + Object.keys(JSON.parse(u.searchParams.get('features') || '{}')).join());
     return json({ data: { tweetResult: vars.tweetIds.map((i) => (ctxPost(i) ? { result: ctxPost(i) } : {})) } });
   }
+  if (op === 'TweetDetail') return json(feed([post(601, user(401, people.get(401))), post(603, user(403, people.get(403))), post(609, user(+ME, { handle: 'me_test' }))]));
+  if (op === 'HomeTimeline' && vars.tl) return json(feed([401, 402, 403, 404].map((i) => post(600 + i, user(i, people.get(i))))));
   if (op === 'HomeTimeline') return json(feed([post(501, user(1, { followers: 800 }), { views: 12000, text: '小号爆款' }), post(502, user(2, { followers: 900000 }), { views: 90000, text: '大号帖子' })], [post(503, user(3))]));
   if (/friendships/.test(u.pathname)) {
     let body = '';
@@ -495,7 +499,7 @@ try {
   await tab('settings');
   await setScanCool('');
   await said(/已改成 15/, '乱填回到默认');
-  await p.run("document.getElementById('scanCool').closest('.block').previousElementSibling.scrollIntoView()");
+  await p.run("document.getElementById('scanCool').closest('.card').scrollIntoView()");
   await p.shot('7-扫描冷却设置');
   await tab('today');
   assert.equal(await buttons(), '冷却 mm:ss,true,true', '刚完整扫描过，两个都要等');
@@ -726,6 +730,106 @@ try {
   await click('#replyCtx');
   await x.until("!document.querySelector('[data-wlb-ctx]')", '关掉就撤', 5000);
   step('通知页回复上下文：默认关，打开后补两层、删了的说看不到，关掉就撤');
+
+  // 睡眠挂机：只留两个没回关的蓝 V，第一轮扫描后只回关这两个；取关门槛 3 天，刚扫到的人不取关
+  const blueFans = [...people].filter(([i, v]) => v.followsMe && !v.iFollow && v.blue && !calls.destroy.includes(String(i))).map(([i]) => i);
+  for (const i of blueFans.slice(2)) people.get(i).blue = false;
+  const want = blueFans.slice(0, 2).map(String);
+  await p.run(`chrome.storage.local.set({scanCool: 0, cool: 0, idleDays: 3}).then(()=>chrome.storage.local.remove(['cool_${ME}','actions_${ME}','scan_${ME}','full_${ME}']))`);
+  await tab('settings');
+  await p.until("document.getElementById('idleDays').value === '3'", '门槛同步');
+  const made = calls.create.length, gone = calls.destroy.length;
+  await click('#idleGo');
+  await p.until("document.getElementById('confirm').open", '挂机确认框');
+  assert.match(await text('#confirmText'), /电脑保持唤醒.*浏览器别关.*X 页面别动/s);
+  assert.match(await text('#confirmText'), /风险由你自己承担/);
+  await confirm();
+  await p.until("/这一轮正在进行/.test(document.getElementById('idleText').textContent)", '第一轮开始');
+  assert.equal(await p.run("document.getElementById('idleGo').disabled"), true);
+  await p.until("/后开始下一轮/.test(document.getElementById('idleText').textContent)", '第一轮结束', 150000);
+  assert.deepEqual(calls.create.slice(made).sort(), want.sort(), '只回关没回关的蓝 V');
+  const dropped = calls.destroy.slice(gone);
+  assert.equal(dropped.length, 13, '一轮共 15 个名额：回关 2 个，剩下 13 个用来取关');
+  assert.ok(dropped.every((i) => !people.get(+i).followsMe), '只取关没回关我的');
+  const nextIn = await p.run("(()=>{const m=document.getElementById('idleText').textContent.match(/(\\d+):(\\d+):(\\d+)|(\\d+):(\\d+) 后/);return m[1]?(+m[1])*60+ +m[2]:+m[4]})()");
+  assert.ok(nextIn >= 29 && nextIn <= 60, '下一轮隔 30 到 60 分钟：' + nextIn);
+  assert.match(await text('#idleText'), /上一轮回关 2 个、取关 13 个；没回关的蓝 V 还剩 0 个/);
+  assert.ok(await p.run('chrome.storage.local.get().then(o=>!!o.full_' + ME + ')'), '记下完整扫描时间');
+  await click('#idleStop');
+  await p.until("document.getElementById('idle').hidden && !document.getElementById('idleGo').disabled", '停止挂机');
+  await said(/挂机已停止/, '停止提示');
+  await p.until("document.getElementById('idleSum').open", '挂机总结');
+  const sumText = await text('#idleSumList');
+  assert.match(sumText, /跑了 1 轮/);
+  assert.match(sumText, /扫描 1 次：快速 0 次，完整 1 次/);
+  assert.match(sumText, /回关 2 个/);
+  assert.match(sumText, /取关 13 个/);
+  assert.doesNotMatch(sumText, /失败/);
+  assert.equal(await text('#idleSumWhy'), '挂机已停止。');
+  const whoText = await text('#idleSumWho');
+  assert.match(whoText, /回关的 2 个人/);
+  for (const i of want) assert.ok(whoText.includes('@user' + i), '回关名单有 @user' + i);
+  await p.shot('9-挂机总结');
+  await click('#idleSum button');
+  await p.until("!document.getElementById('idleSum').open", '关掉总结');
+  assert.equal(await p.run("chrome.storage.local.get('idleSum').then(o=>!!o.idleSum)"), false, '结过账就删掉');
+  // 侧边栏关掉时来不及弹，下次打开补上
+  await p.run(`chrome.storage.local.set({idleSum:{handle:'me_test',at:Date.now()-2*36e5-5*6e4,end:Date.now(),rounds:3,quick:2,full:1,follow:['@a'],unfollow:['@b','@c'],failed:1,fans0:100,fans1:98}}).then(()=>setTimeout(()=>location.reload(),50))`);
+  await sleep(1000);
+  await p.until("document.getElementById('idleSum')?.open", '重开补总结');
+  assert.match(await text('#idleSumWhy'), /上次挂机在侧边栏关掉/);
+  assert.match(await text('#idleSumList'), /挂了 2 小时 5 分钟，跑了 3 轮.*回关 1 个.*取关 2 个.*失败 1 个.*粉丝 100 → 98（-2）/s);
+  await click('#idleSum button');
+  assert.equal(await p.run("chrome.storage.local.get('idleSum').then(o=>!!o.idleSum)"), false);
+  step('睡眠挂机：开始前提示保持唤醒、别关浏览器、别动 X 页面；一轮先扫描，回关完蓝 V 后剩下的名额取关没回关的，共 15 个；下一轮隔 30 到 60 分钟；停了弹总结，侧边栏关掉的下次打开补上');
+
+  // 主页时间线关注按钮：四种关系各一个；默认关，打开后才有
+  people.set(401, { iFollow: false, followsMe: false });
+  people.set(402, { iFollow: false, followsMe: true, blue: true });
+  people.set(403, { iFollow: true, followsMe: false });
+  people.set(404, { iFollow: true, followsMe: true });
+  const btns = "[401,402,403,404].map(i=>{const b=document.querySelector('a[href=\"/user'+i+'\"]').closest('article').querySelector('[data-wlb-follow]');return b?b.textContent+(b.disabled?'×':''):''}).join()";
+  await x.run("location.href='/home?tl'");
+  await x.until("document.querySelectorAll('article').length === 4", '时间线', 10000);
+  await sleep(800);
+  assert.equal(await x.run("document.querySelectorAll('[data-wlb-follow]').length"), 0, '默认关');
+  await tab('settings');
+  assert.equal(await p.run("document.getElementById('followBtn').checked"), false);
+  await click('#followBtn');
+  await sleep(300);
+  await x.run("location.reload()");
+  await sleep(500);
+  await x.until("document.querySelectorAll('[data-wlb-follow]').length === 4", '四个按钮', 10000);
+  assert.equal(await x.run(btns), '关注,回关,已关注×,已互关×');
+  await x.until("document.querySelectorAll('[aria-label=Grok]').length === 4", 'Grok 晚画出来', 5000);
+  await sleep(300);
+  assert.ok(await x.run("[...document.querySelectorAll('[data-wlb-follow]')].every(b=>b.parentElement.classList.contains('r') && !b.previousElementSibling && b.nextElementSibling.querySelector('[aria-label=Grok]') && !b.closest('[data-testid=User-Name]'))"), '按钮在名字右边那一组的最左、Grok 前面，不挤名字');
+  // 点回关：发出关注，按钮变已互关，帖子不被打开，名册里记上
+  await p.run(`chrome.storage.local.remove('actions_${ME}')`); // 前面挂机刚用满 15 次
+  const used = 0;
+  const tlMade = calls.create.length;
+  await x.run("document.querySelector('a[href=\"/user402\"]').closest('article').querySelector('[data-wlb-follow]').click()");
+  await x.until(`(${btns}) === '关注,已互关×,已关注×,已互关×'`, '回关后变已互关', 10000);
+  assert.deepEqual(calls.create.slice(tlMade), ['402']);
+  assert.equal(await x.run('location.pathname + location.search'), '/home?tl', '点按钮不打开帖子');
+  assert.equal(await p.run(`chrome.storage.local.get('actions_${ME}').then(o=>(o['actions_${ME}']||[]).length)`), used + 1, '计入限速');
+  await p.until(`chrome.storage.local.get(['outside_${ME}','state_${ME}']).then(o=>!o['outside_${ME}'] && o['state_${ME}'].users['402']?.iFollow && o['state_${ME}'].followingIds[0]==='402')`, '名册收进回关', 10000);
+  // 15 分钟满 15 次：不发请求，提示还要等多久
+  await p.run(`chrome.storage.local.set({['actions_${ME}']:Array(15).fill(Date.now())})`);
+  await x.run("document.querySelector('a[href=\"/user401\"]').closest('article').querySelector('[data-wlb-follow]').click()");
+  await x.until("/15 分钟内满 15 次/.test(document.querySelector('a[href=\"/user401\"]').closest('article').querySelector('[data-wlb-follow]').title)", '限速提示', 5000);
+  assert.equal(calls.create.length, tlMade + 1);
+  assert.equal(await x.run(btns), '关注,已互关×,已关注×,已互关×');
+  await p.run(`chrome.storage.local.remove('actions_${ME}')`);
+  // 帖子页：评论都有按钮，自己的评论没有；主帖 X 自带「关注」时不重复显示
+  await x.run("location.href='/user401/status/601'");
+  await x.until("document.querySelectorAll('article').length === 4 && document.querySelectorAll('[data-wlb-follow]').length === 2", '帖子页按钮', 10000);
+  assert.equal(await x.run("[...document.querySelectorAll('article')].map(a=>{const b=a.querySelector('[data-wlb-follow]');return b?b.textContent+(b.disabled?'×':''):''}).join()"), ',已关注×,,关注', 'X 自带关注的主帖不显示');
+  assert.ok(await x.run("[...document.querySelectorAll('[data-wlb-follow]')].every(b=>!b.previousElementSibling && b.nextElementSibling.querySelector('[aria-label=Grok]'))"), '帖子页按钮也在 Grok 前面');
+  await p.shot('10-时间线设置');
+  await click('#followBtn');
+  await x.until("!document.querySelector('[data-wlb-follow]')", '关掉就撤', 5000);
+  step('关注按钮：默认关；关注、回关、已关注、已互关；点回关发请求、不打开帖子、计入限速、收进名册；满 15 次不发；帖子页评论都有、自己的没有、X 自带关注时不重复；关掉就撤');
 
   // 切到英文：当场生效，各页不剩中文，窄屏也放得下
   const setLang = (v) => p.run(`(()=>{const b=document.getElementById('lang');b.value='${v}';b.dispatchEvent(new Event('change'))})()`);

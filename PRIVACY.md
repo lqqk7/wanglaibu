@@ -12,7 +12,7 @@
 - **你的关注和粉丝名单**：对方的账号编号、用户名、昵称、头像地址、简介、认证状态、关注数和粉丝数、账号是否锁定或受限，以及你们之间的关注关系。
 - **往来记录**：扩展发现的新增关注和取关、你在扩展中执行的关注和取关，以及对应时间；每天最后一次扫描时的粉丝总数。
 - **你的每日数据**：每天的发帖数、回复数、曝光数、蓝 V 用户带来的曝光数、新增关注和取关数，以及更新时的有效曝光累计值。仅在你点击「更新数据」后，从 X 的分析页和创作者页读取并保存。
-- **你填写的内容**：备注、跳过名单、单次上限、冷却时间、界面语言、X 分析页汉化开关、通知页回复上下文开关，以及你在“在火”中填写的 X 列表编号。
+- **你填写的内容**：备注、跳过名单、单次上限、冷却时间、界面语言、X 分析页汉化开关、通知页回复上下文开关、关注按钮开关、睡眠挂机的取关门槛，以及你在“在火”中填写的 X 列表编号。
 - **你浏览到的帖子（默认关闭）**：仅在你打开“在火”中的记录开关后保存，包括帖子文字、发布时间、公开互动数据、作者公开资料、所回复帖子的编号和看到的时间，以及谁在何时回复过你。你在“在火”中点击“翻一遍”时，扩展会打开你填写的 X 列表页并向下滚动，由 X 页面自身加载帖子，读取完毕后回到原来的页面。
 - **登录校验信息**：扩展使用 X 网页当前的登录状态和校验信息，向 x.com 读取名单或提交关注、取关请求。校验信息不会保存，也不会发送给其他方。扩展不读取你的密码和私信。
 
@@ -22,9 +22,13 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 
 通知页回复上下文默认关闭。打开后，你在 X 通知页看到别人的回复时，扩展会找出这条回复所回复的帖子，以及那条帖子所回复的上一层帖子，读取帖子文字、发布时间和作者公开资料，在回复上方显示一行说明。所需帖子优先取自 X 页面自身加载的数据，缺少时由扩展使用你当前的 X 登录状态向 x.com 读取。这些帖子只临时留在当前页面的内存中，关闭或刷新页面即丢弃，不会保存。
 
+关注按钮默认关闭。打开后，你在 X 主页时间线或帖子页（主帖和下面的评论）浏览时，扩展从 X 页面自身加载的数据中识别每条帖子的作者以及你们之间的关注关系，在帖子右上角显示“关注”“回关”“已关注”或“已互关”，不额外向 X 读取数据。这些关系只临时留在当前页面的内存中，不会保存。你点击“关注”或“回关”时，扩展使用你当前的 X 登录状态向 x.com 提交关注请求，并把这次关注和对方的公开资料记入你的往来记录。
+
+睡眠挂机默认关闭，只在你于设置中点击“开始挂机”并确认后运行，关闭侧边栏或点击“停止挂机”即停止。运行期间，扩展每隔 30 到 60 分钟使用你当前的 X 登录状态扫描一次名单，并按设置自动回关和取关，每轮最多 15 个，适用与手动批量操作相同的限速和冷却。为防止屏幕休眠导致中断，扩展在挂机期间使用浏览器的电源管理接口（power 权限）保持屏幕常亮，停止后立即释放。该接口不读取也不传输任何数据。
+
 ## 用于什么
 
-数据只用于向你提供扩展界面中的功能：显示关注变化和名单、记录往来经过、生成统计和每日数据、提醒和小结图、判断帖子热度、显示回复所回复的帖子，以及执行你发起的关注或取关。不用于广告、用户画像、信用评估或训练模型。
+数据只用于向你提供扩展界面中的功能：显示关注变化和名单、记录往来经过、生成统计和每日数据、提醒和小结图、判断帖子热度、显示回复所回复的帖子，以及执行你发起的关注或取关（包括你开启的睡眠挂机）。不用于广告、用户画像、信用评估或训练模型。
 
 ## 保存在哪里，保存多久
 
@@ -46,6 +50,7 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 
 - 在“在火”中关闭开关，即可停止记录帖子。
 - 在“设置”中关闭通知页开关，即可停止读取和显示回复上下文。
+- 在“设置”中关闭关注按钮开关，即可停止识别和显示关注按钮。
 - 在“设置”中点击“清空本机数据”，即可删除扩展保存的全部数据并撤回同意。已导出的文件不受影响，需要自行删除。此操作不能恢复，再次使用前需要重新同意。
 - 卸载扩展会同时删除其本机数据。
 
@@ -77,7 +82,7 @@ Effective December 7, 2026
 - **Your following and follower lists**: each account's ID, username, display name, avatar address, bio, verification status, following and follower counts, whether it is protected or restricted, and how you follow each other.
 - **Connection history**: follows and unfollows the extension detects, those you carry out in the extension, their times, and your follower count at the last scan of each day.
 - **Your daily numbers**: posts, replies, views, views from verified users, new follows and unfollows for each day, and your qualified view total at each update. These are read from X's Analytics and creator pages and saved only after you select “Update”.
-- **What you enter**: notes, skip list, batch limits, cooldown time, display language, the X Analytics translation switch, the Notifications reply context switch, and the X list ID you enter in the Hot tab.
+- **What you enter**: notes, skip list, batch limits, cooldown time, display language, the X Analytics translation switch, the Notifications reply context switch, the follow button switch, the Sleep mode unfollow threshold, and the X list ID you enter in the Hot tab.
 - **Posts you view (off by default)**: saved only after you turn on recording in the Hot tab. This includes post text, publication time, public engagement counts, the author's public profile, the ID of the post it replies to, when you saw the post, and who replied to you and when. When you select “Read list” in the Hot tab, the extension opens the X list you entered and scrolls it so that the X page loads its posts, then returns to your previous page.
 - **Sign-in verification data**: the extension uses the current X page's signed-in session and verification values to read lists from x.com and submit follow or unfollow requests. Verification values are not saved or sent to anyone else. The extension does not read your password or direct messages.
 
@@ -87,9 +92,13 @@ Chinese text for X Analytics is off by default. When on, the extension replaces 
 
 Reply context on the Notifications page is off by default. When on and you view replies on X's Notifications page, the extension finds the post each reply answers and the post one level above that, reads their text, publication time and author's public profile, and shows a line above the reply. It uses data the X page has already loaded where possible, and otherwise reads the posts from x.com using your current X session. These posts are kept only in the current page's memory and are discarded when the page is closed or refreshed. They are not saved.
 
+The follow button is off by default. When on and you browse your X home timeline or a post page (the post and its replies), the extension identifies each post's author and how you follow each other from data the X page has already loaded, and shows “Follow”, “Follow back”, “Following” or “Mutual” at the top right of the post. It makes no extra requests to X for this. These relationships are kept only in the current page's memory and are not saved. When you select “Follow” or “Follow back”, the extension submits the follow request to x.com using your current X session and records the follow and the account's public profile in your connection history.
+
+Sleep mode is off by default. It runs only after you select “Start” in Settings and confirm, and it stops when you close the side panel or select “Stop”. While it runs, the extension scans your lists every 30 to 60 minutes using your current X session and follows back or unfollows according to your settings, at most 15 accounts per round, with the same rate limits and cooldown as manual batch actions. To keep the screen from sleeping and interrupting it, the extension uses the browser's power management API (the power permission) during Sleep mode and releases it as soon as it stops. This API does not read or transmit any data.
+
 ### How data is used
 
-Data is used only to provide the features you see: showing follower changes and lists, keeping connection history, producing stats, daily numbers, reminders and summary images, estimating post momentum, showing what replies are answering, and carrying out follows or unfollows you request. It is not used for advertising, profiling, credit assessment or model training.
+Data is used only to provide the features you see: showing follower changes and lists, keeping connection history, producing stats, daily numbers, reminders and summary images, estimating post momentum, showing what replies are answering, and carrying out follows or unfollows you request, including those made by Sleep mode you turn on. It is not used for advertising, profiling, credit assessment or model training.
 
 ### Storage and retention
 
@@ -111,6 +120,7 @@ The tip code in Settings is an image. Payments made by scanning it are handled b
 
 - Turn off recording in the Hot tab to stop saving posts.
 - Turn off the Notifications switch in Settings to stop reading and showing reply context.
+- Turn off the follow button switch in Settings to stop identifying relationships and showing follow buttons.
 - Select “Clear local data” in Settings to delete everything the extension has saved and withdraw your consent. Files you have exported are not affected and must be deleted separately. This cannot be undone, and you must agree again before further use.
 - Uninstalling the extension also deletes its local data.
 

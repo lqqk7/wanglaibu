@@ -58,7 +58,7 @@ Store updates go through review and may arrive a few days after a GitHub release
 | Person | Your history with one person, a private note, follow or unfollow, skip in batch unfollows |
 | Stats | Daily posts, replies, views, net follows, qualified views and rate, with a summary as text or an image. Follower count over time, with who came and left on any day you pick. A 7-day summary image to copy or download. People who left and came back, and how often |
 | Hot | Tracks posts you have seen and estimates whether they are still rising. Can read an X list you choose, rank posts above their author’s usual views (“Above usual”), and show only posts you have not replied to. Off by default, and not a ranking of all of X |
-| Settings | Display language, Chinese text for X Analytics, reply context on Notifications (shows which post each reply answers, off by default), skip list, scan and batch cooldowns, backup and restore, clear local data |
+| Settings | Display language, Chinese text for X Analytics, a follow button on home timeline posts, post pages and replies (Follow, Follow back, Following or Mutual, off by default), Sleep mode, reply context on Notifications (shows which post each reply answers, off by default), skip list, scan and batch cooldowns, backup and restore, clear local data |
 
 | People | Batch actions |
 | --- | --- |
@@ -118,6 +118,13 @@ The 7-day, 100-day and anniversary reminders use these dates. If someone followe
 - Actions run 5–8 seconds apart, up to 15 every 15 minutes, then wait automatically.
 - A cooldown follows each batch. The default is 30 minutes, adjustable from 0 to 1440. Enter 0 to turn it off. Low values are not recommended, as they may trigger X’s rate limits.
 - Any error from X stops the batch. You can also stop it at any time.
+
+**Sleep mode (off by default):**
+
+- Select “Start” in Settings and confirm. It scans every 30–60 minutes (random): quick scans normally, and a full scan only when the numbers don’t match or the last full scan was over 4 hours ago.
+- Each round has 15 actions in total. It first follows back blue-check accounts in “I don’t follow”; if they can all be followed back that round, the remaining actions unfollow people in “Don’t follow me” (blue check or not), oldest follows first. The unfollow threshold can be 3, 5 or 7 days since following, or any time.
+- People you unfollowed won’t be followed again, and people on the skip list won’t be unfollowed. Rate limits and batch cooldown still apply, and any X error stops it.
+- While it runs, keep the computer awake, the browser and side panel open, and the X page in front and untouched. The extension keeps the screen awake; closing the side panel stops it.
 
 ## Risk and disclaimer
 

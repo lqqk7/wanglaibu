@@ -53,6 +53,18 @@
     return { users: [...users.values()], cursor, end };
   }
 
+  // 任意接口返回里出现的人（帖子作者、引用、转帖），带着双方的关注关系
+  function parseUsers(json) {
+    const users = new Map();
+    walk(json, (o) => {
+      if (o.user_results?.result) {
+        const u = normUser(o.user_results.result);
+        if (u) users.set(u.id, u);
+      }
+    });
+    return [...users.values()];
+  }
+
   // X 写在网页里的初始数据，带着登录账号自己的关注数和粉丝数。字符串里的引号都有转义，不会误中简介
   function parseInitialCounts(text, id) {
     const at = text.indexOf(`"${id}":{`);
@@ -159,5 +171,5 @@
   // 回复正文开头 X 自动带上的一串 @，显示上下文时去掉
   const stripMentions = (text) => String(text).replace(/^(@\w+\s+)+/, '').trim();
 
-  globalThis.__wanglaibuParse = { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions };
+  globalThis.__wanglaibuParse = { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions, parseUsers };
 })();

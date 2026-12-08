@@ -1,12 +1,12 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#F5F6F7, #141517);
-  --sheet: light-dark(#FFFFFF, #1D1E21);
+  --bg: light-dark(#EEF0F3, #0D0E10);
+  --sheet: light-dark(#FFFFFF, #1C1E22);
   --band: light-dark(#ECEEF0, #27292D);
   --ink: light-dark(#15171A, #F1F2F4);
   --body: light-dark(#3B4048, #C9CDD3);
   --dim: light-dark(#646A73, #9BA1AA);
-  --rule: light-dark(#E2E4E8, #33363B);
+  --rule: light-dark(#DFE2E7, #30333A);
   --edge: light-dark(#858B94, #737983); /* 按钮和输入框的边 */
   --in: light-dark(#1B55C4, #8DB4FF);
   --out: light-dark(#C0281B, #FF9A8C);
@@ -51,6 +51,8 @@ a { color: inherit; }
 #progressText { flex: 1; font-size: 13px; }
 #progressText.bad { color: var(--out); font-weight: 700; }
 #hold { flex: 1 0 100%; font-size: 13px; }
+#idle { display: flex; align-items: center; gap: 12px; padding: 8px 20px; border-bottom: 1px solid var(--rule); }
+#idleText { flex: 1; font-size: 13px; white-space: pre-line; }
 #message:not(:empty) { padding: 10px 20px; border-bottom: 1px solid var(--rule); }
 #message.bad { color: var(--out); font-weight: 700; }
 
@@ -187,3 +189,41 @@ dialog::backdrop { background: rgb(0 0 0 / .5); overflow: hidden; overscroll-beh
 dialog h1 { font-size: 20px; }
 dialog p { margin: 8px 0 20px; white-space: pre-line; }
 dialog form { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* 设置页：一个栏目一张卡片，标题带图标；默认值和建议放黄框，风险放红框 */
+#view-settings { padding-bottom: 20px; }
+.card { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin: 12px 16px 0; padding: 16px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; }
+.card h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; line-height: 1.3; font-weight: 700; color: var(--ink); }
+.card .ico { font-size: 20px; line-height: 1; }
+.card p, .card li { line-height: 1.65; }
+.card .note { font-size: 13px; color: var(--dim); }
+.card .check { padding: 0; font-weight: 600; color: var(--ink); }
+.card .field { font-weight: 600; color: var(--ink); }
+.card .field input { width: 5em; margin: 0 4px; padding: 6px 8px; }
+.card .field select { margin-left: 4px; padding: 6px 8px; }
+.card .pts, .card .steps, .card .tip, .card .warn, .card .sheet { align-self: stretch; }
+.pts { display: flex; flex-direction: column; gap: 6px; }
+.pts li { position: relative; padding-left: 16px; }
+.pts li::before { content: ''; position: absolute; left: 3px; top: .72em; width: 5px; height: 5px; border-radius: 50%; background: var(--edge); }
+.steps { display: flex; flex-direction: column; gap: 8px; counter-reset: step; }
+.steps li { position: relative; padding-left: 32px; counter-increment: step; }
+.steps li::before { content: counter(step); position: absolute; left: 0; top: .1em; width: 22px; height: 22px; border-radius: 50%; background: var(--in); color: var(--on); font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; }
+.steps strong { margin-right: 6px; }
+.tip, .warn { padding: 10px 12px; border-radius: 8px; font-size: 13px; color: var(--ink); }
+.tip { background: color-mix(in srgb, var(--fans) 13%, transparent); }
+.warn { background: color-mix(in srgb, var(--out) 12%, transparent); border-left: 3px solid var(--out); font-weight: 600; }
+.card .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.card .zone { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; align-self: stretch; padding-top: 12px; border-top: 1px dashed var(--rule); }
+.card .sheet { border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.card .sheet .empty { padding: 14px; font-size: 13px; }
+
+/* 挂机总结 */
+#idleSum .why { margin: 6px 0 14px; font-size: 13px; color: var(--dim); }
+#idleSum .why.bad { color: var(--out); font-weight: 700; }
+#idleSum .sum { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+#idleSum .sum li { display: flex; align-items: baseline; gap: 10px; font-size: 15px; color: var(--ink); }
+#idleSum .sum .ico { width: 1.4em; flex: none; text-align: center; }
+#idleSum details { margin-bottom: 10px; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 8px; }
+#idleSum summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+#idleSum details p { margin: 8px 0 0; font-size: 13px; color: var(--name); white-space: normal; }
+#idleSum form { margin-top: 8px; }

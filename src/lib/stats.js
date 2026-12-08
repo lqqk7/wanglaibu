@@ -16,6 +16,18 @@ export function overdue(s, days, now) {
   return lists(s).noback.filter((u) => now - (on.get(u.id) ?? s.met[u.id] ?? now) >= days * DAY);
 }
 
+// 睡眠挂机这一轮做什么，一轮共 cap 个名额：先回关没回关的蓝 V；蓝 V 这一轮能全部回关完，剩下的名额取关没回关我的，最早关注的先取关。
+// 我取关过的、跳过名单里的、这次挂机失败过的（skip）不碰；「正在关注」没扫全时不取关，免得误伤。blueLeft、outLeft 是两边一共还剩几个
+export function idlePlan(s, { days = 0, cap = 15, now, skip = new Set() }) {
+  const dropped = new Set();
+  for (const e of s.events) if (e.type === 'unfollow') dropped.add(e.id); else if (e.type === 'follow') dropped.delete(e.id);
+  const blue = lists(s).fan.filter((u) => u.blue && !isRestricted(u) && !dropped.has(u.id) && !skip.has(u.id));
+  const out = s.followingDone ? (days ? overdue(s, days, now) : lists(s).noback).filter((u) => !s.keep[u.id] && !skip.has(u.id)).reverse() : [];
+  const follow = blue.slice(0, cap).map((u) => u.id);
+  const unfollow = blue.length <= cap ? out.slice(0, cap - follow.length).map((u) => u.id) : [];
+  return { follow, unfollow, blueLeft: blue.length, outLeft: out.length };
+}
+
 // 走了又回来的人
 export function bouncers(s) {
   const by = new Map();

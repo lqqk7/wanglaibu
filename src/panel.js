@@ -113,8 +113,21 @@ async function connect() {
   state = R.withGap({ ...R.emptyState(), ...(await store.get(stateKey()))[stateKey()] });
   coolUntil = (await store.get(coolKey()))[coolKey()] || 0;
   lastScan = (await store.get(scanKey()))[scanKey()] || null;
+  await absorb();
   if (switched && view === 'person') return go('today');
   render();
+}
+
+// 时间线上点的关注：按钮脚本记在 outside_ 里，这里收进名册
+const outsideKey = () => 'outside_' + me.viewerId;
+async function absorb() {
+  if (!me) return;
+  const key = outsideKey();
+  const list = (await store.get(key))[key];
+  if (!list?.length) return;
+  await store.remove(key);
+  state = R.absorb(state, list, Date.now());
+  await save();
 }
 
 // ---------- 扫描 ----------
@@ -147,21 +160,21 @@ async function openPage(tabId, path) {
   return false;
 }
 
-// quick：粉丝只翻到碰见老粉丝为止
+// quick：粉丝只翻到碰见老粉丝为止。返回 'ok' 扫完、'stopped' 中途停了、'fail' 没扫成
 async function scan(quick = false) {
-  if (busy || !me) return;
+  if (busy || !me) return 'fail';
   if (!me.handle) {
     await connect(); // 连接时 X 可能还没画出导航栏
-    if (busy || !me) return;
-    if (!me.handle) return say(T('没读到你的用户名，等 X 页面加载完再试'), true);
+    if (busy || !me) return 'fail';
+    if (!me.handle) { say(T('没读到你的用户名，等 X 页面加载完再试'), true); return 'fail'; }
   }
   let stopped = false;
   const first = !state.based;
   quick &&= R.canQuick(state);
   lastScan = (await store.get(scanKey()))[scanKey()] || null; // 别的窗口可能刚扫过
-  if (busy || !me) return;
+  if (busy || !me) return 'fail';
   const wait = R.scanWait(lastScan, scanCool, quick, Date.now(), state.unseen);
-  if (wait) { render(); return say(T('还在冷却，{t} 后才能扫描', { t: R.clock(wait) }), true); }
+  if (wait) { render(); say(T('还在冷却，{t} 后才能扫描', { t: R.clock(wait) }), true); return 'fail'; }
   // 开始读粉丝就算一次，中途停止或关掉侧边栏也算；读失败不算
   const noteScan = (on) => { lastScan = on ? { at: Date.now(), quick } : null; return on ? store.set({ [scanKey()]: lastScan }) : store.remove(scanKey()); };
   if (!state.history.length && state.counts) state.history = S.noteTotal([], state.followersAt, state.counts.followers);
@@ -169,7 +182,8 @@ async function scan(quick = false) {
   $('hold').hidden = false;
   say('');
   const t = await findTab();
-  if (!t) { setBusy(false); return connect(); }
+  if (!t) { setBusy(false); await connect(); return 'fail'; }
+  let result = 'fail';
   const run = async (msg, label) => {
     const c = call(t.id, msg, { onProgress: progressOf(label) });
     stopWork = () => { stopped = true; c.stop(); };
@@ -209,11 +223,14 @@ async function scan(quick = false) {
     if (counts) { state.counts = counts; state.history = S.noteTotal(state.history, Date.now(), counts.followers); }
     await save();
     say(T(stopped ? '已停止。' : quick ? '快速扫描完成。' : '扫描完成。') + (first && state.based ? T('现状已记下，下次扫描起能看到谁来了、谁走了。') : '') + notes.join(T('；')));
+    result = stopped ? 'stopped' : 'ok';
   } catch (e) {
     say(e.message, true);
+    if (stopped) result = 'stopped';
   } finally {
     setBusy(false);
   }
+  return result;
 }
 
 // ---------- 翻列表 ----------
@@ -380,13 +397,16 @@ async function drawDaily() {
 }
 
 // ---------- 关注 / 取关 ----------
-async function act(ids, action, batch) {
-  if (!me || busy) return;
-  if ($('scan').dataset.go) return say(T('连不上 X 页面，先打开或刷新一下 X'), true);
+// 返回 { ok 成功几个, failed 失败的编号, halted 遇到错误停下或没能开始, stopped 手动停了 }
+// cap：这次最多几个；chained：挂机同一轮里接着上一批做，不查冷却；onDone：每成功一个回调一次
+async function act(ids, action, batch, { cap = caps[action], chained = false, onDone } = {}) {
+  const out = { ok: 0, failed: [], halted: true, stopped: false };
+  if (!me || busy) return out;
+  if ($('scan').dataset.go) { say(T('连不上 X 页面，先打开或刷新一下 X'), true); return out; }
   const verb = VERB[action];
   const viewerId = me.viewerId;
   const logKey = 'actions_' + viewerId;
-  ids = ids.slice(0, caps[action]);
+  ids = ids.slice(0, cap);
   let stopped = false;
   let ok = 0;
   const failed = [];
@@ -398,19 +418,20 @@ async function act(ids, action, batch) {
   say('');
   stopWork = () => (stopped = true);
   try {
-    if (batch) {
+    if (batch && !chained) {
       coolUntil = (await store.get(coolKey()))[coolKey()] || 0; // 别的窗口可能刚做过一批
-      if (coolUntil > Date.now()) return say(T('还在冷却，{t} 后才能批量操作', { t: R.clock(coolUntil - Date.now()) }), true);
+      if (coolUntil > Date.now()) { say(T('还在冷却，{t} 后才能批量操作', { t: R.clock(coolUntil - Date.now()) }), true); return out; }
     }
     const t = await findTab();
-    if (!t) return say(T('先打开 X'), true);
+    if (!t) { say(T('先打开 X'), true); return out; }
+    out.halted = false;
     for (const [i, id] of ids.entries()) {
       let q;
       while (!stopped && !(q = R.quota((await store.get(logKey))[logKey] || [], Date.now())).left) {
         showProgress(verb, i, ids.length, T('，15 分钟内满 {n} 次了，约 {t}后继续', { n: R.WINDOW_LIMIT, t: waitText(q.resetAt - Date.now()) }));
         await sleep(1000);
       }
-      if (stopped) { end = T('已停止。'); break; }
+      if (stopped) { end = T('已停止。'); out.stopped = true; break; }
       showProgress(verb, i, ids.length);
       await store.set({ [logKey]: [...q.recent, Date.now()] }); // 先记账再动手，失败也算一次
       sent = true;
@@ -419,12 +440,14 @@ async function act(ids, action, batch) {
       picked.delete(id);
       if (r.ok) {
         ok++;
+        onDone?.(id);
         state = R.afterAction(state, id, action, Date.now());
         await save();
         render();
       } else {
         failed.push(T('{who}：{e}', { who: '@' + (state.users[id]?.handle || id), e: reason(r.error) }));
-        if (r.halt || r.lost) { end = T('遇到错误，已停下。'); break; }
+        out.failed.push(id);
+        if (r.halt || r.lost) { end = T('遇到错误，已停下。'); out.halted = true; break; }
       }
       if (i < ids.length - 1) for (let left = 5000 + Math.random() * 3000; left > 0 && !stopped; left -= 200) await sleep(200);
     }
@@ -433,6 +456,9 @@ async function act(ids, action, batch) {
     if (sent) await startCool();
     setBusy(false);
   }
+  out.ok = ok;
+  out.stopped ||= stopped;
+  return out;
 }
 
 function confirmBox(title, text, yes) {
@@ -452,6 +478,137 @@ async function askAct(ids, action, batch = false) {
   const more = batch ? `\n${T('大约要 {n} 分钟，期间别关侧边栏和 X 页面，中途可以停。', { n: R.estimate(ids.length, left) })}${cool ? T('做完冷却 {n} 分钟。', { n: cool }) : ''}\n${T('X 不允许批量操作，做多了账号可能被限制或封禁。风险由你自己承担，与开发者无关。')}` : '';
   if (await confirmBox(T('{verb} {n} 个账号？', { verb: T(VERB[action]), n: ids.length }), names + more, T(VERB[action]))) await act(ids, action, batch);
 }
+
+// ---------- 睡眠挂机 ----------
+// 每轮随机隔 30 到 60 分钟：先扫描，再回关蓝 V，回关完了取关没回关的。侧边栏开着才跑
+const IDLE_FULL = 4 * 36e5; // 距上次完整扫描超过这么久，这一轮做完整扫描
+let idle = null; // { next, running, fails, skip, last, sum }
+let idleDays = 7; // 取关门槛：关注满几天还没回关；0 是不限
+const fullKey = () => 'full_' + me.viewerId;
+
+async function startIdle() {
+  if (idle || busy) return;
+  if (!me || $('scan').dataset.go) return say(T('连不上 X 页面，先打开或刷新一下 X'), true);
+  const text = [
+    T('开始后每隔 30 到 60 分钟自动扫描一次，先回关没回关的蓝 V，回关完再取关没回关你的人（{d}），每轮最多 {n} 个。', { d: idleDays ? T('关注满 {n} 天的', { n: idleDays }) : T('不限关注时长'), n: R.WINDOW_LIMIT }),
+    T('挂机期间：电脑保持唤醒，别合盖、别休眠；浏览器别关；X 页面别动，别切标签页、别最小化窗口，侧边栏也别关。'),
+    T('X 不允许自动关注、取关，做多了账号可能被限制或封禁。风险由你自己承担，与开发者无关。'),
+  ].join('\n\n');
+  if (!(await confirmBox(T('开始睡眠挂机？'), text, T('开始挂机')))) return;
+  // sum：这次挂机的账，每轮存一份；侧边栏关掉时来不及弹总结，下次打开再弹
+  const sum = { handle: me.handle, at: Date.now(), rounds: 0, quick: 0, full: 0, follow: [], unfollow: [], failed: 0, fans0: state.counts?.followers ?? null, fans1: null };
+  idle = { next: Date.now(), running: false, fails: 0, skip: new Set(), last: '', sum };
+  await store.set({ idleSum: { ...sum, end: sum.at } });
+  chrome.power?.requestKeepAwake('display');
+  say(T('睡眠挂机已开始。'));
+  renderIdle();
+}
+async function stopIdle(text, bad = false) {
+  if (!idle) return;
+  const { sum } = idle;
+  idle = null;
+  chrome.power?.releaseKeepAwake();
+  if (text) say(text, bad);
+  renderIdle();
+  for (let i = 0; busy && i < 125; i++) await sleep(200); // 手上那一个做完再结账
+  sum.end = Date.now();
+  sum.fans1 = me?.handle === sum.handle ? state.counts?.followers ?? null : null;
+  await store.remove('idleSum');
+  showSummary(sum, text || T('挂机已停止。'), bad);
+}
+
+const handleOf = (id) => '@' + (state.users[id]?.handle || id);
+const span = (ms) => { const m = Math.max(1, Math.round(ms / 6e4)); return m < 60 ? T('{n} 分钟', { n: m }) : T('{h} 小时 {m} 分钟', { h: Math.floor(m / 60), m: m % 60 }); };
+function showSummary(sum, why, bad = false) {
+  const d = $('idleSum');
+  $('idleSumWhy').textContent = why;
+  $('idleSumWhy').classList.toggle('bad', bad);
+  const diff = sum.fans0 != null && sum.fans1 != null ? sum.fans1 - sum.fans0 : null;
+  const line = (ico, text) => el('li', {}, el('span', { className: 'ico', ariaHidden: 'true', textContent: ico }), el('span', { textContent: text }));
+  $('idleSumList').replaceChildren(
+    line('⏱️', T('挂了 {t}，跑了 {n} 轮', { t: span((sum.end || Date.now()) - sum.at), n: sum.rounds })),
+    line('🔍', T('扫描 {n} 次：快速 {q} 次，完整 {f} 次', { n: sum.quick + sum.full, q: sum.quick, f: sum.full })),
+    line('✅', T('回关 {n} 个', { n: sum.follow.length })),
+    line('➖', T('取关 {n} 个', { n: sum.unfollow.length })),
+    ...(sum.failed ? [line('❌', T('失败 {n} 个', { n: sum.failed }))] : []),
+    ...(diff != null ? [line('👥', T('粉丝 {a} → {b}（{d}）', { a: fmt(sum.fans0), b: fmt(sum.fans1), d: (diff > 0 ? '+' : '') + diff }))] : []),
+  );
+  const who = (label, list) => (list.length ? el('details', {}, el('summary', { textContent: T(label, { n: list.length }) }), el('p', { textContent: list.join(T('、')) })) : null);
+  $('idleSumWho').replaceChildren(...[who('回关的 {n} 个人', sum.follow), who('取关的 {n} 个人', sum.unfollow)].filter(Boolean));
+  if (!d.open) d.showModal();
+}
+
+async function idleRound() {
+  const my = idle;
+  my.running = true;
+  my.sum.rounds++;
+  renderIdle();
+  const viewer = me?.viewerId;
+  const live = () => idle === my && me?.viewerId === viewer;
+  try {
+    if (!viewer || $('scan').dataset.go) { if (++my.fails >= 2) stopIdle(T('连续两轮连不上 X 页面，挂机已停止。'), true); return; }
+    let full = !R.canQuick(state) || Date.now() - ((await store.get(fullKey()))[fullKey()] || 0) > IDLE_FULL;
+    let r = await scan(!full);
+    if (r === 'ok') my.sum[full ? 'full' : 'quick']++;
+    if (r === 'ok' && !full && state.unseen && live()) { full = true; r = await scan(false); if (r === 'ok') my.sum.full++; } // 人数对不上，补一次完整扫描
+    if (!live()) return stopIdle(T('X 账号换了，挂机已停止。'), true);
+    if (r === 'stopped') return stopIdle(T('已停止，挂机也停了。'));
+    if (r !== 'ok') { if (++my.fails >= 2) stopIdle(T('连续两轮扫描失败，挂机已停止。'), true); return; }
+    my.fails = 0;
+    if (full) await store.set({ [fullKey()]: Date.now() });
+    coolUntil = (await store.get(coolKey()))[coolKey()] || 0;
+    const plan = (cap) => S.idlePlan(state, { days: idleDays, cap, now: Date.now(), skip: my.skip });
+    const first = plan(R.WINDOW_LIMIT);
+    if (!first.follow.length && !first.unfollow.length) { my.last = T('这一轮没有要回关或取关的人'); return; }
+    if (coolUntil > Date.now()) { my.last = T('批量冷却还没结束，下一轮再做'); return; }
+    // 一轮共 15 个名额，不受名册里的单次上限影响：先回关蓝 V，剩下的名额接着取关
+    let used = 0;
+    const done = { follow: 0, unfollow: 0 };
+    for (const action of ['follow', 'unfollow']) {
+      const ids = plan(R.WINDOW_LIMIT - used)[action];
+      if (!ids.length) continue;
+      if (used) for (let w = 5000 + Math.random() * 3000; w > 0 && live(); w -= 200) await sleep(200);
+      if (!live()) return;
+      const a = await act(ids, action, true, { cap: ids.length, chained: used > 0, onDone: (id) => my.sum[action].push(handleOf(id)) });
+      my.sum.failed += a.failed.length;
+      if (!live()) return;
+      for (const id of a.failed) my.skip.add(id);
+      used += a.ok + a.failed.length;
+      done[action] = a.ok;
+      if (a.stopped) return stopIdle(T('已停止，挂机也停了。'));
+      if (a.halted) return stopIdle(T('X 报错，挂机已停止：') + $('message').textContent, true);
+    }
+    const left = plan(0);
+    my.last = T('上一轮回关 {a} 个、取关 {b} 个；没回关的蓝 V 还剩 {c} 个，待取关还剩 {d} 个', { a: done.follow, b: done.unfollow, c: left.blueLeft, d: left.outLeft });
+  } catch (e) {
+    console.error(e);
+    if (idle === my && ++my.fails >= 2) stopIdle(T('连续两轮出错，挂机已停止。'), true);
+  } finally {
+    if (idle === my) {
+      my.sum.fans1 = state.counts?.followers ?? my.sum.fans1;
+      store.set({ idleSum: { ...my.sum, end: Date.now() } });
+      const now = Date.now();
+      const gap = (30 + Math.random() * 30) * 6e4;
+      my.next = now + Math.max(gap, coolUntil - now, R.scanWait(lastScan, scanCool, true, now));
+      my.running = false;
+      renderIdle();
+    }
+  }
+}
+
+function renderIdle() {
+  $('idle').hidden = !idle;
+  $('idleGo').disabled = !!idle || busy;
+  $('idleDays').disabled = !!idle;
+  if (!idle) return;
+  const left = idle.next - Date.now();
+  $('idleText').textContent = T('睡眠挂机中') + T('，') + (idle.running ? T('这一轮正在进行') : T('{t} 后开始下一轮', { t: R.clock(left) })) + (idle.last ? '\n' + idle.last : '');
+}
+setInterval(() => {
+  if (!idle) return;
+  if (!idle.running && !busy && Date.now() >= idle.next) idleRound();
+  else renderIdle();
+}, 1000);
 
 // ---------- 页面切换 ----------
 const VIEWS = ['consent', 'today', 'roster', 'person', 'stats', 'hot', 'settings'];
@@ -778,7 +935,7 @@ function renderSettings() {
 }
 
 const RENDER = { consent() {}, today: renderToday, roster: renderRoster, person: renderPerson, stats: renderStats, hot: renderHot, settings: renderSettings };
-const render = () => RENDER[view]();
+const render = () => { RENDER[view](); renderIdle(); };
 
 // ---------- 语言 ----------
 // 页面里写死的中文先记下来，切换时整批换
@@ -865,6 +1022,10 @@ for (const id of ['hSize', 'hHours', 'hSort', 'hReply']) $(id).oninput = renderH
 $('hListGo').onclick = refreshList;
 $('analyticsZh').onchange = (e) => store.set({ analyticsZh: e.target.checked });
 $('replyCtx').onchange = (e) => store.set({ replyCtx: e.target.checked });
+$('followBtn').onchange = (e) => store.set({ followBtn: e.target.checked });
+$('idleDays').onchange = (e) => store.set({ idleDays: (idleDays = +e.target.value) });
+$('idleGo').onclick = startIdle;
+$('idleStop').onclick = () => { stopWork?.(); stopIdle(T('挂机已停止。')); };
 $('capture').onchange = (e) => store.set({ capture: e.target.checked }).then(renderHot);
 $('dailyGet').onclick = updateDaily;
 $('dailyCopy').onclick = async () => {
@@ -903,7 +1064,7 @@ $('file').onchange = async () => {
   say(T('恢复好了'));
 };
 $('wipe').onclick = async () => {
-  if (busy || !(await confirmBox(T('清空本机数据？'), T('名单、来往记录、备注、设置和刷到的帖子都会删除，不能恢复。'), T('清空')))) return;
+  if (busy || idle || !(await confirmBox(T('清空本机数据？'), T('名单、来往记录、备注、设置和刷到的帖子都会删除，不能恢复。'), T('清空')))) return;
   await store.clear();
   await db.clear();
   picked.clear();
@@ -938,10 +1099,13 @@ store.onChanged.addListener((c) => {
   }
   if (c.analyticsZh) $('analyticsZh').checked = !!c.analyticsZh.newValue;
   if (c.replyCtx) $('replyCtx').checked = !!c.replyCtx.newValue;
+  if (c.followBtn) $('followBtn').checked = !!c.followBtn.newValue;
+  if (c.idleDays) $('idleDays').value = idleDays = c.idleDays.newValue ?? 7;
   if (c.cool) cool = c.cool.newValue ?? R.COOL_DEFAULT;
   if (c.scanCool) scanCool = c.scanCool.newValue ?? R.SCAN_COOL_DEFAULT;
   if (me && c[scanKey()]) lastScan = c[scanKey()].newValue || null;
   if (view === 'today' && (c.scanCool || (me && c[scanKey()]))) render();
+  if (me && c[outsideKey()]?.newValue?.length) absorb().then(render);
   if (me && c[coolKey()]) { coolUntil = c[coolKey()].newValue || 0; if (view === 'roster') renderBatch(); }
 });
 
@@ -949,7 +1113,7 @@ chrome.tabs.onActivated.addListener(connect);
 chrome.tabs.onUpdated.addListener((_, c, t) => c.status === 'complete' && t.url?.startsWith('https://x.com/') && connect());
 chrome.tabs.onRemoved.addListener(connect);
 db.prune().catch(console.error);
-const saved = await store.get(['caps', 'cool', 'scanCool', 'consent', 'lang', 'analyticsZh', 'replyCtx']);
+const saved = await store.get(['caps', 'cool', 'scanCool', 'consent', 'lang', 'analyticsZh', 'replyCtx', 'idleDays', 'followBtn']);
 agreed = !!saved.consent;
 useLang(saved.lang);
 document.body.hidden = false;
@@ -959,5 +1123,9 @@ scanCool = saved.scanCool ?? R.SCAN_COOL_DEFAULT;
 store.remove('blue'); // 旧版会记住蓝 V 筛选
 $('analyticsZh').checked = !!saved.analyticsZh;
 $('replyCtx').checked = !!saved.replyCtx;
+$('followBtn').checked = !!saved.followBtn;
+$('idleDays').value = idleDays = saved.idleDays ?? 7;
 go('today');
+const left = (await store.get('idleSum')).idleSum; // 上次挂机时侧边栏被关掉了，这里补上总结
+if (left) { await store.remove('idleSum'); showSummary(left, T('上次挂机在侧边栏关掉或浏览器退出时停了，下面算到最后一轮做完。')); }
 connect();

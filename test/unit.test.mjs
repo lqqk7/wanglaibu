@@ -365,3 +365,46 @@ test('回复上下文：按编号取帖，删了的给 null；接口编号和开
   assert.equal(findQuery(js, 'Followers'), null);
   assert.equal(stripMentions('@me_test @bob 好呀 @carol'), '好呀 @carol');
 });
+
+test('睡眠挂机：一轮共用名额，先回关蓝 V，剩下的取关最早关注的；跳过取关过的、受限的、失败过的', () => {
+  const day = 864e5;
+  const now = 100 * day;
+  // 我关注 1、2、3（3 回关了我），名单最近的在前；粉丝 4、5、6、7、8 我没关注
+  let s = R.applyFollowing(R.emptyState(), [U(1, { iFollow: true }), U(2, { iFollow: true }), U(3, { iFollow: true, followsMe: true })], full(now - 10 * day));
+  s = R.applyFollowers(s, [3, 4, 5, 6, 7, 8].map((i) => U(i, { followsMe: true, blue: i !== 6 })), full(now - 10 * day));
+  s.users['7'].notice = 'fake_account';
+  s = R.afterAction(R.afterAction(s, '5', 'follow', now - 9 * day), '5', 'unfollow', now - 8 * day);
+  // 蓝 V 4、8 能回关（按粉丝名单的顺序）；剩下的名额取关，最早关注的先取关
+  assert.deepEqual(S.idlePlan(s, { now }), { follow: ['4', '8'], unfollow: ['2', '1'], blueLeft: 2, outLeft: 2 });
+  assert.deepEqual(S.idlePlan(s, { now, cap: 3 }), { follow: ['4', '8'], unfollow: ['2'], blueLeft: 2, outLeft: 2 });
+  // 蓝 V 这一轮回关不完，不取关
+  assert.deepEqual(S.idlePlan(s, { now, cap: 1 }), { follow: ['4'], unfollow: [], blueLeft: 2, outLeft: 2 });
+  assert.deepEqual(S.idlePlan(s, { now, cap: 0 }), { follow: [], unfollow: [], blueLeft: 2, outLeft: 2 });
+  // 回关失败过的这次挂机不再试
+  const skip = new Set(['4', '8']);
+  assert.deepEqual(S.idlePlan(s, { now, skip, cap: 1 }), { follow: [], unfollow: ['2'], blueLeft: 0, outLeft: 2 });
+  s.keep['2'] = true;
+  assert.deepEqual(S.idlePlan(s, { now, skip }).unfollow, ['1']);
+  // 门槛：1 是 2 天前才关注的，满 3 天的没有
+  s = R.afterAction(R.afterAction(s, '1', 'unfollow', now - 2 * day), '1', 'follow', now - 2 * day);
+  assert.deepEqual(S.idlePlan(s, { now, days: 3, skip }).unfollow, []);
+  assert.deepEqual(S.idlePlan(s, { now, days: 0, skip }).unfollow, ['1']);
+  // 「正在关注」没扫全，不取关
+  assert.deepEqual(S.idlePlan({ ...s, followingDone: false }, { now, skip }).unfollow, []);
+});
+
+test('时间线关注按钮：从任意返回里读出作者和双方关系；在 X 上点的关注收进名册', () => {
+  const { parseUsers } = globalThis.__wanglaibuParse;
+  const json = feed([post(1, user(5, { followsMe: true })), post(2, user(6, { iFollow: true, followsMe: true })), post(3, user(5, { followsMe: true }))]);
+  assert.deepEqual(parseUsers(json).map((u) => [u.id, u.followsMe, u.iFollow]), [['5', true, false], ['6', true, true]]);
+  assert.deepEqual(parseUsers(null), []);
+  // 名册里没有的人补上资料；有的只记一次关注
+  let s = R.applyFollowers(R.emptyState(), [U(5, { followsMe: true })], full(1));
+  const fresh = { ...U(7, { followsMe: false }), at: 99 };
+  s = R.absorb(s, [{ id: '5', action: 'follow', at: 10, user: U(5, { followsMe: true }) }, { id: '7', action: 'follow', at: 11, user: fresh }, { id: 'x', action: 'follow' }, { id: '8', action: 'delete' }], 20);
+  assert.deepEqual(s.followingIds, ['7', '5']);
+  assert.deepEqual([s.users['5'].iFollow, s.users['7'].iFollow, 'at' in s.users['7'], s.met['7']], [true, true, false, 11]);
+  assert.deepEqual(ids(R.lists(s).mutual), ['5']);
+  assert.deepEqual(ids(R.lists(s).noback), ['7']);
+  assert.deepEqual(types(s).filter((t) => t.startsWith('follow')), ['follow5', 'follow7']);
+});
