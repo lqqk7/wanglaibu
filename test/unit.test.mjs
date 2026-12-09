@@ -408,3 +408,106 @@ test('时间线关注按钮：从任意返回里读出作者和双方关系；�
   assert.deepEqual(ids(R.lists(s).noback), ['7']);
   assert.deepEqual(types(s).filter((t) => t.startsWith('follow')), ['follow5', 'follow7']);
 });
+
+test('改名追踪：记录昵称和用户名变化、最近改名列表与备份原样恢复', () => {
+  const day = 864e5;
+  const t1 = 100 * day, t2 = 102 * day;
+  let s = R.applyFollowing(R.emptyState(), [U(1, { iFollow: true, name: '旧名', handle: 'old1' }), U(2, { iFollow: true, name: '不变', handle: 'same2' })], full(t1));
+  assert.deepEqual(s.renames, {});
+  s = R.applyFollowing(s, [U(1, { iFollow: true, name: '新名', handle: 'new1' }), U(2, { iFollow: true, name: '不变', handle: 'SAME2' })], full(t2));
+  assert.equal(s.renames['1'].length, 1);
+  assert.deepEqual(s.renames['1'][0], { at: t2, fromHandle: 'old1', toHandle: 'new1', fromName: '旧名', toName: '新名' });
+  assert.equal(s.renames['2'], undefined, '仅大小写变化且昵称不变不算改名');
+  assert.deepEqual(R.recentRenames(s, 7, t2 + day).map((r) => [r.u.id, r.fromHandle, r.toHandle]), [['1', 'old1', 'new1']]);
+  assert.deepEqual(R.recentRenames(s, 7, t2 + 10 * day), []);
+  // 备份与恢复保留 renames 和 posts
+  const s2 = R.applyFollowing(s, [U(3, { iFollow: true, posts: 0 })], full(t2));
+  const raw = B.make({ state_9: s2 }, [], [], t2);
+  const back = B.read(JSON.stringify(raw)).accounts['9'];
+  assert.deepEqual(back.renames, s2.renames);
+  assert.equal(back.users['3'].posts, 0);
+});
+
+test('僵尸号与常来往筛选：识别 0 帖、受限与高关注低粉；睡眠挂机避开常来往账号', () => {
+  const day = 864e5, now = 100 * day;
+  const zero = U(1, { iFollow: true, posts: 0 });
+  const ratio = U(2, { iFollow: true, followers: 100, following: 3000, posts: 50 });
+  const rest = U(3, { iFollow: true, notice: 'fake_account', posts: 20 });
+  const ok = U(4, { iFollow: true, followers: 500, following: 200, posts: 80 });
+  assert.deepEqual([zero, ratio, rest, ok].map(R.ghostKind), ['zero', 'ratio', 'restricted', null]);
+  const active = new Set(['4']);
+  assert.deepEqual(ids(R.filterUsers([zero, ratio, rest, ok], { kind: 'ghost', activeIds: active })), ['1', '2', '3']);
+  assert.deepEqual(ids(R.filterUsers([zero, ratio, rest, ok], { kind: 'active', activeIds: active })), ['4']);
+  // 睡眠挂机传入 activeIds 时自动避开常来往账号
+  const s = R.applyFollowing(R.emptyState(), [ok, zero], full(now - 10 * day));
+  assert.deepEqual(S.idlePlan(s, { now, activeIds: active }).unfollow, ['1']);
+  assert.deepEqual(S.idlePlan(s, { now }).unfollow, ['1', '4']);
+});
+
+test('50 万有效曝光达标倒计时：按近 14 天增速估算天数，达标和负增长正确处理', () => {
+  const day = 864e5;
+  const t0 = Date.parse('2026-12-01T00:00Z');
+  assert.equal(S.earnEta({ marks: [] }), null);
+  assert.equal(S.earnEta({ marks: [{ at: t0, n: 100000, views: 100 }] }), null);
+  const eta = S.earnEta({ marks: [{ at: t0, n: 100000, views: 100 }, { at: t0 + 5 * day, n: 200000, views: 100 }] });
+  assert.equal(eta.done, false);
+  assert.equal(eta.pace, 20000);
+  assert.equal(eta.days, 15);
+  assert.equal(eta.etaAt, t0 + 20 * day);
+  assert.deepEqual(S.earnEta({ marks: [{ at: t0, n: 500000, views: 100 }] }), { done: true, pace: null, days: 0, etaAt: null });
+  assert.equal(S.earnEta({ marks: [{ at: t0, n: 200000, views: 100 }, { at: t0 + 2 * day, n: 180000, views: 100 }] }), null);
+});
+
+test('往来热力图：按 16 周对齐周一生成 112 格，涨跌净增和色阶准确', () => {
+  const now = new Date(2026, 11, 9, 12).getTime(); // 2026-12-09 周三
+  const at = (d) => new Date(2026, 11, d, 10).getTime();
+  const events = [
+    ...Array(6).fill(0).map((_, i) => ({ id: String(i + 1), type: 'in', at: at(9) })),
+    ...Array(3).fill(0).map((_, i) => ({ id: String(i + 20), type: 'out', at: at(8) })),
+    { id: '99', type: 'in', at: at(7) },
+  ];
+  const cells = S.heatmap({ events }, now, 16);
+  assert.equal(cells.length, 112);
+  assert.equal(new Date(cells[0].at).getDay(), 1, '第一格对齐周一');
+  const byDay = Object.fromEntries(cells.map((c) => [c.day, c]));
+  assert.deepEqual([byDay['2026-12-09'].net, byDay['2026-12-09'].level], [6, 3]);
+  assert.deepEqual([byDay['2026-12-08'].net, byDay['2026-12-08'].level], [-3, -2]);
+  assert.deepEqual([byDay['2026-12-07'].net, byDay['2026-12-07'].level], [1, 1]);
+  assert.equal(byDay['2026-12-10'].future, true);
+});
+
+test('本月往来账与互关纪念卡：月度汇总、Top 3、回头客、脱敏打码与纪念天数', () => {
+  const now = new Date(2026, 11, 9, 12).getTime();
+  const at = (y, m, d) => new Date(y, m - 1, d, 10).getTime();
+  const s = {
+    ...R.emptyState(),
+    users: { 1: U(1, { handle: 'alice99', name: '爱丽丝', iFollow: true, followsMe: true }), 2: U(2, { handle: 'bob_dev', name: '鲍勃' }) },
+    followingIds: ['1'],
+    known: { 1: true },
+    counts: { followers: 520, following: 100 },
+    events: [
+      { id: '1', type: 'in', at: at(2026, 8, 31) }, // 100 天纪念
+      { id: '2', type: 'out', at: at(2026, 11, 20) },
+      { id: '2', type: 'in', at: at(2026, 12, 3) }, // 本月回头客
+      { id: '2', type: 'out', at: at(2026, 12, 5) },
+    ],
+  };
+  const m = S.monthReport(s, [{ uid: '1', at: at(2026, 12, 2) }, { uid: '1', at: at(2026, 12, 4) }, { uid: '2', at: at(2026, 12, 6) }], now);
+  assert.deepEqual([m.month, m.in, m.out, m.net, m.bounced, m.bouncerTop.id, m.fans], [12, 1, 1, 0, 1, '2', 520]);
+  assert.deepEqual(m.tops.map((x) => [x.u.id, x.n]), [['1', 2], ['2', 1]]);
+  assert.deepEqual([S.maskHandle('alice99'), S.maskHandle('ab')], ['a***9', 'a*']);
+  const card = S.cardInfo(s, '1', 5, now);
+  assert.equal(card.u.id, '1');
+  assert.equal(card.replies, 5);
+  assert.equal(card.exact, true);
+  assert.equal(card.milestone.days, 100);
+});
+
+test('拼张分享图：按可用数据筛选板块并响应用户勾选', () => {
+  assert.deepEqual(S.shareAvailable(R.emptyState()), { daily: false, heat: false, week: false, month: false });
+  assert.deepEqual(S.shareSections(R.emptyState(), { daily: true, heat: true, week: true, month: true }), []);
+  const s = { ...R.emptyState(), based: true, daily: { '2026-12-09': { posts: 1, replies: 2, views: 100, blue: null, in: 1, out: 0 } }, events: [{ id: '1', type: 'in', at: 1000 }] };
+  assert.deepEqual(S.shareSections(s), ['daily', 'heat', 'week', 'month']);
+  assert.deepEqual(S.shareSections(s, { daily: true, heat: false, week: true, month: false }), ['daily', 'week']);
+  assert.deepEqual(S.shareSections(s, { daily: false, heat: false, week: false, month: false }), []);
+});

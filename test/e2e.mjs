@@ -28,7 +28,7 @@ const initial = () => `<script>window.__INITIAL_STATE__=${JSON.stringify({ entit
 const main = `/* queryId:"QF",operationName:"Following" queryId:"QR",operationName:"Followers" queryId:"QB",operationName:"TweetResultsByRestIds",operationType:"query",metadata:{featureSwitches:["f_one","f_two"],fieldToggles:[]} */
 const get=(op,v)=>new Promise(r=>{const x=new XMLHttpRequest();x.open('GET','/i/api/graphql/Q/'+op+'?variables='+encodeURIComponent(JSON.stringify(v)));x.setRequestHeader('authorization','Bearer page');x.setRequestHeader('x-client-transaction-id','t');x.onload=()=>r(x.status===200?JSON.parse(x.responseText):null);x.send()});
 const tab=location.pathname.split('/')[2];
-if(location.pathname==='/home'&&location.search==='?tl') get('HomeTimeline',{tl:1}).then(()=>{document.getElementById('list').innerHTML=[401,402,403,404].map(i=>'<article data-testid="tweet"><div data-testid="User-Name"><a href="/user'+i+'">用户'+i+'</a></div><div class="r"><div><div><button data-testid="caret">…</button></div></div></div><a href="/user'+i+'/status/'+(600+i)+'"><time>1</time></a></article>').join('');setTimeout(()=>{for(const r of document.querySelectorAll('.r')){const g=document.createElement('div');g.innerHTML='<button aria-label="Grok">G</button>';r.prepend(g)}},1500)});
+if(location.pathname==='/home'&&location.search==='?tl') get('HomeTimeline',{tl:1}).then(()=>{document.getElementById('list').innerHTML=[401,402,403,404].map(i=>'<article data-testid="tweet"><div data-testid="User-Name"><a href="/user'+i+'">用户'+i+'</a></div><div class="r"><div><div><button data-testid="caret">…</button></div></div></div><div data-testid="tweetText">帖子'+i+'</div><a href="/user'+i+'/status/'+(600+i)+'"><time>1</time></a></article>').join('');setTimeout(()=>{for(const r of document.querySelectorAll('.r')){const g=document.createElement('div');g.innerHTML='<button aria-label="Grok">G</button>';r.prepend(g)}},1500)});
 else if(location.pathname==='/home') get('HomeTimeline',{});
 if(location.pathname.includes('/status/')) get('TweetDetail',{}).then(()=>{document.getElementById('list').innerHTML=['user401','user403','me_test','user401'].map((h,i)=>'<article data-testid="tweet"><div data-testid="User-Name"><a href="/'+h+'">'+h+'</a></div><div class="r">'+(i?'':'<button data-testid="401-follow">关注</button>')+'<div><button aria-label="Grok">G</button></div><div><div><button data-testid="caret">…</button></div></div></div></article>').join('')});
 if(location.pathname.startsWith('/notifications')) get('NotificationsTimeline',{}).then(()=>{document.getElementById('list').innerHTML=[['11','好呀'],['21','对的'],['31','早']].map(a=>'<article data-testid="tweet"><div>回复 @me_test</div><a href="/u/status/'+a[0]+'"><time>1</time></a><div data-testid="tweetText">'+a[1]+'</div></article>').join('')});
@@ -253,7 +253,7 @@ try {
   assert.equal(await checked(), 0, '切换筛选要清掉已选的');
   const blues = await p.run(groupSize);
   assert.ok(blues > 0 && blues < before);
-  const rows = await p.run("[...document.querySelectorAll('#people li')].map(e=>e.textContent)");
+  const rows = await p.run("[...document.querySelectorAll('#people li')].map(e=>e.querySelector('.who').textContent)");
   assert.equal(rows.length, blues);
   // 名字再长也不压到右边的粉丝数，蓝 V 图标完整露出来
   const fits = `[...document.querySelectorAll('#people li')].every(li=>{const r=(s)=>li.querySelector(s).getBoundingClientRect();return r('strong svg').width>10&&r('strong svg').right<=r('.who > span + span').left&&r('.name').right<=r('strong svg').left})`;
@@ -274,7 +274,18 @@ try {
   await pickGroup(2);
   assert.equal(await p.run(groupSize), before);
   await pickBlue('yes');
-  await click('#people .who');
+  // 名册行：点名字直达 X 主页，行内可直接点「保护」「取关」「详情」
+  assert.match(await p.run("document.querySelector('#people .profile-link').getAttribute('href')"), /^https:\/\/x\.com\/\w+$/);
+  assert.equal(await p.run("document.querySelector('#people .profile-link').getAttribute('target')"), '_blank');
+  assert.equal(await p.run("document.querySelector('#people .act.keep').textContent"), '保护');
+  await click('#people .act.keep');
+  await p.until("document.querySelector('#people .act.keep').textContent === '已保护' && document.querySelector('#people .row input').disabled", '行内一键保护生效');
+  await click('#people .act.keep');
+  await p.until("document.querySelector('#people .act.keep').textContent === '保护' && !document.querySelector('#people .row input').disabled", '行内取消保护恢复');
+  await click('#people .act.danger');
+  await p.until("document.getElementById('confirm').open && /取关 1 个账号/.test(document.getElementById('confirmTitle').textContent)", '行内取关弹出确认框');
+  await confirm(false);
+  await click('#people .detail');
   await click('#back');
   assert.equal(await p.run(groupSize), blues, '看完一个人返回，筛选还在');
   await tab('today');
@@ -335,7 +346,7 @@ try {
   await said(/回关成功 2 个/, '批量回关');
   assert.equal(calls.create.length, 2);
   await pickGroup(4);
-  assert.ok(await p.run("[...document.querySelectorAll('#people li')].slice(0,2).every(e=>/日关注$/.test(e.textContent))"), '刚回关的排最前，有确切日期');
+  assert.ok(await p.run("[...document.querySelectorAll('#people li')].slice(0,2).every(e=>/日关注$/.test(e.querySelector('.who').textContent))"), '刚回关的排最前，有确切日期');
   await p.shot('3-互相关注');
   await pickGroup(3);
   step('批量回关 2 个；满 15 次时自动等待，再接着做');
@@ -387,7 +398,7 @@ try {
   assert.equal(await p.run("document.getElementById('confirm').open"), false);
   assert.equal(calls.create.length, sentBefore);
   await p.run('scrollTo(0, 300)');
-  await click('#people .who');
+  await click('#people .detail');
   assert.equal(await text('#back'), '← 返回名册');
   await p.shot('2-名册进个人页');
   assert.ok(await p.run("[...document.querySelectorAll('#pActs button')].some(b => b.textContent === '回关' && !b.disabled)"), '单个操作不受冷却限制');
@@ -827,13 +838,73 @@ try {
   assert.equal(await x.run("[...document.querySelectorAll('article')].map(a=>{const b=a.querySelector('[data-wlb-follow]');return b?b.textContent+(b.disabled?'×':''):''}).join()"), ',已关注×,,关注', 'X 自带关注的主帖不显示');
   assert.ok(await x.run("[...document.querySelectorAll('[data-wlb-follow]')].every(b=>!b.previousElementSibling && b.nextElementSibling.querySelector('[aria-label=Grok]'))"), '帖子页按钮也在 Grok 前面');
   await p.shot('10-时间线设置');
+  // 0.2.4：时间线备注 / 曾取关 / 曾用名标签与行内改备注；名册状态筛选；50 万倒计时；热力图；本月往来账与打码；互关纪念卡
+  await p.run(`chrome.storage.local.get('state_${ME}').then(async o=>{
+    const s=o['state_${ME}'];
+    s.notes['403']='好朋友备注';
+    s.events.push({id:'401',at:Date.now()-864e5,type:'out'});
+    s.users['404']={id:'404',handle:'user404',name:'用户404',avatar:'',blue:false,followers:4040,following:100,posts:10,bio:'',followsMe:true,iFollow:true,requested:false,locked:false,notice:''};
+    s.renames={...(s.renames||{}),'404':[{at:Date.now()-36e5,fromHandle:'old404',toHandle:'user404',fromName:'旧四零四',toName:'用户404'}]};
+    const firstId=s.followingIds[0];
+    if(s.users[firstId]) s.users[firstId].posts=0;
+    s.marks=[{at:Date.now()-5*864e5,n:100000,views:1000},{at:Date.now(),n:200000,views:2000}];
+    await chrome.storage.local.set({['state_${ME}']:s});
+  })`);
+  await x.run("location.href='/home?tl'");
+  await x.until("document.querySelectorAll('[data-wlb-tag]').length === 3", '时间线三条轻标签', 10000);
+  const tagSummary = await x.run("[401,403,404].map(i=>document.querySelector('a[href=\"/user'+i+'\"]').closest('article').querySelector('[data-wlb-tag]')?.textContent||'').join('|')");
+  assert.match(tagSummary, /曾取关过你/);
+  assert.match(tagSummary, /备注：好朋友备注/);
+  assert.match(tagSummary, /曾用名：@old404/);
+  await x.run("document.querySelector('a[href=\"/user403\"]').closest('article').querySelector('[data-wlb-tag] button').click()");
+  await x.until("!!document.querySelector('[data-wlb-note-input]')", '出现行内备注输入框', 5000);
+  await x.run("(()=>{const i=document.querySelector('[data-wlb-note-input]');i.value='新备注已改';i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))})()");
+  await p.until(`chrome.storage.local.get('state_${ME}').then(o=>o['state_${ME}'].notes['403']==='新备注已改')`, '时间线改备注回写名册', 10000);
   await click('#followBtn');
-  await x.until("!document.querySelector('[data-wlb-follow]')", '关掉就撤', 5000);
-  step('关注按钮：默认关；关注、回关、已关注、已互关；点回关发请求、不打开帖子、计入限速、收进名册；满 15 次不发；帖子页评论都有、自己的没有、X 自带关注时不重复；关掉就撤');
+  await x.until("!document.querySelector('[data-wlb-follow]') && !document.querySelector('[data-wlb-tag]')", '关掉就撤', 5000);
+  step('关注按钮与时间线提示：默认关；关注、回关、已关注、已互关；点回关发请求、不打开帖子、计入限速、收进名册；满 15 次不发；帖子页评论都有、自己的没有、X 自带关注时不重复；时间线展示备注/曾取关/曾用名并支持行内改备注；关掉就撤');
+
+  // 0.2.4 面板交互：重开面板加载上面写入的状态，核对今日改名提醒、名册僵尸号筛选、统计页倒计时/热力图/月账打码、个人页互关纪念卡
+  await p.run('setTimeout(() => location.reload(), 50), 1');
+  await sleep(1000);
+  await p.until("/@old404 改名为/.test(document.getElementById('days').textContent)", '今日改名提醒', 10000);
+  await tab('roster');
+  await pickGroup(2);
+  await p.run("(()=>{const s=document.getElementById('kind');s.value='ghost';s.dispatchEvent(new Event('input'))})()");
+  await p.until("/0 帖空号/.test(document.getElementById('people').textContent)", '僵尸号筛选');
+  await p.run("(()=>{const s=document.getElementById('kind');s.value='';s.dispatchEvent(new Event('input'))})()");
+  await pickGroup(4);
+  await click('#people .detail');
+  await p.until("!document.getElementById('view-person').hidden && /纪念卡/.test(document.getElementById('pActs').textContent)", '互关个人页有纪念卡按钮');
+  await p.run("[...document.querySelectorAll('#pActs button')].find(b=>b.textContent==='纪念卡').click()");
+  await p.until("document.getElementById('cardDlg').open && /第 \\d+ 天|互关/.test(document.getElementById('cardImg').ariaLabel)", '打开互关纪念卡弹窗');
+  await click('#cardDlg form button');
+  await p.until("!document.getElementById('cardDlg').open", '关闭纪念卡弹窗');
+  await tab('stats');
+  await p.until("/预计还需 \\d+ 天/.test(document.getElementById('dailyEta')?.textContent||'')", '50 万达标倒计时');
+  await p.until("document.querySelectorAll('#heat .heat-cell').length === 112 && !!document.getElementById('heatCopy') && !!document.getElementById('heatSave')", '16 周往来热力图 112 格与分享按钮');
+  await click('#heatCopy');
+  await sleep(200);
+  assert.ok(await p.run("document.getElementById('heatImg').getContext('2d').getImageData(200, 220, 1, 1).data[3] > 0"), '热力图分享 Canvas 已绘制');
+  await p.until("!document.getElementById('monthBox').hidden && /月往来账/.test(document.getElementById('month').ariaLabel)", '本月往来账渲染');
+  await click('#monthMask');
+  await sleep(200);
+  assert.equal(await p.run("document.getElementById('monthMask').checked"), true);
+  // 拼张分享图：默认拼入所有可用模块，取消勾选会动态缩短高度，隐私打码实时生效
+  await p.until("!document.getElementById('shareBox').hidden && /包含 4 项内容/.test(document.getElementById('shareImg').ariaLabel)", '整合分享图默认拼入 4 项');
+  const h4 = await p.run("document.getElementById('shareImg').height");
+  await click('#shWeek');
+  await click('#shMaskMe');
+  await click('#shMaskOther');
+  await click('#shMaskFans');
+  await p.until("/包含 3 项内容/.test(document.getElementById('shareImg').ariaLabel)", '取消一周后变为 3 项');
+  const h3 = await p.run("document.getElementById('shareImg').height");
+  assert.ok(h3 < h4 && h3 > 800, `拼图高度应随勾选项自适应：${h4} -> ${h3}`);
+  step('0.2.4 新功能：改名提醒、僵尸号筛选、50 万曝光倒计时、16 周往来热力图及分享、本月往来账与打码、自定义拼张分享图、互关纪念卡弹窗全部验收通过');
 
   // 切到英文：当场生效，各页不剩中文，窄屏也放得下
   const setLang = (v) => p.run(`(()=>{const b=document.getElementById('lang');b.value='${v}';b.dispatchEvent(new Event('change'))})()`);
-  const leftover = `(()=>{const out=[];for(const w=document.createTreeWalker(document.body,5);w.nextNode();){const n=w.currentNode;if((n.nodeType===3?n.parentElement:n).closest('[hidden],dialog:not([open]),.hot .text'))continue;const all=n.nodeType===3?[n.nodeValue]:[...n.attributes].map(a=>a.value);for(const v of all)if(/[\\u4e00-\\u9fff]/.test(v)&&!/用户\\d|徐老师|大号帖子|小号爆款|简体中文|语言/.test(v))out.push(v)}return out})()`;
+  const leftover = `(()=>{const out=[];for(const w=document.createTreeWalker(document.body,5);w.nextNode();){const n=w.currentNode;if((n.nodeType===3?n.parentElement:n).closest('[hidden],dialog:not([open]),.hot .text'))continue;const all=n.nodeType===3?[n.nodeValue]:[...n.attributes].map(a=>a.value);for(const v of all)if(/[\\u4e00-\\u9fff]/.test(v)&&!/用户\\d|徐老师|大号帖子|小号爆款|简体中文|语言|旧四零四|新备注已改/.test(v))out.push(v)}return out})()`;
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, p.sessionId);
   await tab('settings');
   await setLang('en');
@@ -841,7 +912,7 @@ try {
   for (const w of [320, 400]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 760, deviceScaleFactor: 2, mobile: false }, p.sessionId);
     for (const v of ['settings', 'today', 'roster', 'person', 'stats', 'hot']) {
-      if (v === 'person') await click('#people .who');
+      if (v === 'person') await click('#people .detail');
       else await tab(v);
       await sleep(300);
       assert.deepEqual(await p.run(leftover), [], v + ' 还有中文');

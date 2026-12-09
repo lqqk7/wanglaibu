@@ -21,6 +21,7 @@
       blue: !!r.is_blue_verified,
       followers: num(N.followers ?? L.followers_count),
       following: num(N.following ?? L.friends_count),
+      posts: num(L.statuses_count),
       bio: String(r.profile_bio?.description || L.description || '').slice(0, 160),
       followsMe: !!P.followed_by,
       iFollow: !!P.following,

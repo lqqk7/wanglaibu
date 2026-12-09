@@ -53,12 +53,12 @@ Store updates go through review and may arrive a few days after a GitHub release
 
 | Page | What it does |
 | --- | --- |
-| Today | Lists new followers and unfollows by day. Reminds you of new followers to follow back, people who haven’t followed back after 7 days, and mutuals reaching 100 days or an anniversary |
-| People | Four lists: unfollowed me, don’t follow me, I don’t follow, mutual. Search, verification filter, time-since-follow filter, sorting, batch actions and CSV export |
-| Person | Your history with one person, a private note, follow or unfollow, skip in batch unfollows |
-| Stats | Daily posts, replies, views, net follows, qualified views and rate, with a summary as text or an image. Follower count over time, with who came and left on any day you pick. A 7-day summary image to copy or download. People who left and came back, and how often |
+| Today | Lists new followers and unfollows by day. Reminds you of new followers to follow back, people who haven’t followed back after 7 days, recent renames, and mutuals reaching 100 days or an anniversary (with shareable connection cards) |
+| People | Four lists: unfollowed me, don’t follow me, I don’t follow, mutual. Click a name to open their X profile directly, with inline Unfollow, Protect, Follow back and Details buttons on every row; plus search, verification filter, active/inactive status filter, time-since-follow filter, sorting, batch actions (auto-skipping recently active contacts) and CSV export |
+| Person | Your history with one person, previous names, a private note, follow or unfollow, skip in batch unfollows, and mutual connection card |
+| Stats | Daily posts, replies, views, net follows, qualified views, rate and 500K ETA countdown, with a summary as text or an image. Follower count chart and 16-week activity heatmap (shareable as an image), with who came and left on any day you pick. 7-day summary and monthly ledger images, plus a combined Share Image builder where you choose sections and privacy masks to export one image. People who left and came back, and how often |
 | Hot | Tracks posts you have seen and estimates whether they are still rising. Can read an X list you choose, rank posts above their author’s usual views (“Above usual”), and show only posts you have not replied to. Off by default, and not a ranking of all of X |
-| Settings | Display language, Chinese text for X Analytics, a follow button on home timeline posts, post pages and replies (Follow, Follow back, Following or Mutual, off by default), Sleep mode, reply context on Notifications (shows which post each reply answers, off by default), skip list, scan and batch cooldowns, backup and restore, clear local data |
+| Settings | Display language, Chinese text for X Analytics, a follow button on home timeline posts, post pages and replies (Follow, Follow back, Following or Mutual, plus local notes, past unfollows and previous names, off by default), Sleep mode, reply context on Notifications (shows which post each reply answers, off by default), skip list, scan and batch cooldowns, backup and restore, clear local data |
 
 | People | Batch actions |
 | --- | --- |

@@ -3,8 +3,9 @@ export const user = (id, o = {}) => ({
   __typename: 'User', rest_id: String(id), is_blue_verified: !!o.blue, follow_request_sent: false,
   avatar: { image_url: '' }, core: { created_at: 'Mon Jan 01 00:00:00 +0000 2024', name: o.name || `用户${id}`, screen_name: o.handle || `user${id}` },
   profile_bio: { description: o.bio || '' }, profile_metadata: { profile_interstitial_type: o.notice || '' },
-  relationship_counts: { followers: o.followers ?? id * 10, following: 100 },
+  relationship_counts: { followers: o.followers ?? id * 10, following: o.following ?? 100 },
   relationship_perspectives: { followed_by: !!o.followsMe, following: !!o.iFollow, blocking: false, muting: false },
+  ...(o.posts != null && { legacy: { statuses_count: o.posts } }),
 });
 const entry = (u) => ({ entryId: 'user-' + u.rest_id, content: { itemContent: { itemType: 'TimelineUser', user_results: { result: u } } } });
 export const userPage = (users, cursor) => ({

@@ -16,6 +16,7 @@ export const emptyState = () => ({
   lost: {}, // id -> { at, confirmed }
   keep: {}, // 批量取关时跳过
   notes: {}, // id -> 备注
+  renames: {}, // id -> [{ at, fromHandle, toHandle, fromName, toName }]
   met: {}, // id -> 第一次扫到的时间
   events: [], // { id, at, type }，type：in 来了、out 走了、follow 我关注、unfollow 我取关
   counts: null, // X 显示的 { followers, following }
@@ -42,8 +43,13 @@ function came(s, u, now) {
   delete s.lost[u.id];
 }
 function meet(s, u, now) {
+  const old = s.users[u.id];
+  if (old && (old.handle.toLowerCase() !== u.handle.toLowerCase() || old.name !== u.name)) {
+    const list = (s.renames ||= {})[u.id] || [];
+    s.renames[u.id] = [...list, { at: now, fromHandle: old.handle, toHandle: u.handle, fromName: old.name, toName: u.name }].slice(-10);
+  }
   s.met[u.id] ||= now;
-  s.users[u.id] = u;
+  s.users[u.id] = { ...u, posts: u.posts ?? old?.posts ?? null };
 }
 
 // 「正在关注」里每个人都带着他是否关注我，是直接证据，没扫全也能用
@@ -114,7 +120,7 @@ export function reconcile(s, followers, full) {
 function prune(s) {
   s.events = s.events.slice(-5000);
   const used = new Set([...s.followingIds, ...s.followerIds, ...s.events.map((e) => e.id), ...['lost', 'known', 'keep', 'notes'].flatMap((k) => Object.keys(s[k]))]);
-  for (const id of Object.keys(s.users)) if (!used.has(id)) { delete s.users[id]; delete s.met[id]; }
+  for (const id of Object.keys(s.users)) if (!used.has(id)) { delete s.users[id]; delete s.met[id]; if (s.renames) delete s.renames[id]; }
   return s;
 }
 
@@ -147,6 +153,26 @@ export function absorb(prev, list, now) {
 }
 
 export const isRestricted = (u) => ['fake_account', 'timeout'].includes(u?.notice);
+
+// 僵尸 / 异常号判定：受限、0 帖空号、或高关注低粉刷关号（关注 >= 2000 且超过粉丝 5 倍）
+export function ghostKind(u) {
+  if (!u) return null;
+  if (isRestricted(u)) return 'restricted';
+  if (u.posts === 0) return 'zero';
+  if (u.following != null && u.followers != null && u.following >= 2000 && u.following > Math.max(u.followers, 1) * 5) return 'ratio';
+  return null;
+}
+export const isGhost = (u) => !!ghostKind(u);
+
+// 最近改名的账号列表（按时间倒序，每人取最近一次）
+export function recentRenames(s, days = 7, now = Date.now()) {
+  const from = now - days * 864e5;
+  return Object.entries(s.renames || {})
+    .filter(([id, list]) => s.users[id] && Array.isArray(list) && list.length)
+    .map(([id, list]) => ({ u: s.users[id], ...list.at(-1) }))
+    .filter((r) => r.at >= from)
+    .sort((a, b) => b.at - a.at);
+}
 
 export function lists(s) {
   const pick = (ids) => ids.map((id) => s.users[id]).filter(Boolean);
@@ -191,9 +217,13 @@ export function since(s, id, mine) {
   return s.met[id] ? { at: s.met[id], exact: false } : null;
 }
 
-export function filterUsers(users, { q = '', blue = '', sort = 'default' } = {}) {
+export function filterUsers(users, { q = '', blue = '', sort = 'default', kind = '', activeIds = null } = {}) {
   const k = q.trim().toLowerCase().replace(/^@/, '');
-  const out = users.filter((u) => (!k || u.handle.toLowerCase().includes(k) || u.name.toLowerCase().includes(k)) && (!blue || u.blue === (blue === 'yes')));
+  const out = users.filter((u) =>
+    (!k || u.handle.toLowerCase().includes(k) || u.name.toLowerCase().includes(k)) &&
+    (!blue || u.blue === (blue === 'yes')) &&
+    (!kind || (kind === 'ghost' ? isGhost(u) : kind === 'active' ? !!activeIds?.has(u.id) : true))
+  );
   if (sort === 'oldest') out.reverse();
   if (sort === 'most') out.sort((a, b) => (b.followers ?? -1) - (a.followers ?? -1));
   if (sort === 'least') out.sort((a, b) => (a.followers ?? Infinity) - (b.followers ?? Infinity));

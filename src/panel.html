@@ -20,7 +20,7 @@
       <h2 class="band">数据范围</h2>
       <div class="block">
         <p><strong>你的 X 账号：</strong>账号编号、用户名、关注数和粉丝数。</p>
-        <p><strong>关注和粉丝名单：</strong>对方的用户名、昵称、头像地址、简介、粉丝数等公开资料，还有你们谁关注了谁。</p>
+        <p><strong>关注和粉丝名单：</strong>对方的用户名、昵称、头像地址、简介、粉丝数和发帖数等公开资料，你们谁关注了谁，以及对方改过昵称或用户名的记录。</p>
         <p><strong>来往记录：</strong>谁来了、谁走了，你在这里点的关注和取关，还有你写的备注。</p>
         <p><strong>每日数据：</strong>你每天的发帖、回复、曝光、涨粉和有效曝光。在「统计」里点「更新数据」才读。</p>
         <p><strong>刷到的帖子和收到的回复：</strong>默认不记，在「在火」里打开才记。</p>
@@ -49,6 +49,7 @@
       <div class="filters">
         <input type="search" id="q" placeholder="搜昵称或用户名" aria-label="搜昵称或用户名">
         <select id="blue" aria-label="蓝 V 筛选"><option value="">全部</option><option value="yes">蓝 V</option><option value="no">非蓝 V</option></select>
+        <select id="kind" aria-label="账号状态"><option value="">全部状态</option><option value="active">常来往</option><option value="ghost">僵尸或异常号</option></select>
         <select id="age" aria-label="关注多久" hidden><option value="">不限时长</option><option value="3">满 3 天</option><option value="7">满 7 天</option><option value="14">满 14 天</option><option value="30">满 30 天</option></select>
         <select id="sort" aria-label="排序"><option value="default">最近的在前</option><option value="oldest">最近的在后</option><option value="most">粉丝多的在前</option><option value="least">粉丝少的在前</option></select>
       </div>
@@ -87,9 +88,36 @@
       <h2 class="band">粉丝总数</h2>
       <div id="curve" class="sheet"></div>
       <div id="curveDay"></div>
+      <h2 class="band">往来热力图</h2>
+      <div id="heat" class="sheet"></div>
+      <canvas id="heatImg" width="1200" height="675" hidden></canvas>
+      <div id="heatDay"></div>
       <h2 class="band">最近 7 天小结</h2>
       <p id="weekNone" class="empty">完整扫描一次后才有小结。</p>
       <div id="weekBox" class="block"><canvas id="week" width="1200" height="675" role="img"></canvas><div class="btns"><button type="button" id="weekCopy">复制图片</button><button type="button" id="weekSave">下载图片</button></div></div>
+      <h2 class="band">本月往来账</h2>
+      <p id="monthNone" class="empty">完整扫描一次后才有月账。</p>
+      <div id="monthBox" class="block"><canvas id="month" width="1200" height="675" role="img"></canvas><label class="check"><input type="checkbox" id="monthMask"> 用户名打码，方便公开晒图</label><div class="btns"><button type="button" id="monthCopy">复制图片</button><button type="button" id="monthSave">下载图片</button></div></div>
+      <h2 class="band">拼张分享图</h2>
+      <p id="shareNone" class="empty">扫描或更新每日数据后，可以自选内容和打码项，拼成一张长图分享。</p>
+      <div id="shareBox" class="block" hidden>
+        <p class="share-head">选择要放进图里的内容</p>
+        <div class="share-opts">
+          <label class="check"><input type="checkbox" id="shDaily" checked> 每日数据</label>
+          <label class="check"><input type="checkbox" id="shHeat" checked> 往来热力图</label>
+          <label class="check"><input type="checkbox" id="shWeek" checked> 最近 7 天</label>
+          <label class="check"><input type="checkbox" id="shMonth" checked> 本月往来账</label>
+        </div>
+        <p class="share-head">隐私打码</p>
+        <div class="share-opts">
+          <label class="check"><input type="checkbox" id="shMaskMe"> 隐藏我的用户名</label>
+          <label class="check"><input type="checkbox" id="shMaskOther"> 打码他人用户名</label>
+          <label class="check"><input type="checkbox" id="shMaskFans"> 隐藏粉丝总数</label>
+        </div>
+        <p id="shareEmpty" class="dim" hidden>至少勾选一项内容才能生成分享图。</p>
+        <canvas id="shareImg" width="1200" height="675" role="img"></canvas>
+        <div class="btns"><button type="button" id="shareCopy" class="solid">复制图片</button><button type="button" id="shareSave">下载图片</button></div>
+      </div>
       <h2 class="band">走了又回来</h2>
       <ul id="bounce" class="sheet"></ul>
     </section>
@@ -130,7 +158,7 @@
       <div class="card">
         <h2><span class="ico" aria-hidden="true">🏠</span>主页和帖子页</h2>
         <label class="check"><input type="checkbox" id="followBtn" aria-describedby="followBtnNote"> 在主页时间线、帖子页和评论右上角显示关注按钮</label>
-        <ul id="followBtnNote" class="pts note"><li>没关注显示「关注」，对方关注了你显示「回关」，点一下就关注。</li><li>你关注了对方：没回关显示「已关注」，互相关注显示「已互关」，只显示不能点。</li><li>关系来自 X 页面自己加载的数据，不额外请求。关注计入每 15 分钟 15 次的限速，会记进名册。</li><li>打开后新加载的帖子才有按钮，往下刷一刷就出来。</li></ul>
+        <ul id="followBtnNote" class="pts note"><li>没关注显示「关注」，对方关注了你显示「回关」，点一下就关注。</li><li>你关注了对方：没回关显示「已关注」，互相关注显示「已互关」，只显示不能点。</li><li>你写过备注、曾取关过你或改过名的人，会在帖子上方顺手标出来，点备注能直接修改。</li><li>关系来自 X 页面自己加载的数据，不额外请求。关注计入每 15 分钟 15 次的限速，会记进名册。</li><li>打开后新加载的帖子才有按钮，往下刷一刷就出来。</li></ul>
       </div>
       <div class="card">
         <h2><span class="ico" aria-hidden="true">🙈</span>批量取关时跳过</h2>
@@ -155,7 +183,7 @@
         <p>侧边栏开着时，每隔 30 到 60 分钟（随机）自动跑一轮：</p>
         <ol class="steps"><li><strong>扫描</strong>平时快速扫描；人数对不上，或距上次完整扫描超过 4 小时，才完整扫描。</li><li><strong>回关</strong>先回关「我没回关」里的蓝 V。</li><li><strong>取关</strong>蓝 V 这一轮能回关完，剩下的名额取关「没回关我」的人，不分是不是蓝 V，最早关注的先取关。</li></ol>
         <p class="tip">🔢 一轮共 15 个。限速和批量冷却照旧，X 一报错就停。</p>
-        <ul class="pts"><li>你取关过的人不会被关回来。</li><li>跳过名单里的人不会被取关。</li></ul>
+        <ul class="pts"><li>你取关过的人不会被关回来。</li><li>跳过名单里的人和近 30 天回复过你的常来往账号不会被取关。</li></ul>
         <label class="field">取关门槛 <select id="idleDays" aria-describedby="idleNote"><option value="3">关注满 3 天还没回关</option><option value="5">关注满 5 天还没回关</option><option value="7">关注满 7 天还没回关</option><option value="0">只要没回关就取关</option></select></label>
         <p id="idleNote" class="tip">💻 挂机期间：电脑保持唤醒，浏览器别关，X 页面别动，侧边栏也别关。关掉侧边栏挂机就停。</p>
         <p class="warn">⚠️ X 的规则不允许自动关注、取关，做多了账号可能被限制或封禁。使用风险由你自己承担，与开发者无关。</p>
@@ -192,6 +220,12 @@
     <ul id="idleSumList" class="sum"></ul>
     <div id="idleSumWho"></div>
     <form method="dialog"><button value="ok" class="solid" autofocus>知道了</button></form>
+  </dialog>
+  <dialog id="cardDlg" aria-labelledby="cardDlgTitle" closedby="any">
+    <h1 id="cardDlgTitle">往来纪念卡</h1>
+    <canvas id="cardImg" width="1200" height="675" role="img"></canvas>
+    <div class="btns"><button type="button" id="cardCopy" class="solid">复制图片</button><button type="button" id="cardSave">下载图片</button></div>
+    <form method="dialog"><button value="ok" autofocus>关闭</button></form>
   </dialog>
   <dialog id="confirm" aria-labelledby="confirmTitle">
     <h1 id="confirmTitle"></h1>

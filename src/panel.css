@@ -91,8 +91,11 @@ textarea { width: 100%; padding: 10px 12px; resize: vertical; }
 .ledger small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 small { font-size: 12px; color: var(--dim); }
 .todo { display: flex; width: 100%; height: auto; min-height: 52px; gap: 12px; white-space: normal; text-align: left; justify-content: space-between; padding: 0 20px; border-width: 1px 0; border-radius: 0; background: none; }
-.todo + .todo { border-top: 0; }
+.todo + .todo, .todo-row + .todo, .todo + .todo-row, .todo-row + .todo-row { border-top: 0; }
 .todo span + span { flex: none; text-decoration: underline; }
+.todo-row { display: flex; align-items: stretch; border-block: 1px solid var(--edge); }
+.todo-row .todo { flex: 1; min-width: 0; border: 0; padding-right: 10px; }
+.todo-row .mini { flex: none; align-self: center; min-height: 32px; margin-right: 16px; padding: 0 10px; font-size: 13px; color: var(--in); border-color: var(--in); }
 
 #groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--rule); }
 #groups button { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; height: auto; white-space: normal; padding: 10px 4px 10px 12px; border: 0; border-radius: 0; text-align: left; font-weight: 400; font-size: 13px; outline-offset: -3px; }
@@ -111,6 +114,17 @@ small { font-size: 12px; color: var(--dim); }
 #people { border-top: 1px solid var(--rule); }
 .row { display: flex; align-items: center; gap: 12px; padding: 0 20px; border-bottom: 1px solid var(--rule); }
 .row input { flex: none; width: 18px; height: 18px; margin: 0; }
+.roster-row { align-items: flex-start; padding-block: 8px; }
+.roster-row > input { margin-top: 10px; }
+.row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.roster-row .who { min-height: 0; padding: 0; }
+.profile-link { display: flex; min-width: 0; max-width: 100%; text-decoration: none; }
+.profile-link strong { min-width: 0; max-width: 100%; }
+.profile-link:hover { text-decoration: underline; }
+.row-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.row-acts .act { min-height: 28px; padding: 0 10px; font-size: 12px; border-radius: 6px; font-weight: 600; }
+.row-acts .act.keep[aria-pressed=true] { background: color-mix(in oklab, var(--in) 14%, var(--sheet)); color: var(--in); border-color: var(--in); }
+.row-acts .act.detail { color: var(--dim); border-color: var(--rule); }
 .who { display: flex; flex: 1; min-width: 0; justify-content: space-between; gap: 12px; min-height: 60px; padding: 8px 0; border: 0; border-radius: 0; background: none; text-align: left; font-weight: 400; }
 .who span { min-width: 0; }
 .who span + span { flex: none; text-align: right; }
@@ -161,7 +175,37 @@ summary { cursor: pointer; color: var(--ink); font-weight: 700; }
 .read { padding: 14px 20px 4px; }
 .read b { color: var(--fans); font-size: 24px; line-height: 1.2; }
 #dailyBox { margin-bottom: 16px; }
-#week, #dailyImg { display: block; width: 100%; height: auto; border: 1px solid var(--rule); }
+#week, #dailyImg, #month, #cardImg, #shareImg { display: block; width: 100%; height: auto; border: 1px solid var(--rule); }
+.share-head { font-size: 13px; font-weight: 700; color: var(--ink); }
+.share-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; align-self: stretch; }
+.share-opts .check { padding: 0; font-size: 13px; }
+.share-opts label:has(input:disabled) { opacity: .45; }
+#dailyEta { padding: 8px 20px; background: var(--sheet); border-bottom: 1px solid var(--rule); font-size: 13px; color: var(--in); font-weight: 600; }
+
+/* 往来热力图：16 周 × 7 天，避免 oklch 低彩度偏红，用 oklab 混合 + 文字读数表达净增减 */
+.heat-wrap { padding: 12px 20px 14px; }
+.heat-grid { display: grid; grid-template-rows: repeat(7, 1fr); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
+.heat-cell { min-height: 0; width: 100%; aspect-ratio: 1; padding: 0; border: 1px solid transparent; border-radius: 2px; background: var(--band); }
+.heat-cell:hover:not(:disabled) { text-decoration: none; border-color: var(--ink); }
+.heat-cell[aria-pressed=true] { border-color: var(--ink); outline: 2px solid var(--ink); outline-offset: 1px; z-index: 1; }
+.heat-cell.future { opacity: .25; cursor: default; }
+.heat-cell.p1 { background: color-mix(in oklab, var(--in) 30%, var(--sheet)); }
+.heat-cell.p2 { background: color-mix(in oklab, var(--in) 60%, var(--sheet)); }
+.heat-cell.p3 { background: var(--in); }
+.heat-cell.n1 { background: color-mix(in oklab, var(--out) 30%, var(--sheet)); }
+.heat-cell.n2 { background: color-mix(in oklab, var(--out) 60%, var(--sheet)); }
+.heat-cell.n3 { background: var(--out); }
+.heat-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 10px; font-size: 12px; color: var(--dim); }
+.heat-legend { display: inline-flex; align-items: center; gap: 4px; }
+.heat-swatch { display: inline-block; width: 11px; height: 11px; border-radius: 2px; border: 1px solid var(--rule); }
+.heat-swatch.n2 { background: color-mix(in oklab, var(--out) 65%, var(--sheet)); }
+.heat-swatch.z0 { background: var(--band); }
+.heat-swatch.p2 { background: color-mix(in oklab, var(--in) 65%, var(--sheet)); }
+.heat-wrap .btns { margin-top: 10px; }
+#cardDlg[open] { width: min(380px, calc(100% - 32px)); }
+#cardDlg #cardImg { margin: 12px 0; }
+#cardDlg form { margin-top: 10px; }
+@media (max-width: 359px) { .heat-wrap { padding-inline: 12px; } .heat-grid { gap: 2px; } }
 
 .block label.check { padding: 0; font-weight: 400; }
 .check { display: flex; align-items: baseline; gap: 8px; padding: 0 20px; }

@@ -14,7 +14,7 @@ function cleanUser(v, id) {
   if (!HANDLE.test(u.handle)) return null;
   return {
     id, handle: u.handle, name: str(u.name, 200) || u.handle, avatar: /^https:\/\/pbs\.twimg\.com\//.test(u.avatar) ? u.avatar : '', blue: !!u.blue, followers: num(u.followers), following: num(u.following),
-    bio: str(u.bio), followsMe: !!u.followsMe, iFollow: !!u.iFollow, requested: !!u.requested, locked: !!u.locked, notice: str(u.notice, 50),
+    posts: num(u.posts), bio: str(u.bio), followsMe: !!u.followsMe, iFollow: !!u.iFollow, requested: !!u.requested, locked: !!u.locked, notice: str(u.notice, 50),
   };
 }
 export function cleanState(v) {
@@ -30,6 +30,11 @@ export function cleanState(v) {
     lost: map(s.lost, (x) => num(obj(x).at) && { at: x.at, confirmed: !!x.confirmed }),
     keep: map(s.keep, (x) => x === true),
     notes: map(s.notes, (x) => str(x)),
+    renames: map(s.renames, (x) => {
+      const list = arr(x).filter((r) => num(obj(r).at) && HANDLE.test(r.fromHandle) && HANDLE.test(r.toHandle))
+        .map((r) => ({ at: r.at, fromHandle: r.fromHandle, toHandle: r.toHandle, fromName: str(r.fromName, 200) || r.fromHandle, toName: str(r.toName, 200) || r.toHandle })).slice(-10);
+      return list.length ? list : null;
+    }),
     met: map(s.met, num),
     events: arr(s.events).filter((e) => ID.test(obj(e).id) && num(e.at) && ['in', 'out', 'follow', 'unfollow'].includes(e.type)).map((e) => ({ id: String(e.id), at: e.at, type: e.type })).sort((a, b) => a.at - b.at).slice(-5000),
     counts: num(counts.followers) == null ? null : { followers: counts.followers, following: num(counts.following) },
