@@ -511,3 +511,198 @@ test('拼张分享图：按可用数据筛选板块并响应用户勾选', () =>
   assert.deepEqual(S.shareSections(s, { daily: true, heat: false, week: true, month: false }), ['daily', 'week']);
   assert.deepEqual(S.shareSections(s, { daily: false, heat: false, week: false, month: false }), []);
 });
+
+test('帖子媒体保存：解析原图、最高码率视频、GIF、外链视频识别、yt-dlp 安全转义与文件名', () => {
+  const { parseMedia, ytdlpCmd, mediaFilename } = globalThis.__wanglaibuParse;
+  const p1 = post(701, user(1, { handle: 'alice' }), {
+    legacy: {
+      extended_entities: {
+        media: [
+          { type: 'photo', media_url_https: 'https://pbs.twimg.com/media/Abc123.jpg' },
+          { type: 'photo', media_url_https: 'https://pbs.twimg.com/media/Def456?format=png&name=small' },
+          { type: 'photo', media_url_https: 'https://evil.example/a.jpg' },
+        ],
+      },
+    },
+  });
+  const p2 = post(702, user(2, { handle: 'bob' }), {
+    legacy: {
+      extended_entities: {
+        media: [{
+          type: 'video',
+          video_info: {
+            variants: [
+              { content_type: 'application/x-mpegURL', url: 'https://video.twimg.com/ext_tw_video/1/pl/a.m3u8' },
+              { content_type: 'video/mp4', bitrate: 832000, url: 'https://video.twimg.com/ext_tw_video/1/vid/low.mp4' },
+              { content_type: 'video/mp4', bitrate: 2176000, url: 'https://video.twimg.com/ext_tw_video/1/vid/hd.mp4' },
+            ],
+          },
+        }],
+      },
+    },
+  });
+  const p3 = post(703, user(3, { handle: 'carol' }), {
+    legacy: {
+      entities: {
+        urls: [
+          { expanded_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
+          { expanded_url: 'https://www.bilibili.com/video/BV1xx411c7mD' },
+          { expanded_url: 'https://example.com/article/123' },
+        ],
+      },
+    },
+  });
+  const ad = post(704, user(4), { legacy: { extended_entities: { media: [{ type: 'photo', media_url_https: 'https://pbs.twimg.com/media/Ad1.jpg' }] } } });
+  const got = parseMedia(feed([p1, p2, p3], [ad]));
+  assert.deepEqual(got.map((x) => x.id), ['701', '702', '703'], '广告跳过');
+  assert.deepEqual(got[0].items, [
+    { kind: 'photo', url: 'https://pbs.twimg.com/media/Abc123?format=jpg&name=orig', ext: 'jpg' },
+    { kind: 'photo', url: 'https://pbs.twimg.com/media/Def456?format=png&name=orig', ext: 'png' },
+  ]);
+  assert.deepEqual(got[1].items, [{ kind: 'video', url: 'https://video.twimg.com/ext_tw_video/1/vid/hd.mp4', ext: 'mp4' }]);
+  assert.deepEqual(got[2].links, [
+    { site: 'YouTube', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
+    { site: 'Bilibili', url: 'https://www.bilibili.com/video/BV1xx411c7mD' },
+  ]);
+  assert.equal(ytdlpCmd("https://youtu.be/abc'def"), "yt-dlp 'https://youtu.be/abc'\\''def'");
+  assert.equal(ytdlpCmd('javascript:alert(1)'), '');
+  assert.equal(mediaFilename('../evil', '701', 0, 1, 'jpg'), 'evil_701.jpg');
+  assert.equal(mediaFilename('alice', '701', 1, 3, 'png'), 'alice_701_2.png');
+  const b = B.read(JSON.stringify(B.make({ state_9: R.emptyState(), mediaSaveAs: true }, [], [], 1)));
+  assert.deepEqual(b.settings, { mediaSaveAs: true });
+});
+
+test('零依赖 ZIP 打包器：生成的 ZIP 经系统 unzip 完整校验，内容与文件名零损还原', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { buildZip } = await import('../src/lib/zip.js');
+
+  const entries = Array.from({ length: 20 }, (_, i) => ({
+    name: `yuan_2131376512419196943_${i + 1}.jpg`,
+    data: new Uint8Array(Array.from({ length: 128 + i * 37 }, (_, j) => (i * 17 + j * 31) & 0xff)),
+  }));
+  const zipBytes = buildZip(entries, new Date(2026, 11, 11, 23, 55, 0));
+  const dir = mkdtempSync(join(tmpdir(), 'wlb-zip-'));
+  try {
+    const zf = join(dir, 'yuan_2131376512419196943.zip');
+    writeFileSync(zf, zipBytes);
+    execFileSync('unzip', ['-tq', zf]);
+    const outDir = join(dir, 'out');
+    execFileSync('unzip', ['-qq', zf, '-d', outDir]);
+    for (const e of entries) {
+      assert.deepEqual(new Uint8Array(readFileSync(join(outDir, e.name))), e.data, `${e.name} 内容一致`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('后台批量下载：超过 10 张图支持 ZIP 打包成单个文件，下载完成后自动释放离屏 Blob；散下容错与询问取消正常', async () => {
+  let listener;
+  let onDlChanged;
+  const store = { consent: true, mediaBtn: true, mediaSaveAs: false };
+  const downloaded = [];
+  const offscreenMsgs = [];
+  let offscreenOpen = false;
+  let failOn = null;
+  const prevChrome = globalThis.chrome;
+  globalThis.chrome = {
+    sidePanel: { setPanelBehavior: async () => {} },
+    runtime: {
+      id: 'ext-test',
+      onStartup: { addListener: () => {} },
+      onMessage: { addListener: (fn) => { listener = fn; } },
+      getContexts: async () => (offscreenOpen ? [{ contextType: 'OFFSCREEN_DOCUMENT' }] : []),
+      sendMessage: async (msg) => {
+        offscreenMsgs.push(msg);
+        if (msg.type === 'zip-create') {
+          return { ok: true, blobUrl: 'blob:chrome-extension://ext-test/zip-1', count: msg.files.length, total: msg.files.length, failed: 0 };
+        }
+        if (msg.type === 'zip-revoke') return { ok: true, active: 0 };
+      },
+    },
+    offscreen: {
+      createDocument: async () => { offscreenOpen = true; },
+      closeDocument: async () => { offscreenOpen = false; },
+    },
+    storage: { local: { get: async (keys) => Object.fromEntries(keys.map((k) => [k, store[k]])) } },
+    permissions: { contains: async () => true },
+    downloads: {
+      onChanged: { addListener: (fn) => { onDlChanged = fn; } },
+      download: async (opts) => {
+        if (failOn && failOn(opts)) throw new Error('boom');
+        downloaded.push(opts);
+        return downloaded.length;
+      },
+    },
+  };
+  try {
+    await import('../src/sw.js');
+    const send = (files, zipName) => new Promise((resolve) => listener({ type: 'download', files, ...(zipName ? { zipName } : {}) }, { id: 'ext-test' }, resolve));
+    const mk = (n) => Array.from({ length: n }, (_, i) => ({
+      url: `https://pbs.twimg.com/media/Img${i + 1}?format=jpg&name=orig`,
+      filename: `yuan_2131376512419196943_${i + 1}.jpg`,
+    }));
+
+    // 20 张图传 zipName：走 offscreen 打包成一个 ZIP，只触发 1 次下载；下载完成后自动 revoke 并关闭 offscreen
+    const rZip = await send(mk(20), 'yuan_2131376512419196943.zip');
+    assert.deepEqual(rZip, { ok: true, zip: true, count: 20, total: 20, failed: 0 });
+    assert.equal(downloaded.length, 1);
+    assert.deepEqual(downloaded[0], { url: 'blob:chrome-extension://ext-test/zip-1', filename: 'yuan_2131376512419196943.zip', saveAs: false });
+    assert.equal(offscreenOpen, true);
+    onDlChanged({ id: 1, state: { current: 'complete' } });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(offscreenMsgs.some((m) => m.type === 'zip-revoke' && m.blobUrl === 'blob:chrome-extension://ext-test/zip-1'));
+    assert.equal(offscreenOpen, false, '下载完成后关闭离屏文档');
+
+    // 询问模式下用户取消 ZIP 保存，立即释放 Blob 不泄漏
+    downloaded.length = 0;
+    offscreenMsgs.length = 0;
+    store.mediaSaveAs = true;
+    failOn = () => true;
+    const rZipCancel = await send(mk(20), 'yuan_2131376512419196943.zip');
+    assert.equal(rZipCancel.ok, false);
+    assert.ok(offscreenMsgs.some((m) => m.type === 'zip-revoke'));
+    assert.equal(offscreenOpen, false);
+
+    // 不传 zipName 时：20 张图全部触发下载，不再停在 10 张
+    downloaded.length = 0;
+    store.mediaSaveAs = false;
+    failOn = null;
+    const r20 = await send(mk(20));
+    assert.deepEqual(r20, { ok: true, count: 20, total: 20, failed: 0 });
+    assert.equal(downloaded.length, 20);
+    assert.equal(downloaded[19].filename, 'yuan_2131376512419196943_20.jpg');
+
+    // 默认模式下第 12 张失败，其余 19 张仍正常完成
+    downloaded.length = 0;
+    failOn = (opts) => opts.filename.endsWith('_12.jpg');
+    const rPart = await send(mk(20));
+    assert.deepEqual(rPart, { ok: true, count: 19, total: 20, failed: 1 });
+    assert.equal(downloaded.length, 19);
+
+    // 每次询问模式下第 3 张用户取消，停止继续弹剩余 17 个保存框
+    downloaded.length = 0;
+    store.mediaSaveAs = true;
+    failOn = (opts) => opts.filename.endsWith('_3.jpg');
+    const rCancel = await send(mk(20));
+    assert.deepEqual(rCancel, { ok: true, count: 2, total: 20, failed: 18 });
+    assert.equal(downloaded.length, 2);
+
+    // 超过 200 上限时安全截断到 200，非白名单链接被过滤
+    downloaded.length = 0;
+    store.mediaSaveAs = false;
+    failOn = null;
+    const rCap = await send([
+      { url: 'https://evil.example/a.jpg', filename: 'evil_1.jpg' },
+      ...mk(205),
+    ]);
+    assert.equal(rCap.ok, true);
+    assert.equal(rCap.count, 199);
+    assert.equal(downloaded.length, 199);
+  } finally {
+    globalThis.chrome = prevChrome;
+  }
+});

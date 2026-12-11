@@ -161,6 +161,20 @@
         <ul id="followBtnNote" class="pts note"><li>没关注显示「关注」，对方关注了你显示「回关」，点一下就关注。</li><li>你关注了对方：没回关显示「已关注」，互相关注显示「已互关」，只显示不能点。</li><li>你写过备注、曾取关过你或改过名的人，会在帖子上方顺手标出来，点备注能直接修改。</li><li>关系来自 X 页面自己加载的数据，不额外请求。关注计入每 15 分钟 15 次的限速，会记进名册。</li><li>打开后新加载的帖子才有按钮，往下刷一刷就出来。</li></ul>
       </div>
       <div class="card">
+        <h2><span class="ico" aria-hidden="true">📥</span>帖子媒体保存</h2>
+        <label class="check"><input type="checkbox" id="mediaBtn" aria-describedby="mediaBtnNote"> 在图片和视频右上角显示保存按钮，外链视频显示复制命令</label>
+        <label class="field">保存方式 <select id="mediaSaveAs" aria-label="保存方式"><option value="0">默认保存到指定路径</option><option value="1">每次保存时询问位置</option></select></label>
+        <div id="mediaDirRow" class="media-dir">
+          <p id="mediaDirText" class="note"></p>
+          <div class="btns">
+            <button type="button" id="mediaDirPick">选择文件夹</button>
+            <button type="button" id="mediaDirAuth" class="solid" hidden>重新授权</button>
+            <button type="button" id="mediaDirReset" hidden>恢复默认</button>
+          </div>
+        </div>
+        <ul id="mediaBtnNote" class="pts note"><li>每张原图、GIF 和视频右上角各自带保存按钮，点哪个下哪个；多图或多视频帖子支持一键打包为 ZIP 下载，不占额外空间。</li><li>帖子里贴的 YouTube、B 站等外部视频链接，提供「复制 yt-dlp 命令」和「复制链接」，不访问其他网站。</li><li>选「默认保存到指定路径」可直接选普通文件夹（不建子文件夹）；Chrome 不允许直接选桌面、下载、文稿等顶层目录，可在弹框里点「新建文件夹」后再选。重启浏览器后若需恢复写入，点上面「重新授权」即可。</li><li>选「每次保存时询问位置」不设默认路径，每次点击保存直接弹出系统保存框。</li><li>首次开启时才会向浏览器申请「下载」权限，未开启时不会弹出权限提示。</li></ul>
+      </div>
+      <div class="card">
         <h2><span class="ico" aria-hidden="true">🙈</span>批量取关时跳过</h2>
         <p class="note">这里的人，批量取关和睡眠挂机都不会取关。</p>
         <ul id="kept" class="sheet"></ul>

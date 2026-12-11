@@ -1359,6 +1359,7 @@ function renderSettings() {
   if (document.activeElement !== $('cool')) $('cool').value = cool;
   if (document.activeElement !== $('scanCool')) $('scanCool').value = scanCool;
   $('cool').disabled = $('scanCool').disabled = $('wipe').disabled = $('backup').disabled = $('restore').disabled = busy;
+  renderMediaDir();
 }
 
 const RENDER = { consent() {}, today: renderToday, roster: renderRoster, person: renderPerson, stats: renderStats, hot: renderHot, settings: renderSettings };
@@ -1454,6 +1455,64 @@ $('hListGo').onclick = refreshList;
 $('analyticsZh').onchange = (e) => store.set({ analyticsZh: e.target.checked });
 $('replyCtx').onchange = (e) => store.set({ replyCtx: e.target.checked });
 $('followBtn').onchange = (e) => store.set({ followBtn: e.target.checked });
+async function renderMediaDir() {
+  const askEach = $('mediaSaveAs').value === '1';
+  $('mediaDirRow').hidden = askEach;
+  if (askEach) return;
+  const dir = await db.getKV('mediaDirHandle').catch(() => null);
+  if (!dir) {
+    $('mediaDirText').textContent = T('当前：浏览器默认下载目录');
+    $('mediaDirPick').textContent = T('选择文件夹');
+    $('mediaDirAuth').hidden = true;
+    $('mediaDirReset').hidden = true;
+    return;
+  }
+  const perm = await dir.queryPermission?.({ mode: 'readwrite' }).catch(() => 'prompt');
+  const ok = perm === 'granted';
+  $('mediaDirText').textContent = ok ? T('当前路径：{name}', { name: dir.name }) : T('当前路径：{name}（需重新授权）', { name: dir.name });
+  $('mediaDirPick').textContent = T('更改文件夹');
+  $('mediaDirAuth').hidden = ok;
+  $('mediaDirReset').hidden = false;
+}
+$('mediaBtn').onchange = async (e) => {
+  if (!e.target.checked) { await store.set({ mediaBtn: false }); return; }
+  if (chrome.permissions?.contains && chrome.permissions?.request) {
+    const has = await chrome.permissions.contains({ permissions: ['downloads'] }).catch(() => false);
+    if (!has) {
+      const ok = await chrome.permissions.request({ permissions: ['downloads'] }).catch(() => false);
+      if (!ok) { e.target.checked = false; return say(T('需要允许「下载」权限才能保存图片和视频'), true); }
+    }
+  }
+  say('');
+  await store.set({ mediaBtn: true });
+};
+$('mediaSaveAs').onchange = async (e) => {
+  await store.set({ mediaSaveAs: e.target.value === '1' });
+  renderMediaDir();
+};
+$('mediaDirPick').onclick = async () => {
+  if (typeof window.showDirectoryPicker !== 'function') return say(T('当前浏览器不支持选择本地文件夹'), true);
+  try {
+    const dir = await window.showDirectoryPicker({ id: 'wanglaibu-media', mode: 'readwrite', startIn: 'pictures' });
+    await db.setKV('mediaDirHandle', dir);
+    say(T('已设置默认保存路径：{name}', { name: dir.name }));
+    renderMediaDir();
+  } catch (err) {
+    if (err?.name !== 'AbortError') say(T('没能打开文件夹选择器'), true);
+  }
+};
+$('mediaDirAuth').onclick = async () => {
+  const dir = await db.getKV('mediaDirHandle').catch(() => null);
+  if (!dir?.requestPermission) return renderMediaDir();
+  const perm = await dir.requestPermission({ mode: 'readwrite' }).catch(() => 'denied');
+  say(perm === 'granted' ? T('已重新授权文件夹：{name}', { name: dir.name }) : T('没有拿到文件夹写入权限'), perm !== 'granted');
+  renderMediaDir();
+};
+$('mediaDirReset').onclick = async () => {
+  await db.setKV('mediaDirHandle', null);
+  say(T('已恢复为浏览器默认下载目录'));
+  renderMediaDir();
+};
 $('idleDays').onchange = (e) => store.set({ idleDays: (idleDays = +e.target.value) });
 $('idleGo').onclick = startIdle;
 $('idleStop').onclick = () => { stopWork?.(); stopIdle(T('挂机已停止。')); };
@@ -1541,6 +1600,8 @@ store.onChanged.addListener((c) => {
   if (c.analyticsZh) $('analyticsZh').checked = !!c.analyticsZh.newValue;
   if (c.replyCtx) $('replyCtx').checked = !!c.replyCtx.newValue;
   if (c.followBtn) $('followBtn').checked = !!c.followBtn.newValue;
+  if (c.mediaBtn) $('mediaBtn').checked = !!c.mediaBtn.newValue;
+  if (c.mediaSaveAs) { $('mediaSaveAs').value = c.mediaSaveAs.newValue ? '1' : '0'; renderMediaDir(); }
   if (c.idleDays) $('idleDays').value = idleDays = c.idleDays.newValue ?? 7;
   if (c.cool) cool = c.cool.newValue ?? R.COOL_DEFAULT;
   if (c.scanCool) scanCool = c.scanCool.newValue ?? R.SCAN_COOL_DEFAULT;
@@ -1554,7 +1615,7 @@ chrome.tabs.onActivated.addListener(connect);
 chrome.tabs.onUpdated.addListener((_, c, t) => c.status === 'complete' && t.url?.startsWith('https://x.com/') && connect());
 chrome.tabs.onRemoved.addListener(connect);
 db.prune().catch(console.error);
-const saved = await store.get(['caps', 'cool', 'scanCool', 'consent', 'lang', 'analyticsZh', 'replyCtx', 'idleDays', 'followBtn']);
+const saved = await store.get(['caps', 'cool', 'scanCool', 'consent', 'lang', 'analyticsZh', 'replyCtx', 'idleDays', 'followBtn', 'mediaBtn', 'mediaSaveAs']);
 agreed = !!saved.consent;
 useLang(saved.lang);
 document.body.hidden = false;
@@ -1565,6 +1626,9 @@ store.remove('blue'); // 旧版会记住蓝 V 筛选
 $('analyticsZh').checked = !!saved.analyticsZh;
 $('replyCtx').checked = !!saved.replyCtx;
 $('followBtn').checked = !!saved.followBtn;
+$('mediaBtn').checked = !!saved.mediaBtn;
+$('mediaSaveAs').value = saved.mediaSaveAs ? '1' : '0';
+renderMediaDir();
 $('idleDays').value = idleDays = saved.idleDays ?? 7;
 go('today');
 const left = (await store.get('idleSum')).idleSum; // 上次挂机时侧边栏被关掉了，这里补上总结

@@ -28,7 +28,7 @@ const initial = () => `<script>window.__INITIAL_STATE__=${JSON.stringify({ entit
 const main = `/* queryId:"QF",operationName:"Following" queryId:"QR",operationName:"Followers" queryId:"QB",operationName:"TweetResultsByRestIds",operationType:"query",metadata:{featureSwitches:["f_one","f_two"],fieldToggles:[]} */
 const get=(op,v)=>new Promise(r=>{const x=new XMLHttpRequest();x.open('GET','/i/api/graphql/Q/'+op+'?variables='+encodeURIComponent(JSON.stringify(v)));x.setRequestHeader('authorization','Bearer page');x.setRequestHeader('x-client-transaction-id','t');x.onload=()=>r(x.status===200?JSON.parse(x.responseText):null);x.send()});
 const tab=location.pathname.split('/')[2];
-if(location.pathname==='/home'&&location.search==='?tl') get('HomeTimeline',{tl:1}).then(()=>{document.getElementById('list').innerHTML=[401,402,403,404].map(i=>'<article data-testid="tweet"><div data-testid="User-Name"><a href="/user'+i+'">用户'+i+'</a></div><div class="r"><div><div><button data-testid="caret">…</button></div></div></div><div data-testid="tweetText">帖子'+i+'</div><a href="/user'+i+'/status/'+(600+i)+'"><time>1</time></a></article>').join('');setTimeout(()=>{for(const r of document.querySelectorAll('.r')){const g=document.createElement('div');g.innerHTML='<button aria-label="Grok">G</button>';r.prepend(g)}},1500)});
+if(location.pathname==='/home'&&location.search==='?tl') get('HomeTimeline',{tl:1}).then(()=>{const media={401:'<div data-testid="tweetPhoto"><img src="https://pbs.twimg.com/media/DemoA.jpg"></div><div data-testid="tweetPhoto"><img src="https://pbs.twimg.com/media/DemoB.png"></div>',402:'<div data-testid="videoPlayer"><video></video></div>',403:'',404:''};document.getElementById('list').innerHTML=[401,402,403,404].map(i=>'<article data-testid="tweet"><div data-testid="User-Name"><a href="/user'+i+'">用户'+i+'</a></div><div class="r"><div><div><button data-testid="caret">…</button></div></div></div><div data-testid="tweetText">帖子'+i+'</div>'+media[i]+'<div role="group">操作栏</div><a href="/user'+i+'/status/'+(600+i)+'"><time>1</time></a></article>').join('');setTimeout(()=>{for(const r of document.querySelectorAll('.r')){const g=document.createElement('div');g.innerHTML='<button aria-label="Grok">G</button>';r.prepend(g)}},1500)});
 else if(location.pathname==='/home') get('HomeTimeline',{});
 if(location.pathname.includes('/status/')) get('TweetDetail',{}).then(()=>{document.getElementById('list').innerHTML=['user401','user403','me_test','user401'].map((h,i)=>'<article data-testid="tweet"><div data-testid="User-Name"><a href="/'+h+'">'+h+'</a></div><div class="r">'+(i?'':'<button data-testid="401-follow">关注</button>')+'<div><button aria-label="Grok">G</button></div><div><div><button data-testid="caret">…</button></div></div></div></article>').join('')});
 if(location.pathname.startsWith('/notifications')) get('NotificationsTimeline',{}).then(()=>{document.getElementById('list').innerHTML=[['11','好呀'],['21','对的'],['31','早']].map(a=>'<article data-testid="tweet"><div>回复 @me_test</div><a href="/u/status/'+a[0]+'"><time>1</time></a><div data-testid="tweetText">'+a[1]+'</div></article>').join('')});
@@ -91,7 +91,14 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
     return json({ data: { tweetResult: vars.tweetIds.map((i) => (ctxPost(i) ? { result: ctxPost(i) } : {})) } });
   }
   if (op === 'TweetDetail') return json(feed([post(601, user(401, people.get(401))), post(603, user(403, people.get(403))), post(609, user(+ME, { handle: 'me_test' }))]));
-  if (op === 'HomeTimeline' && vars.tl) return json(feed([401, 402, 403, 404].map((i) => post(600 + i, user(i, people.get(i))))));
+  if (op === 'HomeTimeline' && vars.tl) {
+    const extra = {
+      401: { extended_entities: { media: [{ type: 'photo', media_url_https: 'https://pbs.twimg.com/media/DemoA.jpg' }, { type: 'photo', media_url_https: 'https://pbs.twimg.com/media/DemoB.png' }] } },
+      402: { extended_entities: { media: [{ type: 'video', video_info: { variants: [{ content_type: 'video/mp4', bitrate: 600000, url: 'https://video.twimg.com/ext_tw_video/1/low.mp4' }, { content_type: 'video/mp4', bitrate: 2000000, url: 'https://video.twimg.com/ext_tw_video/1/hd.mp4' }] } }] } },
+      403: { entities: { urls: [{ expanded_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }, { expanded_url: 'https://www.bilibili.com/video/BV1xx411c7mD' }] } },
+    };
+    return json(feed([401, 402, 403, 404].map((i) => post(600 + i, user(i, people.get(i)), { legacy: extra[i] }))));
+  }
   if (op === 'HomeTimeline') return json(feed([post(501, user(1, { followers: 800 }), { views: 12000, text: '小号爆款' }), post(502, user(2, { followers: 900000 }), { views: 90000, text: '大号帖子' })], [post(503, user(3))]));
   if (/friendships/.test(u.pathname)) {
     let body = '';
@@ -863,6 +870,36 @@ try {
   await click('#followBtn');
   await x.until("!document.querySelector('[data-wlb-follow]') && !document.querySelector('[data-wlb-tag]')", '关掉就撤', 5000);
   step('关注按钮与时间线提示：默认关；关注、回关、已关注、已互关；点回关发请求、不打开帖子、计入限速、收进名册；满 15 次不发；帖子页评论都有、自己的没有、X 自带关注时不重复；时间线展示备注/曾取关/曾用名并支持行内改备注；关掉就撤');
+
+  // 0.2.5 帖子媒体保存：默认关闭，开启后在每个媒体右上角浮出独立保存按钮（多图支持单张保存 + 全部保存），外链在正文下显示 yt-dlp 复制，不占底部操作栏空间
+  assert.equal(await p.run("document.getElementById('mediaBtn').checked"), false, '媒体保存默认关闭');
+  assert.equal(await x.run("document.querySelectorAll('[data-wlb-media-pin],[data-wlb-media-links]').length"), 0, '未开启不显示媒体按钮');
+  await p.run("chrome.storage.local.set({mediaBtn: true})");
+  await p.until("document.getElementById('mediaBtn').checked === true", '媒体开关同步');
+  await x.run("location.href='/home?tl'");
+  await x.until("document.querySelectorAll('[data-wlb-media-pin]').length === 3 && document.querySelectorAll('[data-wlb-media-links]').length === 1", '2 张图各自右上角 + 1 个视频右上角 + 1 个外链条', 10000);
+  const pinSummary = await x.run("[401,402].map(i=>[...document.querySelector('a[href=\"/user'+i+'\"]').closest('article').querySelectorAll('[data-wlb-media-pin]')].map(p=>[...p.querySelectorAll('button')].map(b=>b.textContent).join('+')).join('/')).join('|')");
+  assert.equal(pinSummary, '保存+打包 (2)/保存|保存视频');
+  assert.ok(await x.run("[...document.querySelectorAll('[data-wlb-media-pin]')].every(p=>p.style.position==='absolute' && p.style.top==='8px' && p.style.right==='8px' && (p.parentElement.dataset.testid==='tweetPhoto' || p.parentElement.dataset.testid==='videoPlayer'))"), '保存按钮浮在每个媒体容器右上角，不挤占操作栏');
+  const linkBtns = await x.run("[...document.querySelector('a[href=\"/user403\"]').closest('article').querySelectorAll('[data-wlb-media-links] button')].map(b=>b.textContent).join(',')");
+  assert.equal(linkBtns, '复制 yt-dlp（YouTube）,复制链接,复制 yt-dlp（Bilibili）,复制链接');
+  await x.run("document.querySelector('a[href=\"/user403\"]').closest('article').querySelector('[data-wlb-media-links] button').click()");
+  await x.until("/已复制命令/.test(document.querySelector('a[href=\"/user403\"]').closest('article').querySelector('[data-wlb-media-links] button').textContent)", '点击复制 yt-dlp 反馈已复制命令', 5000);
+  // 个人主页免刷新 DOM 原图兜底 + 超过 10 张长图文帖子识别全部 20 张
+  await x.run("document.getElementById('list').insertAdjacentHTML('beforeend','<article data-testid=\"tweet\"><div data-testid=\"User-Name\"><a href=\"/user404\">用户404</a></div><a href=\"/user404/status/9901\"><time>1</time></a><div data-testid=\"tweetPhoto\"><img src=\"https://pbs.twimg.com/media/ProfilePic?format=jpg&name=medium\"></div></article>')");
+  await x.until("document.querySelectorAll('[data-wlb-media-pin]').length === 4 && document.querySelector('a[href=\"/user404/status/9901\"]').closest('article').querySelector('[data-wlb-media-pin] button').textContent === '保存'", '个人主页 DOM 原图免刷新兜底出右上角保存按钮', 5000);
+  await x.run("document.getElementById('list').insertAdjacentHTML('beforeend','<article data-testid=\"tweet\"><div data-testid=\"User-Name\"><a href=\"/user405\">用户405</a></div><a href=\"/user405/status/9902\"><time>1</time></a>'+Array.from({length:20},(_,i)=>'<div data-testid=\"tweetPhoto\"><img src=\"https://pbs.twimg.com/media/LongPic'+(i+1)+'?format=jpg&name=medium\"></div>').join('')+'</article>')");
+  await x.until("[...document.querySelector('a[href=\"/user405/status/9902\"]').closest('article').querySelectorAll('[data-wlb-media-pin]')].length === 20 && [...document.querySelector('a[href=\"/user405/status/9902\"]').closest('article').querySelector('[data-wlb-media-pin]').querySelectorAll('button')].map(b=>b.textContent).join('+') === '保存+打包 (20)'", '20 张图长帖全部挂出独立保存与打包 (20) 按钮', 5000);
+  await p.run("chrome.storage.local.set({mediaBtn: false})");
+  await x.until("!document.querySelector('[data-wlb-media-pin]') && !document.querySelector('[data-wlb-media-links]')", '关闭媒体保存开关立即撤掉按钮', 5000);
+  // 保存方式设置：默认路径模式显示「选择文件夹」且不建子文件夹；切「每次保存时询问位置」时彻底隐藏默认路径区
+  await p.until("!document.getElementById('mediaDirRow').hidden && /浏览器默认下载目录/.test(document.getElementById('mediaDirText').textContent) && document.getElementById('mediaDirPick').textContent === '选择文件夹'", '默认模式显示文件夹选择器');
+  await p.run("(()=>{const s=document.getElementById('mediaSaveAs');s.value='1';s.dispatchEvent(new Event('change'))})()");
+  await p.until("document.getElementById('mediaDirRow').hidden === true", '每次询问模式不显示默认路径');
+  assert.deepEqual(await p.run("chrome.storage.local.get('mediaSaveAs')"), { mediaSaveAs: true });
+  await p.run("(()=>{const s=document.getElementById('mediaSaveAs');s.value='0';s.dispatchEvent(new Event('change'))})()");
+  await p.until("document.getElementById('mediaDirRow').hidden === false", '切回默认模式恢复文件夹选择器');
+  step('帖子媒体保存：默认关；每个媒体右上角浮出独立保存按钮（多图单张与全部保存兼顾，不占操作栏空间），外链视频复制 yt-dlp 命令，个人主页 DOM 原图兜底，支持原生选择指定路径与每次询问模式；关掉就撤');
 
   // 0.2.4 面板交互：重开面板加载上面写入的状态，核对今日改名提醒、名册僵尸号筛选、统计页倒计时/热力图/月账打码、个人页互关纪念卡
   await p.run('setTimeout(() => location.reload(), 50), 1');

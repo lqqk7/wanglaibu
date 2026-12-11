@@ -2,7 +2,7 @@
 (() => {
   if (window.__wanglaibuLoaded) return;
   window.__wanglaibuLoaded = true;
-  const { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, parseUsers } = globalThis.__wanglaibuParse;
+  const { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, parseUsers, parseMedia } = globalThis.__wanglaibuParse;
 
   // X 网页版对所有访客公开的固定值，不是谁的私钥；抓到页面自己用的就换成那个
   let bearer = 'Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
@@ -26,6 +26,7 @@
   const ctxFailed = new Set();
   let ctxTimer = null, ctxBusy = false, ctxQuery, ctxPausedUntil = 0; // 取帖限流单独算，不耽误扫描
   let relOn = false; // 时间线上的关注按钮：把帖子作者和你的关注关系报给按钮脚本，不保存
+  let mediaOn = false; // 帖子媒体保存：把帖子原生媒体直链与外链视频地址报给按钮脚本，不保存
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const cookie = (k) => document.cookie.match(new RegExp('(?:^|; )' + k + '=([^;]+)'))?.[1] || '';
@@ -54,12 +55,19 @@
       if (u && u.id === viewerId()) counts = { followers: u.followers, following: u.following };
     } else if (op === 'accountOverviewDailyQuery') {
       overview = parseOverview(body(), JSON.parse(new URL(url, location.origin).searchParams.get('variables') || '{}')) || overview;
-    } else if (FEEDS.has(op) || op === 'NotificationsTimeline') {
-      if (ctxOn) for (const p of parsePosts(body())) remember(p);
-      if (relOn && FEEDS.has(op)) { const users = parseUsers(body()); if (users.length) send('rels', { users }); }
+    } else {
+      const json = (ctxOn || relOn || mediaOn || capture) ? body() : null;
+      if (!json) return;
+      if (mediaOn) {
+        const items = parseMedia(json);
+        if (items.length) send('media', { items });
+      }
+      if (!FEEDS.has(op) && op !== 'NotificationsTimeline') return;
+      if (ctxOn) for (const p of parsePosts(json)) remember(p);
+      if (relOn && FEEDS.has(op)) { const users = parseUsers(json); if (users.length) send('rels', { users }); }
       if (!capture || !FEEDS.has(op)) return;
       const me = viewerId();
-      const posts = parsePosts(body()).map(({ replyTo, ...p }) => (me && replyTo === me ? { ...p, toMe: me } : p));
+      const posts = parsePosts(json).map(({ replyTo, ...p }) => (me && replyTo === me ? { ...p, toMe: me } : p));
       for (const p of posts) fed.add(p.id);
       if (posts.length) fedNewest = Math.max(...posts.map((p) => p.postedAt));
       if (posts.length) send('posts', { posts });
@@ -322,6 +330,7 @@
       capture = agreed && !!d.capture;
       ctxOn = agreed && !!d.ctx;
       relOn = agreed && !!d.follow;
+      mediaOn = agreed && !!d.media;
       if (!ctxOn) { ctxPosts.clear(); ctxAsked.clear(); ctxWant.clear(); ctxFailed.clear(); }
       for (const f of early.splice(0)) gate(f);
       if (!agreed) { overview = null; for (const list of Object.values(seen)) list.clear(); }

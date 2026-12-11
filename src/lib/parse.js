@@ -172,5 +172,99 @@
   // 回复正文开头 X 自动带上的一串 @，显示上下文时去掉
   const stripMentions = (text) => String(text).replace(/^(@\w+\s+)+/, '').trim();
 
-  globalThis.__wanglaibuParse = { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions, parseUsers };
+  // 帖子里的 X 原生媒体（原图、最高画质 MP4、GIF）以及常见外部视频网站链接（仅识别并生成 yt-dlp 命令，不请求外站）
+  const VIDEO_HOSTS = [
+    ['YouTube', /^https?:\/\/(?:(?:www|m|music)\.)?(?:youtube\.com\/(?:watch\?[^#\s]*v=|shorts\/|live\/)|youtu\.be\/)[\w-]+/i],
+    ['Bilibili', /^https?:\/\/(?:(?:www|m)\.)?(?:bilibili\.com\/video\/(?:BV[\w]+|av\d+)|b23\.tv\/[\w]+)/i],
+    ['Vimeo', /^https?:\/\/(?:www\.)?vimeo\.com\/\d+/i],
+    ['TikTok', /^https?:\/\/(?:(?:www|m|vm|vt)\.)?tiktok\.com\/(?:@[\w.-]+\/video\/\d+|[\w-]+\/?)/i],
+    ['Douyin', /^https?:\/\/(?:(?:www|v)\.)?douyin\.com\/(?:video\/\d+|[\w-]+\/?)/i],
+    ['Twitch', /^https?:\/\/(?:(?:www|m|clips)\.)?twitch\.tv\/(?:videos\/\d+|[\w-]+)/i],
+    ['Niconico', /^https?:\/\/(?:(?:www|sp)\.)?nicovideo\.jp\/watch\/[a-z]{2}\d+/i],
+  ];
+  function origPhoto(url) {
+    if (!/^https:\/\/pbs\.twimg\.com\/media\//.test(url || '')) return null;
+    try {
+      const u = new URL(url);
+      const m = u.pathname.match(/\.([a-z0-9]+)$/i);
+      const ext = (u.searchParams.get('format') || m?.[1] || 'jpg').toLowerCase();
+      if (!/^(jpg|jpeg|png|webp)$/.test(ext)) return null;
+      if (m) u.pathname = u.pathname.slice(0, -m[0].length);
+      u.searchParams.set('format', ext === 'jpeg' ? 'jpg' : ext);
+      u.searchParams.set('name', 'orig');
+      return { url: u.toString(), ext: ext === 'jpeg' ? 'jpg' : ext };
+    } catch { return null; }
+  }
+  function bestVideo(m) {
+    const list = (m?.video_info?.variants || [])
+      .filter((v) => v?.content_type === 'video/mp4' && /^https:\/\/video\.twimg\.com\//.test(v.url || ''))
+      .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+    return list[0]?.url || null;
+  }
+  function matchVideoLink(raw) {
+    const url = String(raw || '').trim();
+    if (!url || url.length > 500) return null;
+    for (const [site, re] of VIDEO_HOSTS) if (re.test(url)) return { site, url };
+    return null;
+  }
+  function normMedia(t) {
+    if (t?.__typename === 'TweetWithVisibilityResults') t = t.tweet;
+    const original = t?.legacy?.retweeted_status_result?.result;
+    if (original) return normMedia(original);
+    const L = t?.legacy;
+    const id = t?.rest_id ? String(t.rest_id) : '';
+    if (!id || !L) return null;
+    const author = normUser(t?.core?.user_results?.result);
+    const handle = author?.handle || 'x';
+    const rawMedia = L.extended_entities?.media || L.entities?.media || [];
+    const items = [];
+    const seenUrl = new Set();
+    for (const m of rawMedia) {
+      if (m?.type === 'photo') {
+        const p = origPhoto(m.media_url_https);
+        if (p && !seenUrl.has(p.url)) { seenUrl.add(p.url); items.push({ kind: 'photo', url: p.url, ext: p.ext }); }
+      } else if (m?.type === 'video' || m?.type === 'animated_gif') {
+        const u = bestVideo(m);
+        if (u && !seenUrl.has(u)) { seenUrl.add(u); items.push({ kind: m.type === 'animated_gif' ? 'gif' : 'video', url: u, ext: 'mp4' }); }
+      }
+    }
+    const links = [];
+    const seenLink = new Set();
+    const tryLink = (u) => {
+      const hit = matchVideoLink(u);
+      if (hit && !seenLink.has(hit.url)) { seenLink.add(hit.url); links.push(hit); }
+    };
+    for (const u of L.entities?.urls || []) tryLink(u?.expanded_url || u?.unwound_url);
+    for (const b of t?.card?.legacy?.binding_values || []) {
+      const sv = b?.value?.string_value;
+      if (sv && /^https?:\/\//.test(sv)) tryLink(sv);
+    }
+    if (!items.length && !links.length) return null;
+    return { id, handle, items, links };
+  }
+  function parseMedia(json) {
+    const out = new Map();
+    walk(json, (o) => {
+      if (o.promotedMetadata || o.promoted_metadata) return false;
+      if (o.tweet_results?.result) {
+        const m = normMedia(o.tweet_results.result);
+        if (m) out.set(m.id, m);
+      }
+    });
+    return [...out.values()];
+  }
+  function ytdlpCmd(url) {
+    const s = String(url || '').trim();
+    if (!/^https?:\/\/\S+$/.test(s) || /[\r\n]/.test(s)) return '';
+    return `yt-dlp '${s.replace(/'/g, "'\\''")}'`;
+  }
+  function mediaFilename(handle, id, index, total, ext) {
+    const h = String(handle || 'x').replace(/[^\w-]/g, '').slice(0, 30) || 'x';
+    const tid = String(id || '0').replace(/\D/g, '').slice(0, 25) || '0';
+    const e = /^(jpg|jpeg|png|webp|mp4)$/.test(ext) ? ext : 'mp4';
+    const suffix = total > 1 ? `_${index + 1}` : '';
+    return `${h}_${tid}${suffix}.${e}`;
+  }
+
+  globalThis.__wanglaibuParse = { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions, parseUsers, parseMedia, ytdlpCmd, mediaFilename };
 })();
