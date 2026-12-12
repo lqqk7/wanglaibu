@@ -1,5 +1,7 @@
 // 备份文件的生成和检查，纯函数。文件可能被改过，读进来的每个字段都要核对类型。
-import { SCAN_COOL_DEFAULT, cleanCap, cleanCool, emptyState } from './relations.js';
+import { SCAN_COOL_DEFAULT, cleanCap, cleanCool, cleanTags, emptyState } from './relations.js';
+import { cleanRetention } from './social-data.js';
+import { cleanTrail } from './trail.js';
 const ID = /^\d{1,25}$/;
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -13,7 +15,7 @@ function cleanUser(v, id) {
   const u = obj(v);
   if (!HANDLE.test(u.handle)) return null;
   return {
-    id, handle: u.handle, name: str(u.name, 200) || u.handle, avatar: /^https:\/\/pbs\.twimg\.com\//.test(u.avatar) ? u.avatar : '', blue: !!u.blue, followers: num(u.followers), following: num(u.following),
+    id, createdAt: num(u.createdAt), handle: u.handle, name: str(u.name, 200) || u.handle, avatar: /^https:\/\/pbs\.twimg\.com\//.test(u.avatar) ? u.avatar : '', blue: !!u.blue, followers: num(u.followers), following: num(u.following),
     posts: num(u.posts), bio: str(u.bio), followsMe: !!u.followsMe, iFollow: !!u.iFollow, requested: !!u.requested, locked: !!u.locked, notice: str(u.notice, 50),
   };
 }
@@ -29,6 +31,10 @@ export function cleanState(v) {
     known: map(s.known, (x) => x === true),
     lost: map(s.lost, (x) => num(obj(x).at) && { at: x.at, confirmed: !!x.confirmed }),
     keep: map(s.keep, (x) => x === true),
+    tags: map(s.tags, cleanTags),
+    starred: map(s.starred, num),
+    joined: num(s.joined),
+    retention: cleanRetention(s.retention),
     notes: map(s.notes, (x) => str(x)),
     renames: map(s.renames, (x) => {
       const list = arr(x).filter((r) => num(obj(r).at) && HANDLE.test(r.fromHandle) && HANDLE.test(r.toHandle))
@@ -52,6 +58,8 @@ function cleanPost(v) {
   return {
     id: String(p.id), uid: String(p.uid), handle: p.handle, name: str(p.name, 200) || p.handle, avatar: '', blue: !!p.blue, followers: num(p.followers), text: str(p.text, 30000), postedAt: p.postedAt, seenAt: p.seenAt,
     views: num(p.views), likes: num(p.likes), reposts: num(p.reposts), replies: num(p.replies), bookmarks: num(p.bookmarks),
+    viewerId: ID.test(p.viewerId) ? String(p.viewerId) : '',
+    replyTo: ID.test(p.replyTo) ? String(p.replyTo) : '',
     replyToPost: ID.test(p.replyToPost) ? String(p.replyToPost) : '',
     snaps: arr(p.snaps).filter((x) => num(obj(x).t) && num(x.v) != null).map((x) => ({ t: x.t, v: x.v })).slice(-12),
   };
@@ -59,10 +67,17 @@ function cleanPost(v) {
 const cleanReply = (v) => { const r = obj(v); return ID.test(r.id) && ID.test(r.me) && ID.test(r.uid) && num(r.at) ? { id: String(r.id), me: String(r.me), uid: String(r.uid), at: r.at } : null; };
 
 // 同意记录、记帖开关、冷却和操作次数不进备份：换电脑要重新同意，恢复也不能绕过限速
-export function make(saved, posts, replies, at) {
+export function make(saved, posts, replies, at, sent = []) {
   const accounts = Object.fromEntries(Object.entries(saved).filter(([k]) => /^state_\d+$/.test(k)).map(([k, v]) => [k.slice(6), v]));
+  const trails = {};
+  for (const [key, value] of Object.entries(saved)) {
+    if (!/^wlbTrail:\d{1,25}$/.test(key)) continue;
+    const id = key.slice('wlbTrail:'.length);
+    trails[id] = cleanTrail(value);
+    accounts[id] ??= emptyState();
+  }
   const { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs } = saved;
-  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs }, accounts, posts, replies };
+  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs }, accounts, posts, replies, sent, trails };
 }
 
 // 不是往来簿的备份，返回 null
@@ -84,5 +99,7 @@ export function read(text) {
   if ([0, 3, 5, 7].includes(set.idleDays)) settings.idleDays = set.idleDays;
   if (ID.test(set.hotListId)) settings.hotListId = set.hotListId;
   if (typeof set.mediaSaveAs === 'boolean') settings.mediaSaveAs = set.mediaSaveAs;
-  return { at: num(d.at) || 0, accounts, settings, posts: arr(d.posts).map(cleanPost).filter(Boolean), replies: arr(d.replies).map(cleanReply).filter(Boolean) };
+  const trails = map(d.trails, (value, id) => accounts[id] && cleanTrail(value));
+  const sent = arr(d.sent).map(cleanReply).filter(Boolean).map((r) => ({ ...r, direction: 'out' }));
+  return { trails, sent, at: num(d.at) || 0, accounts, settings, posts: arr(d.posts).map(cleanPost).filter(Boolean), replies: arr(d.replies).map(cleanReply).filter(Boolean) };
 }

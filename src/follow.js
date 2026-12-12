@@ -24,6 +24,8 @@
   const rels = new Map(); // 用户名（小写）→ 作者资料和关系
   const locals = new Map(); // 用户 id → { note, outs, prev }
   let on = false, ready = false, lang = 'zh', queued = false;
+  let settings = {}, counts = {}, account, syncSeq = 0;
+  const handles = new Map();
   let early = []; // 首次读设置前收到的关系消息先暂存，避免刷新页面首屏竞态丢失
 
   const me = () => decodeURIComponent(document.cookie.match(/(?:^|; )twid=([^;]+)/)?.[1] || '').match(/u=(\d+)/)?.[1] || null;
@@ -37,17 +39,68 @@
 
   function buildLocalIndex(st) {
     locals.clear();
+    handles.clear();
     if (!st || typeof st !== 'object') return;
     const outs = new Map();
-    for (const e of st.events || []) if (e?.type === 'out') outs.set(e.id, (outs.get(e.id) || 0) + 1);
-    const ids = new Set([...Object.keys(st.notes || {}), ...outs.keys(), ...Object.keys(st.renames || {})]);
-    for (const id of ids) {
-      const note = String(st.notes?.[id] || '').trim();
-      const outN = outs.get(id) || 0;
-      const ren = Array.isArray(st.renames?.[id]) && st.renames[id].length ? st.renames[id].at(-1) : null;
-      const prev = ren ? (ren.fromHandle.toLowerCase() !== ren.toHandle.toLowerCase() ? '@' + ren.fromHandle : ren.fromName) : '';
-      if (note || outN || prev) locals.set(id, { note, outs: outN, prev });
+    const since = new Map();
+    for (const e of st.events || []) {
+      if (e.type === 'out' && !(st.lost[e.id]?.at === e.at && !st.lost[e.id].confirmed)) outs.set(e.id, (outs.get(e.id) || 0) + 1);
+      if (e.type === 'in' || e.type === 'follow') since.set(e.id, e.at);
     }
+    const ids = new Set([...Object.keys(st.users), ...Object.keys(st.notes), ...Object.keys(st.renames || {}), ...outs.keys()]);
+    for (const id of ids) {
+      const u = st.users[id];
+      if (u) handles.set(u.handle.toLowerCase(), id);
+      const note = settings.followBtn ? String(st.notes?.[id] || '').trim() : '';
+      const outN = settings.followBtn ? outs.get(id) || 0 : 0;
+      const ren = settings.followBtn && st.renames?.[id]?.at(-1);
+      const prev = ren ? (ren.fromHandle.toLowerCase() !== ren.toHandle.toLowerCase() ? '@' + ren.fromHandle : ren.fromName) : '';
+      const labels = [];
+      if (settings.showTags) {
+        if (st.starred?.[id]) labels.push(lang === 'zh' ? '★ 特别关注' : '★ Starred');
+        labels.push(...(st.tags?.[id] || []));
+      }
+      const start = since.get(id) || st.met[id];
+      if (settings.showDays && u?.iFollow && st.known[id] && start) {
+        const days = Math.floor((Date.now() - start) / 864e5);
+        if (days > 0) labels.push(lang === 'zh' ? '互关至少 ' + days + ' 天' : 'Mutual ≥ ' + days + ' d');
+      }
+      if (note || outN || prev || labels.length) locals.set(id, { note, outs: outN, prev, labels });
+    }
+  }
+
+  function showProfile(self) {
+    const old = document.querySelector('[data-wlb-bond]');
+    const handle = location.pathname.match(/^\/(\w{1,15})\/?$/)?.[1]?.toLowerCase();
+    const anchor = settings.profileBond && handle && document.querySelector('[data-testid="UserName"]');
+    const id = rels.get(handle)?.id || handles.get(handle);
+    if (!anchor || !id || id === self) { old?.remove(); return; }
+    if (old?.dataset.wlbBond === id && old.previousElementSibling === anchor) return;
+    old?.remove();
+    const box = document.createElement('div');
+    box.dataset.wlbBond = id;
+    box.style.cssText = 'font:14px/1.6 system-ui;padding:10px 12px;margin:8px 0;background:rgba(29,155,240,.10);border-radius:12px;white-space:pre-line';
+    anchor.after(box);
+    chrome.runtime.sendMessage({ type: 'wlbRelationship', viewer: self, id }).then((r) => {
+      if (r?.days == null) {
+        box.textContent = lang === 'zh' ? '往来簿 · 暂无往来记录' : 'Wanglaibu · No history yet';
+        return;
+      }
+      const zh = lang === 'zh';
+      const lines = [
+        zh ? '往来簿 · 相识至少 ' + r.days + ' 天' : 'Wanglaibu · Known for ≥ ' + r.days + ' days',
+        zh ? '我回复 ' + r.sent + ' 次 · 对方回复 ' + r.received + ' 次' : r.sent + ' sent · ' + r.received + ' received',
+      ];
+      if (r.leader) lines.push(r.leader === 'me' ? (zh ? '你先关注了对方' : 'You followed first') : (zh ? '对方先关注了你' : 'They followed first'));
+      box.textContent = lines.join('\n');
+      if (r.first) {
+        const link = document.createElement('a');
+        link.href = 'https://x.com/i/status/' + r.first.id;
+        link.style.color = '#1d9bf0';
+        link.textContent = (zh ? '最早记录的回复 · ' : 'First recorded reply · ') + new Date(r.first.at).toLocaleDateString(lang);
+        box.append('\n', link);
+      }
+    }).catch(() => box.remove());
   }
 
   function tipOf(st, u, loc) {
@@ -79,11 +132,12 @@
 
   // 在帖子正文上方渲染轻标签行（绝不碰右上角关注按钮所在的 slot 兄弟顺序）
   function paintTag(art, u) {
-    const loc = locals.get(u.id);
+    const replies = settings.showReplies && counts[u.id];
+    const loc = locals.get(u.id) || (replies && { labels: [] });
     let bar = art.querySelector(`[${TAG_MARK}]`);
     if (!loc) { bar?.remove(); return; }
     const d = dark();
-    const sig = `${u.id}|${lang}|${d}|${loc.outs}|${loc.prev}|${loc.note}`;
+    const sig = `${u.id}|${lang}|${d}|${loc.outs}|${loc.prev}|${loc.note}|${loc.labels.join(",")}|${replies}`;
     if (bar && bar.dataset.sig === sig && !bar.querySelector('input')) return;
     if (bar?.querySelector('input')) return;
     const anchor = art.querySelector('[data-testid="tweetText"]');
@@ -105,6 +159,9 @@
       n.style.cssText = `display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;white-space:nowrap;${css}`;
       return n;
     };
+    const labels = [...loc.labels];
+    if (replies) labels.push(lang === 'zh' ? '回复你 ' + replies + ' 次' : replies + ' replies to you');
+    for (const label of labels) bar.append(chip('span', clip(label), d ? 'background:#173346;color:#91D0FF' : 'background:#E7F4FF;color:#095889', label));
     if (loc.outs) {
       const txt = loc.outs > 1 ? T('unfollowedMany', { n: loc.outs }) : T('unfollowedTag');
       bar.append(chip('span', txt, d ? 'background:rgba(244,33,46,.16);color:#FF8B94;border:1px solid rgba(244,33,46,.35);font-weight:700' : 'background:#FDECEC;color:#C0281B;border:1px solid #F5B8B3;font-weight:700', T('unfollowed', { n: loc.outs })));
@@ -181,8 +238,12 @@
 
   function scan() {
     queued = false;
-    if (!on || !here()) return;
+    if (!on || !chrome.runtime?.id) return;
     const self = me();
+    if (self !== account) { clear(); rels.clear(); sync(); return; }
+    if (!self) return;
+    showProfile(self);
+    if (!here()) return;
     for (const art of document.querySelectorAll('article[data-testid="tweet"]')) {
       const h = handleOf(art);
       const u = h && rels.get(h);
@@ -194,6 +255,7 @@
         continue;
       }
       paintTag(art, u);
+      if (!settings.followBtn) { b?.remove(); continue; }
       // 帖子页主帖 X 自己带了「关注」，同样是关注就不重复显示；回关、已关注、已互关还有额外信息，照常显示
       const dup = !b?.dataset.busy && stateOf(u) === 'follow' && art.querySelector('[data-testid$="-follow"]');
       if (dup) { b?.remove(); continue; }
@@ -273,23 +335,29 @@
   });
 
   function clear() {
+    document.querySelector('[data-wlb-bond]')?.remove();
     for (const n of document.querySelectorAll(`[${MARK}], [${TAG_MARK}]`)) n.remove();
   }
   async function sync() {
     if (!chrome.runtime?.id) return;
-    const self = me();
-    const keys = ['consent', 'followBtn', 'lang', ...(self ? ['state_' + self] : [])];
+    const seq = ++syncSeq;
+    const self = (await chrome.storage.local.get('consent')).consent ? me() : null;
+    const keys = ['showDays', 'showTags', 'showReplies', 'profileBond', 'consent', 'followBtn', 'lang', ...(self ? ['state_' + self] : [])];
     const got = await chrome.storage.local.get(keys);
     const { consent, followBtn, lang: setting } = got;
-    const was = lang;
+    const latest = consent && self && got.showReplies ? await chrome.runtime.sendMessage({ type: 'wlbRelationship', viewer: self }).catch(() => null) : null;
+    if (seq !== syncSeq) return;
+    counts = latest || {};
+    account = self;
+    settings = { followBtn, showDays: got.showDays, showTags: got.showTags, profileBond: got.profileBond, showReplies: got.showReplies };
+    clear();
     lang = ['zh', 'en'].includes(setting) ? setting : /^zh\b/i.test(navigator.language) ? 'zh' : 'en';
-    const want = !!(consent && followBtn);
+    const want = !!(consent && (followBtn || got.showTags || got.showDays || got.showReplies || got.profileBond));
     ready = true;
     const buffered = early;
     early = [];
     if (want) buildLocalIndex(self && got['state_' + self]);
-    if (want && (!on || was !== lang)) {
-      clear();
+    if (want) {
       on = true;
       watch.observe(document, { childList: true, subtree: true });
       for (const users of buffered) ingestRels(users);
@@ -304,9 +372,9 @@
   }
   chrome.storage.onChanged.addListener((c, area) => {
     if (area !== 'local') return;
-    if (c.consent || c.followBtn || c.lang) sync();
-    const self = me();
-    if (on && self && c['state_' + self]) { buildLocalIndex(c['state_' + self].newValue); later(); }
+    if (c.consent || c.followBtn || c.lang || c.showDays || c.showTags || c.showReplies || c.profileBond) sync();
+    const self = on && account;
+    if (self && c['state_' + self]) { buildLocalIndex(c['state_' + self].newValue); later(); }
   });
   sync();
 })();

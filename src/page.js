@@ -6,11 +6,12 @@
 
   // X 网页版对所有访客公开的固定值，不是谁的私钥；抓到页面自己用的就换成那个
   let bearer = 'Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
-  const FEEDS = new Set(['HomeTimeline', 'HomeLatestTimeline', 'SearchTimeline', 'UserTweets', 'TweetDetail', 'ListLatestTweetsTimeline']);
+  const FEEDS = new Set(['HomeTimeline', 'HomeLatestTimeline', 'SearchTimeline', 'UserTweets', 'UserTweetsAndReplies', 'TweetDetail', 'ListLatestTweetsTimeline']);
   const seen = { Followers: new Map(), Following: new Map() };
   const meta = { Followers: { version: 0 }, Following: { version: 0 } };
   let limitedUntil = 0;
   let counts = null;
+  let registration = null;
   let overview = null; // X 分析页的每日数据，面板来要才交出去
   let agreed = null; // 用户同意过数据说明没有。null：还没传过来，先压着不读
   let capture = false;
@@ -52,7 +53,14 @@
       meta[op].version++;
     } else if (op === 'UserByScreenName') {
       const u = normUser(body()?.data?.user?.result);
-      if (u && u.id === viewerId()) counts = { followers: u.followers, following: u.following };
+      if (u && relOn) send('rels', { users: [u] });
+      if (u && u.id === viewerId()) {
+        counts = { followers: u.followers, following: u.following };
+        if (u.createdAt) {
+          registration = { id: u.id, createdAt: u.createdAt };
+          send('registration', registration);
+        }
+      }
     } else if (op === 'accountOverviewDailyQuery') {
       overview = parseOverview(body(), JSON.parse(new URL(url, location.origin).searchParams.get('variables') || '{}')) || overview;
     } else {
@@ -67,7 +75,8 @@
       if (relOn && FEEDS.has(op)) { const users = parseUsers(json); if (users.length) send('rels', { users }); }
       if (!capture || !FEEDS.has(op)) return;
       const me = viewerId();
-      const posts = parsePosts(json).map(({ replyTo, ...p }) => (me && replyTo === me ? { ...p, toMe: me } : p));
+      if (!me) return;
+      const posts = parsePosts(json).map((p) => ({ ...p, viewerId: me, toMe: p.replyTo === me ? me : '' }));
       for (const p of posts) fed.add(p.id);
       if (posts.length) fedNewest = Math.max(...posts.map((p) => p.postedAt));
       if (posts.length) send('posts', { posts });
@@ -309,7 +318,7 @@
   }
 
   const handlers = {
-    hello: () => ({ ok: true, viewerId: viewerId(), handle: document.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href')?.slice(1) || null, counts }),
+    hello: () => ({ ok: true, createdAt: registration?.id === viewerId() ? registration.createdAt : null, viewerId: viewerId(), handle: document.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href')?.slice(1) || null, counts }),
     following: runScan,
     scroll: runScan,
     feed: runScan,

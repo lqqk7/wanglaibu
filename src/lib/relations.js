@@ -15,6 +15,10 @@ export const emptyState = () => ({
   known: {}, // id -> true 表示上次确认他关注我
   lost: {}, // id -> { at, confirmed }
   keep: {}, // 批量取关时跳过
+  retention: [],
+  tags: {}, // 账号编号 -> 分组名称列表
+  starred: {}, // 特别关注的起始时间
+  joined: null, // 自己的 X 注册日期
   notes: {}, // id -> 备注
   renames: {}, // id -> [{ at, fromHandle, toHandle, fromName, toName }]
   met: {}, // id -> 第一次扫到的时间
@@ -119,7 +123,7 @@ export function reconcile(s, followers, full) {
 
 function prune(s) {
   s.events = s.events.slice(-5000);
-  const used = new Set([...s.followingIds, ...s.followerIds, ...s.events.map((e) => e.id), ...['lost', 'known', 'keep', 'notes'].flatMap((k) => Object.keys(s[k]))]);
+  const used = new Set([...s.followingIds, ...s.followerIds, ...s.events.map((e) => e.id), ...['lost', 'known', 'keep', 'notes', 'tags', 'starred'].flatMap((k) => Object.keys(s[k] || {}))]);
   for (const id of Object.keys(s.users)) if (!used.has(id)) { delete s.users[id]; delete s.met[id]; if (s.renames) delete s.renames[id]; }
   return s;
 }
@@ -271,4 +275,34 @@ export function toCsv(rows) {
     return `"${t.replace(/"/g, '""')}"`;
   };
   return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n');
+}
+
+export function cleanTags(tags) {
+  if (!Array.isArray(tags)) return [];
+  const names = tags.filter((tag) => typeof tag === 'string').map((tag) => tag.trim().slice(0, 24));
+  return [...new Set(names.filter(Boolean))].slice(0, 12);
+}
+
+// 不把第一次缺席和手动取消关注当作对方取消互关。
+export function watchChanges(s, now) {
+  const changes = [];
+  for (const [id, since] of Object.entries(s.starred)) {
+    const u = s.users[id];
+    if (!u) continue;
+    const start = Math.max(since, now - 7 * 864e5);
+    const rename = s.renames[id]?.at(-1);
+    if (rename?.at >= start) changes.push({ u, at: rename.at, type: 'rename' });
+    const lost = s.lost[id];
+    if (lost?.confirmed && lost.at >= start && u.iFollow) changes.push({ u, at: lost.at, type: 'lost' });
+  }
+  return changes.sort((a, b) => b.at - a.at);
+}
+
+export function accountBirthday(joined, now) {
+  if (!joined) return 0;
+  const start = new Date(joined);
+  const today = new Date(now);
+  const years = today.getFullYear() - start.getFullYear();
+  const day = new Date(today.getFullYear(), start.getMonth(), start.getDate());
+  return years > 0 && dayOf(day) === dayOf(today) ? years : 0;
 }

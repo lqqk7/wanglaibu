@@ -274,3 +274,13 @@ dialog form { display: flex; justify-content: flex-end; gap: 8px; }
 #idleSum summary { cursor: pointer; font-weight: 600; color: var(--ink); }
 #idleSum details p { margin: 8px 0 0; font-size: 13px; color: var(--name); white-space: normal; }
 #idleSum form { margin-top: 8px; }
+
+#subviews { display: flex; gap: 4px; margin: 14px 20px 0; background: var(--sheet); border: 1px solid var(--rule); padding: 3px; border-radius: 10px; }
+#subviews button { flex: 1; min-height: 34px; border: none; border-radius: 7px; color: var(--dim); }
+#subviews [aria-pressed=true] { background: var(--in); color: var(--on); }
+#tagOps { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 20px 12px; }
+#tagOps button { flex: 1; padding: 0 8px; }
+.tag-editor { background: var(--sheet); }
+#pTags { width: 100%; height: 40px; padding: 0 10px; }
+.card #joined { width: 148px; font: inherit; }
+.birthday { padding: 16px 20px; font-weight: 700; color: var(--name); background: var(--sheet); }

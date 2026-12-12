@@ -1,4 +1,6 @@
-import { savePosts, prune, getKV } from './lib/db.js';
+import { installTrail } from './lib/trail.js';
+import { bond } from './lib/social-data.js';
+import { savePosts, prune, getKV, repliesFrom, sentReplies, repliesSince } from './lib/db.js';
 import { buildZipParts } from './lib/zip.js';
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
@@ -136,8 +138,52 @@ async function downloadZipViaOffscreen(list, zipName, saveAs) {
   }
 }
 
+installTrail();
+
+async function postcardImage(url) {
+  const { consent, postcardBtn } = await chrome.storage.local.get(['consent', 'postcardBtn']);
+  if (!consent || !postcardBtn || !/^https:\/\/pbs\.twimg\.com\/(media|profile_images|sticky)\//.test(url)) return { error: 'disabled' };
+  const response = await fetch(url, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(15000) });
+  if (!response.ok) return { error: 'unavailable' };
+  const blob = await response.blob();
+  if (!/^image\/(jpeg|png|webp|gif|avif)$/.test(blob.type) || blob.size > 20 * 1024 * 1024) return { error: 'invalid' };
+  const reader = new FileReader();
+  return new Promise((resolve) => {
+    reader.onload = () => resolve({ dataUrl: reader.result });
+    reader.onerror = () => resolve({ error: 'read' });
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function relationshipInfo({ viewer, id }) {
+  if (!/^\d{1,25}$/.test(viewer)) return {};
+  const key = 'state_' + viewer;
+  const data = await chrome.storage.local.get(['consent', 'profileBond', 'showReplies', ...(id ? [key] : [])]);
+  if (!data.consent) return {};
+  if (!id && data.showReplies) {
+    const counts = {};
+    for (const r of await repliesSince(viewer, 0)) counts[r.uid] = (counts[r.uid] || 0) + 1;
+    return counts;
+  }
+  if (!data.profileBond || !/^\d{1,25}$/.test(id)) return {};
+  const state = data[key] || { events: [], met: {} };
+  const received = await repliesFrom(viewer, id);
+  const sent = (await sentReplies(viewer)).filter((r) => r.uid === id);
+  const first = [...received, ...sent].sort((a, b) => a.at - b.at)[0];
+  return {
+    ...bond(state, id, { first: first?.at }, Date.now()),
+    first, received: received.length, sent: sent.length,
+  };
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || msg?.target === 'offscreen') return;
+  if (msg?.type === 'wlbImage' || msg?.type === 'wlbRelationship') {
+    if (sender.origin !== 'https://x.com') return;
+    const response = msg.type === 'wlbImage' ? postcardImage(msg.url) : relationshipInfo(msg);
+    response.then(reply, () => reply({ error: 'failed' }));
+    return true;
+  }
   if (msg?.type === 'posts' && Array.isArray(msg.posts)) {
     (async () => {
       const { consent, capture } = await chrome.storage.local.get(['consent', 'capture']);

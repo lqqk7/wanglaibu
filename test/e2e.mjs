@@ -152,6 +152,29 @@ const step = (t) => console.log('✓ ' + t);
 let failed = false;
 try {
   const { id } = await cdp('Extensions.loadUnpacked', { path: root });
+  // 从 0.2.5 升级时，旧库没有浏览账号。搬迁后同一帖子可以分账号保留不同快照。
+  const legacy = await newPage(`chrome-extension://${id}/src/offscreen.html`, 400, 780);
+  await legacy.until("document.readyState === 'complete' && !!chrome.runtime?.id", '旧库准备');
+  await legacy.run(`new Promise((resolve,reject)=>{
+    const q=indexedDB.open('wanglaibu',2);
+    q.onupgradeneeded=()=>{
+      const posts=q.result.createObjectStore('posts',{keyPath:'id'});
+      posts.createIndex('postedAt','postedAt');
+      posts.put({id:'7',postedAt:Date.now(),text:'old'});
+    };
+    q.onsuccess=()=>{q.result.close();resolve(true)};
+    q.onerror=()=>reject(q.error);
+  })`);
+  assert.deepEqual(await legacy.run(`(async()=>{
+    const db=await import('./lib/db.js');
+    const old=(await db.allPosts('999'))[0].text;
+    for(const viewerId of ['999','888']) await db.savePosts([{id:'7',uid:'42',viewerId,postedAt:Date.now(),text:viewerId}]);
+    const rows=await Promise.all(['999','888'].map(async id=>(await db.allPosts(id)).map(p=>p.text)));
+    await db.clear();
+    return [old,...rows];
+  })()`), ['old', ['999'], ['888']]);
+  await cdp('Page.close', {}, legacy.sessionId);
+  step('旧版帖子库迁移和多账号快照隔离');
   const x = await newPage('https://x.com/home', 1100, 800);
   await sleep(800);
   const p = await newPage(`chrome-extension://${id}/src/panel.html`, 400, 780);
@@ -938,6 +961,139 @@ try {
   const h3 = await p.run("document.getElementById('shareImg').height");
   assert.ok(h3 < h4 && h3 > 800, `拼图高度应随勾选项自适应：${h4} -> ${h3}`);
   step('0.2.4 新功能：改名提醒、僵尸号筛选、50 万曝光倒计时、16 周往来热力图及分享、本月往来账与打码、自定义拼张分享图、互关纪念卡弹窗全部验收通过');
+
+  // 0.2.6：将当前互关账号加入分组，核对保护、筛选、互动与星球跳转。
+  await tab('roster');
+  await pickGroup(4);
+  await click('#people .detail');
+  await p.until("!!document.querySelector('.social-bond')", '个人往来摘要');
+  const friend = await p.run("document.querySelector('#pMeta a').textContent.slice(1)");
+  await sel('pTags', 'Peers, Friends, Peers');
+  await click('#pStar');
+  await click('#back');
+  await sel('tagFilter', '#Peers');
+  assert.equal(await p.run("document.querySelectorAll('#people .detail').length"), 1);
+  await click('#protectTag');
+  await said(/已保护组内 1 人/, '组保护');
+  await click('#readTag');
+  assert.equal(await p.run("document.querySelector('#hTag').value"), '#Peers');
+  await p.run(`(async()=>{
+    const db=await import('./lib/db.js');
+    const s=(await chrome.storage.local.get('state_${ME}')).state_${ME};
+    const id=Object.values(s.users).find(u=>u.handle==='${friend}').id;
+    const post={handle:'me_test',uid:'${ME}',viewerId:'${ME}',postedAt:Date.now(),text:'my reply',views:4321};
+    const earlier=Object.keys(s.users).filter(uid=>uid!==id && uid!=='${ME}').slice(0,65).map((uid,i)=>
+      ({...post,id:String(880000+i),replyTo:uid,postedAt:Date.now()-2*864e5,views:25,text:'earlier reply'}));
+    await db.savePosts([...earlier,{...post,id:'999991',replyTo:id,replyToPost:'999990'},
+      {...post,id:'999990',uid:id,handle:'${friend}',toMe:'${ME}',replyTo:'${ME}'}]);
+  })()`);
+  await tab('settings');
+  await p.run(`(()=>{
+    const joined=document.querySelector('#joined'), now=new Date();
+    now.setFullYear(now.getFullYear()-4);
+    joined.value=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+    joined.dispatchEvent(new Event('change'));
+  })()`);
+  await tab('today');
+  assert.match(await text('#days'), /第 4 周年/);
+  await p.run("chrome.storage.local.set({showTags:true,showReplies:true,showDays:true,profileBond:true})");
+  await x.run("location.href='/home?tl'");
+  await x.until("document.querySelectorAll('article').length===4", '加载标签测试帖子');
+  await x.run(`(async()=>{
+    const friend='${friend}';
+    const id=friend.slice(4);
+    document.querySelector('article a').href='/'+friend;
+    window.postMessage({from:'wanglaibu-page',type:'rels',users:[{id,handle:friend,iFollow:true,followsMe:true}]},location.origin);
+  })()`);
+  await x.until("document.querySelector('[data-wlb-tag]')?.textContent.includes('Peers') && document.querySelector('[data-wlb-tag]')?.textContent.includes('回复你 1 次')", '分组和回复次数');
+  await x.run(`history.pushState({},'', '/${friend}');document.body.insertAdjacentHTML('afterbegin','<div data-testid="UserName">${friend}</div>')`);
+  await x.until("document.querySelector('[data-wlb-bond]')?.textContent.includes('我回复 1 次')", '主页缘分');
+  await p.run("chrome.storage.local.set({showTags:false,showReplies:false,showDays:false,profileBond:false})");
+  await x.until("!document.querySelector('[data-wlb-bond],[data-wlb-tag]')", '移除关系提示');
+  step('账号生日、独立时间线分组和回复次数、个人主页缘分');
+  await tab('stats');
+  await click('[data-target=social]');
+  await p.until("!!document.querySelector('.social-planet')", '关系星球');
+  assert.equal(await p.run("document.getElementById('orbitLimit').value"), '');
+  assert.equal(await p.run("document.getElementById('orbitLimit').hasAttribute('max')"), false);
+  const radarCount = () => p.run("document.querySelectorAll('.social-planet').length");
+  const allContacts = await radarCount();
+  assert.ok(allContacts >= 66);
+  for (const [value, count] of [['61', 61], ['', allContacts]]) {
+    await p.run(`(()=>{
+      const field = document.getElementById('orbitLimit');
+      field.value = '${value}';
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    assert.equal(await radarCount(), count);
+  }
+  await p.run(`(()=>{
+    for (const [id, value] of Object.entries({orbitLimit:'1', orbitPeriod:'custom', orbitDays:'1'})) {
+      const field = document.getElementById(id);
+      field.value = value;
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  })()`);
+  assert.equal(await p.run("document.querySelectorAll('.social-planet').length"), 1);
+  await click('#orbitShare summary');
+  await p.until("!!document.getElementById('orbitSave')", '雷达分享图生成');
+  assert.equal(await p.run("document.getElementById('orbitImage').width"), 1440);
+  await p.run("navigator.clipboard.write=async([i])=>{window.copiedPng=await i.getType('image/png')}");
+  await click('#orbitCopy');
+  await p.until("window.copiedPng?.size > 1000", '雷达 PNG 复制');
+  await click('#orbitShare summary');
+  const checkSocialImage = async (title) => {
+    await click('.social-share:has(#socialImage) summary');
+    await p.until("document.querySelector('#socialImage').getContext('2d').getImageData(1,1,1,1).data[3] > 0", title + '分享图绘制');
+    assert.ok(await p.run("document.querySelector('#socialImage').ariaLabel").then((label) => label.includes(title)));
+    await p.run('window.copiedPng=null');
+    await click('.social-share:has(#socialImage) .btns button');
+    await p.until('window.copiedPng?.size > 1000', title + '分享图复制');
+    assert.deepEqual(await p.run('createImageBitmap(window.copiedPng).then(b=>[b.width,b.height])'), [1200, 675]);
+  };
+  await checkSocialImage('我的推友亲密榜');
+  await p.shot('推友');
+  await click('.social-planet');
+  await p.until("!document.querySelector('#view-person').hidden", '从星球进入个人页');
+  await click('#back');
+  await p.until("!!document.querySelector('[data-social=audience]')", '推友返回');
+  assert.equal(await p.run("document.getElementById('orbitDays').value"), '1');
+  assert.equal(await p.run("document.getElementById('orbitLimit').value"), '1');
+  step('往来雷达自定义人数和时间、分享图复制、返回后保留设置');
+  await click('[data-social=audience]');
+  assert.match(await text('#social'), /粉丝留存/);
+  await click('[data-social=comments]');
+  assert.match(await text('#social'), /my reply/);
+  await checkSocialImage('本月最佳评论员');
+  await click('[data-social=year]');
+  assert.match(await text('#social'), /年度往来报告/);
+  await checkSocialImage('年度往来报告');
+  await p.shot('年度');
+  step('多标签、特别关注、整组保护、分组帖子、关系星球、推友分享、留存、回复价值和年度报告');
+
+  await tab('hot');
+  await click('[data-target=trail]');
+  assert.equal(await p.run("document.querySelector('#trailEnabled').checked"), false);
+  await click('#trailEnabled');
+  await p.until("chrome.storage.local.get('wlbTrail:999').then(r=>r['wlbTrail:999']?.enabled)", '足迹授权');
+  await p.run("chrome.storage.local.set({postcardBtn:true})");
+  await x.run("location.href='/home?tl'");
+  await cdp('Page.bringToFront', {}, x.sessionId);
+  await x.until("document.querySelectorAll('[data-wlb-postcard]').length===4 && !!document.querySelector('[data-wlb-later]')", '截图及稍后再回');
+  await p.until("document.querySelector('#trailList').textContent.includes('帖子403')", '可见足迹');
+  await sel('trailSearch', '@user403');
+  assert.equal(await p.run("document.querySelectorAll('#trailList .hot').length"), 1);
+  await p.shot('足迹');
+  await x.run("document.querySelectorAll('[data-wlb-postcard]')[2].click()");
+  const editor = "document.querySelector('[data-wlb-editor]').shadowRoot";
+  await x.until(editor + ".querySelector('canvas').width===1440", '帖子截图');
+  await x.run(`(()=>{const ratio=${editor}.querySelector('[name=ratio]');ratio.value='portrait';ratio.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+  await x.until(editor + ".querySelector('canvas').height===1920", '3:4 截图');
+  await p.run("chrome.storage.local.set({postcardBtn:false})");
+  await click('#trailEnabled');
+  await x.until("!document.querySelector('[data-wlb-postcard],[data-wlb-later],[data-wlb-editor]')", '关闭后移除');
+  await cdp('Page.bringToFront', {}, p.sessionId);
+  step('足迹独立授权和检索、稍后再回、3:4 截图、关闭清理');
 
   // 切到英文：当场生效，各页不剩中文，窄屏也放得下
   const setLang = (v) => p.run(`(()=>{const b=document.getElementById('lang');b.value='${v}';b.dispatchEvent(new Event('change'))})()`);

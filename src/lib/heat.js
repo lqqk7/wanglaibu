@@ -32,7 +32,7 @@ export function hotPosts(posts, { hours = 24, sort = 'views', maxFollowers = 0, 
   const usual = usualViews(posts);
   const replied = new Set(me ? posts.filter((p) => p.uid === me && p.replyToPost).map((p) => p.replyToPost) : []);
   const speed = (p) => (p.views || 0) / Math.max(1, (p.seenAt - p.postedAt) / 36e5);
-  const key = { views: (p) => p.views || 0, bookmarks: (p) => p.bookmarks, speed, breakout: (p) => p.times }[sort];
+  const key = { recent: (p) => p.postedAt, views: (p) => p.views || 0, bookmarks: (p) => p.bookmarks, speed, breakout: (p) => p.times }[sort];
   return posts
     .filter((p) => now - p.postedAt <= hours * 36e5 && (!maxFollowers || (p.followers != null && p.followers <= maxFollowers)))
     .map((p) => ({ ...p, trend: trend(p), replied: replied.has(p.id), times: usual.get(p.uid) ? (p.views || 0) / usual.get(p.uid) : null }))

@@ -2,21 +2,22 @@
 
 # 往来簿 for X 隐私政策
 
-生效日期：2026 年 12 月 11 日
+生效日期：2026 年 12 月 12 日
 
 **往来簿没有服务器。扩展处理的数据保存在你的浏览器中，不会发送给开发者，也不会出售或分享给第三方。**
 
 ## 处理哪些数据
 
-- **你的 X 账号**：账号编号、用户名、关注数和粉丝数。
-- **你的关注和粉丝名单**：对方的账号编号、用户名、昵称、头像地址、简介、认证状态、关注数、粉丝数、发帖数、账号是否锁定或受限、你们之间的关注关系，以及对方修改昵称或用户名的记录。
+- **你的 X 账号**：账号编号、用户名、注册日期、关注数和粉丝数。
+- **你的关注和粉丝名单**：对方的账号编号、用户名、昵称、注册日期、头像地址、简介、认证状态、关注数、粉丝数、发帖数、账号是否锁定或受限、你们之间的关注关系，以及对方修改昵称或用户名的记录。
 - **往来记录**：扩展发现的新增关注和取关、你在扩展中执行的关注和取关，以及对应时间；每天最后一次扫描时的粉丝总数。
 - **你的每日数据**：每天的发帖数、回复数、曝光数、蓝 V 用户带来的曝光数、新增关注和取关数，以及更新时的有效曝光累计值。仅在你点击「更新数据」后，从 X 的分析页和创作者页读取并保存。
-- **你填写的内容**：备注、跳过名单、单次上限、冷却时间、界面语言、X 分析页汉化开关、通知页回复上下文开关、关注按钮开关、睡眠挂机的取关门槛，以及你在“在火”中填写的 X 列表编号。
-- **你浏览到的帖子（默认关闭）**：仅在你打开“在火”中的记录开关后保存，包括帖子文字、发布时间、公开互动数据、作者公开资料、所回复帖子的编号和看到的时间，以及谁在何时回复过你。你在“在火”中点击“翻一遍”时，扩展会打开你填写的 X 列表页并向下滚动，由 X 页面自身加载帖子，读取完毕后回到原来的页面。
+- **你填写的内容**：分组、特别关注、关键词、备注、跳过名单、单次上限、冷却时间、界面语言、X 分析页汉化开关、通知页回复上下文开关、关注按钮开关、睡眠挂机的取关门槛，以及你在“在火”中填写的 X 列表编号。
+- **你浏览到的帖子（默认关闭）**：开启“在火”记录（包括主动开启足迹时）后保存，包括帖子文字、发布时间、公开互动数据、作者公开资料、所回复帖子的编号和看到的时间，以及你和谁在何时互相回复过。你在“在火”中点击“翻一遍”时，扩展会打开你填写的 X 列表页并向下滚动，由 X 页面自身加载帖子，读取完毕后回到原来的页面。
+- **足迹（默认关闭）**：按账号开启后，额外保存进入可视区域并停留的帖子编号、作者、正文摘录（最多 800 个字符）、媒体类型、浏览时间、阅读位置、收藏和稍后再回标记。扩展根据页面滚动后帖子的可见范围和停留时间判断阅读进度。仅在 X 页面工作。
 - **登录校验信息**：扩展使用 X 网页当前的登录状态和校验信息，向 x.com 读取名单或提交关注、取关请求。校验信息不会保存，也不会发送给其他方。扩展不读取你的密码和私信。
 
-首次打开扩展时，会先显示“使用条款与数据说明”。在你点击“同意并开始使用”之前，扩展不会连接或保存你的 X 数据。同意后，扩展会识别 x.com 页面自身加载的名单、帖子和分析页数据；未开始扫描、未点击更新、未打开记录开关时，这些数据只临时留在页面内存中，不会保存。
+首次打开扩展时，会先显示“使用条款与数据说明”。在你点击“同意并开始使用”之前，扩展不会连接或保存你的 X 数据。同意后，扩展会识别 x.com 页面自身加载的名单、帖子和分析页数据；账号编号用于区分本机不同账号，注册日期用于周年提醒。名单在扫描或操作关注时保存，帖子记录需另外开启。
 
 X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页面的英文文字替换为中文，不保存页面内容，也不向翻译服务发送内容。
 
@@ -28,29 +29,32 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 
 帖子媒体保存默认关闭。开启时才会向浏览器申请可选的下载权限（downloads）。打开后，扩展从 X 页面自身加载的数据中识别帖子附带的 X 原图、GIF 和视频直链（仅限 pbs.twimg.com 与 video.twimg.com），单张由浏览器直接保存，多图/多视频可在本地离屏文档（offscreen 权限，仅用于生成本地 ZIP 的临时 Blob 链接并在下载后立即释放）打包成单个 ZIP 后下载到本机，不额外请求 X；若帖子里包含 YouTube、B 站等外部视频网站链接，扩展只在本地生成可复制的 yt-dlp 命令或原链接，不访问也不下载其他网站的内容。
 
+推友往来雷达会从 X 图片服务器读取头像，按账号保留显示人数和时间范围。雷达分享图包含本人和所选范围内推友的用户名，头像无法加载时以缩写代替。帖子截图和复制原图默认关闭，开启时请求可选的 https://pbs.twimg.com/* 访问权限。制作图片时读取当前页面的帖子内容、选定的上文和引用，以及 X 图片服务器上的头像和图片，在本机生成 PNG，按你的操作复制或下载。图片可能包含用户名和正文，分享前可在预览中检查。
+
 ## 用于什么
 
-数据只用于向你提供扩展界面中的功能：显示关注变化和名单、记录往来经过、生成统计和每日数据、提醒和小结图、判断帖子热度、显示回复所回复的帖子，以及执行你发起的关注或取关（包括你开启的睡眠挂机）。不用于广告、用户画像、信用评估或训练模型。
+数据只用于向你提供扩展界面中的功能：显示关注变化和名单、记录往来经过、生成统计和每日数据、提醒和小结图、判断帖子热度、显示回复所回复的帖子，以及执行你发起的关注或取关（包括你开启的睡眠挂机）。本机还会统计互动、粉丝成分和留存、生成年度报告，并在你开启相关功能后显示分组和往来标签、搜索足迹或恢复阅读位置。数据不用于广告、信用评估或训练模型。
 
 ## 保存在哪里，保存多久
 
 - 数据保存在你的浏览器本机存储中，不通过浏览器账号同步。扩展没有另行加密，能够使用你的电脑和浏览器用户资料的人可能看到这些数据。
-- 帖子在发布满 30 天后，于下次启动浏览器或打开侧边栏时删除。
+- “在火”中的帖子在发布满 30 天后，于下次启动浏览器或打开侧边栏时删除。双方回复的编号、账号编号和时间单独保留，用于长期往来统计。
+- 普通足迹按最近浏览时间保留 30 天，每个账号最多 2,000 条，启动浏览器或使用足迹时清理。收藏和稍后再回合计最多 500 条，保留至取消标记或删除。关系变化和留存样本各保留最近 5,000 条。
 - 其他数据保留到你清空或卸载扩展为止。
 
 ## 与谁共享
 
-不与任何第三方共享。扩展只与 X 的网站通信，以读取名单和每日数据、读取通知页回复所回复的帖子、读取 X 的公开网页脚本文件，以及提交你发起的关注或取关。X 如何处理这些请求，适用 X 自己的隐私政策。
+不与任何第三方共享。扩展只与 X 的网站通信，以读取图片、名单和每日数据、读取通知页回复所回复的帖子、读取 X 的公开网页脚本文件，以及提交你发起的关注或取关。X 如何处理这些请求，适用 X 自己的隐私政策。
 
-你可以将名单导出为 CSV 文件，也可以导出备份文件，用于换电脑或重装后恢复。备份包含名单、往来记录、粉丝总数、每日数据、备注、设置以及已记录的帖子和回复，不包含登录校验信息。两种文件均未加密，由你自行保管。
+你可以将名单导出为 CSV 文件，也可以导出备份文件，用于换电脑或重装后恢复。备份包含名单、往来记录、粉丝总数、每日数据、备注、设置、分组、特别关注、留存样本、足迹（含关键词和阅读位置）以及已记录的帖子和回复，不包含登录校验信息。两种文件均未加密，由你自行保管。
 
-战报图和一周小结图在你的浏览器中生成，扩展不会上传或代为发布。战报图包含你的用户名和每日数据，小结图可能包含回复你最多的人的用户名，发布前请自行确认。
+所有数据分享图都在你的浏览器中生成，扩展不会上传或代为发布。图片可能包含你和推友的用户名、头像、粉丝总数、互动排名、回复次数和曝光等数据。月账可打码用户名，组合图可分别隐藏本人的用户名和粉丝总数、打码他人的用户名。这些设置只适用于对应的分享图，请在分享前检查图片。
 
 设置页中的赞赏码是一张图片。扫码后的付款由微信处理，扩展不会获得付款信息。
 
 ## 你的控制权
 
-- 在“在火”中关闭开关，即可停止记录帖子。
+- 在“足迹”中可单独删除或清空足迹。关闭足迹后，“在火”仍会记录帖子。关闭“在火”记录会同时暂停足迹。恢复备份后，导入的足迹需重新开启记录。
 - 在“设置”中关闭通知页开关，即可停止读取和显示回复上下文。
 - 在“设置”中关闭关注按钮开关，即可停止识别和显示关注按钮。
 - 在“设置”中点击“清空本机数据”，即可删除扩展保存的全部数据并撤回同意。已导出的文件不受影响，需要自行删除。此操作不能恢复，再次使用前需要重新同意。
@@ -74,21 +78,23 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 
 ## Privacy Policy for Wanglaibu for X (往来簿)
 
-Effective December 11, 2026
+Effective December 12, 2026
 
 **Wanglaibu has no server. The data it handles stays in your browser. It is not sent to the developer, sold, or shared with third parties.**
 
 ### Data handled
 
-- **Your X account**: account ID, username, and following and follower counts.
-- **Your following and follower lists**: each account's ID, username, display name, avatar address, bio, verification status, following, follower and post counts, whether it is protected or restricted, how you follow each other, and changes to their username or display name.
+- **Your X account**: account ID, username, join date, and following and follower counts.
+- **Your following and follower lists**: each account's ID, username, display name, join date, avatar address, bio, verification status, following, follower and post counts, whether it is protected or restricted, how you follow each other, and changes to their username or display name.
 - **Connection history**: follows and unfollows the extension detects, those you carry out in the extension, their times, and your follower count at the last scan of each day.
 - **Your daily numbers**: posts, replies, views, views from verified users, new follows and unfollows for each day, and your qualified view total at each update. These are read from X's Analytics and creator pages and saved only after you select “Update”.
-- **What you enter**: notes, skip list, batch limits, cooldown time, display language, the X Analytics translation switch, the Notifications reply context switch, the follow button switch, the Sleep mode unfollow threshold, and the X list ID you enter in the Hot tab.
-- **Posts you view (off by default)**: saved only after you turn on recording in the Hot tab. This includes post text, publication time, public engagement counts, the author's public profile, the ID of the post it replies to, when you saw the post, and who replied to you and when. When you select “Read list” in the Hot tab, the extension opens the X list you entered and scrolls it so that the X page loads its posts, then returns to your previous page.
+- **What you enter**: groups, starred contacts, keywords, notes, skip list, batch limits, cooldown time, display language, the X Analytics translation switch, the Notifications reply context switch, the follow button switch, the Sleep mode unfollow threshold, and the X list ID you enter in the Hot tab.
+- **Posts you view (off by default)**: saved when Hot recording is enabled, including when you enable History. This includes post text, publication time, public engagement counts, the author's public profile, the ID of the post it replies to, when you saw the post, and IDs, authors, recipients and times of replies in both directions. When you select “Read list” in the Hot tab, the extension opens the X list you entered and scrolls it so that the X page loads its posts, then returns to your previous page.
 - **Sign-in verification data**: the extension uses the current X page's signed-in session and verification values to read lists from x.com and submit follow or unfollow requests. Verification values are not saved or sent to anyone else. The extension does not read your password or direct messages.
 
-The extension shows “Terms and data use” when first opened. Until you select “Agree and start”, it does not connect to or save your X data. After you agree, it recognizes list, post and analytics data that x.com pages load. Unless you start a scan, select “Update” or turn on recording, this data stays temporarily in page memory and is not saved.
+History is off by default and enabled separately per account. When enabled, it records X posts that remain visible long enough, including post ID, author, excerpt (up to 800 characters), media types, time viewed, reading position, and Saved and Later flags. Visibility after scrolling and time in view are used to determine reading progress on X.
+
+The extension shows “Terms and data use” when first opened. Until you select “Agree and start”, it does not connect to or save your X data. After you agree, it recognizes list, post and analytics data that x.com pages load. The extension uses your account ID to separate accounts and your join date for anniversary reminders. Lists are stored when you scan or follow someone. Recording posts requires a separate opt-in.
 
 Chinese text for X Analytics is off by default. When on, the extension replaces English text on that page with Chinese inside your browser. It does not save the page content or send it to a translation service.
 
@@ -100,29 +106,32 @@ Sleep mode is off by default. It runs only after you select “Start” in Setti
 
 Saving post media is off by default and requests the optional downloads permission only when turned on. When on, the extension identifies native X photo, GIF and video URLs (restricted strictly to pbs.twimg.com and video.twimg.com) from data the X page already loads; single items download directly through Chrome, and multi-media posts can be packaged locally into a single ZIP file (using Chrome’s offscreen permission solely to create a temporary local Blob URL that is revoked right after download) without extra requests to X. For external video links such as YouTube or Bilibili, it only copies a local yt-dlp command or link to your clipboard and never accesses or downloads from external sites.
 
+The radar loads avatars from X and remembers the contact limit and time window per account. Radar images include your handle and the handles of displayed contacts. Initials replace unavailable avatars. Post cards and photo copying are off by default. Enabling them requests optional access to https://pbs.twimg.com/* for photos and avatars. The extension renders visible post content, selected context, quotes and images locally as PNG files for you to copy or download. Previews may include usernames and post text.
+
 ### How data is used
 
-Data is used only to provide the features you see: showing follower changes and lists, keeping connection history, producing stats, daily numbers, reminders and summary images, estimating post momentum, showing what replies are answering, and carrying out follows or unfollows you request, including those made by Sleep mode you turn on. It is not used for advertising, profiling, credit assessment or model training.
+Data is used only to provide the features you see: showing follower changes and lists, keeping connection history, producing stats, daily numbers, reminders and summary images, estimating post momentum, showing what replies are answering, and carrying out follows or unfollows you request, including those made by Sleep mode you turn on. Local features also include interaction, audience and retention statistics, annual reports, optional relationship labels, history search and reading positions. Data is not used for advertising, credit assessment or model training.
 
 ### Storage and retention
 
 - Data is kept in your browser's local storage and is not synced through your browser account. The extension does not add its own encryption, so anyone with access to your computer and browser profile may be able to see it.
-- Posts published more than 30 days ago are deleted the next time you start the browser or open the side panel.
+- Hot posts published more than 30 days ago are deleted the next time you start the browser or open the side panel. Reply IDs, account IDs and timestamps are retained separately for long-term reports.
+- Ordinary history lasts 30 days after the last view, up to 2,000 entries per account. Cleanup runs at browser startup or when using History. Saved and Later keep up to 500 entries together until unpinned or removed. Relationship changes and retention samples each keep up to 5,000 entries.
 - Other data is kept until you clear it or uninstall the extension.
 
 ### Sharing
 
-Data is not shared with third parties. The extension communicates only with X's websites, to read lists and daily numbers, read the posts that replies on the Notifications page answer, read X's public web script files, and submit follows or unfollows you request. X's own privacy policy applies to how X handles those requests.
+Data is not shared with third parties. The extension communicates only with X's websites, to read images, lists and daily numbers, read the posts that replies on the Notifications page answer, read X's public web script files, and submit follows or unfollows you request. X's own privacy policy applies to how X handles those requests.
 
-You can export lists as CSV files, and export a backup file to restore on another computer or after reinstalling. A backup contains your lists, connection history, follower counts, daily numbers, notes, settings, and any recorded posts and replies. It does not contain sign-in verification data. Neither file is encrypted, and you are responsible for keeping them safe.
+You can export lists as CSV files, and export a backup file to restore on another computer or after reinstalling. A backup contains your lists, connection history, follower counts, daily numbers, notes, settings, groups, stars, retention samples, browsing history (including keywords and reading positions), and any recorded posts and replies. It does not contain sign-in verification data. Neither file is encrypted, and you are responsible for keeping them safe.
 
-The daily and weekly summary images are created in your browser. The extension does not upload or post them. The daily image includes your username and daily numbers. The weekly image may include the username of the person who replied to you most. Check them before you share them.
+All report images are generated in your browser. The extension does not upload or publish them. Images may show your handle and other people’s handles, avatars, follower totals, rankings, reply counts and views. The monthly ledger can mask handles. In a combined report, you can hide your handle and follower total and mask other handles independently. These options apply only to the respective image. Check each image before sharing.
 
 The tip code in Settings is an image. Payments made by scanning it are handled by WeChat, and the extension receives no payment information.
 
 ### Your controls
 
-- Turn off recording in the Hot tab to stop saving posts.
+- Remove individual entries or clear History. Turning History off leaves Hot recording active. Turning off Hot recording pauses History too. Imported history needs a fresh opt-in to resume recording.
 - Turn off the Notifications switch in Settings to stop reading and showing reply context.
 - Turn off the follow button switch in Settings to stop identifying relationships and showing follow buttons.
 - Select “Clear local data” in Settings to delete everything the extension has saved and withdraw your consent. Files you have exported are not affected and must be deleted separately. This cannot be undone, and you must agree again before further use.

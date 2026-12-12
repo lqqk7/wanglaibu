@@ -16,6 +16,7 @@
     return {
       id: String(r.rest_id),
       handle,
+      createdAt: Date.parse(C.created_at || L.created_at) || null,
       name: C.name || L.name || handle,
       avatar: AVATAR.test(avatar) ? avatar : '',
       blue: !!r.is_blue_verified,

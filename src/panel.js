@@ -1,7 +1,11 @@
 import * as R from './lib/relations.js';
 import { hotPosts } from './lib/heat.js';
 import * as S from './lib/stats.js';
+import * as Reports from './lib/reports.js';
 import * as B from './lib/backup.js';
+import { renderSocial, renderBond } from './lib/social.js';
+import { sampleRetention } from './lib/social-data.js';
+import { renderTrail } from './lib/trail.js';
 import * as db from './lib/db.js';
 import { t as T, setLang, pickLang, locale } from './lib/i18n.js';
 
@@ -107,7 +111,7 @@ async function connect() {
   if (me && !hi?.ok && t && (await chrome.tabs.get(t.id).catch(() => null))?.status === 'loading') return;
   $('scan').disabled = false;
   if (!hi?.ok || !hi.viewerId) {
-    if (hi?.ok) { me = null; coolUntil = 0; lastScan = null; state = R.emptyState(); picked.clear(); }
+    if (hi?.ok) { await store.remove('wlbViewerId'); me = null; coolUntil = 0; lastScan = null; state = R.emptyState(); picked.clear(); }
     $('account').textContent = T(!t ? '还没打开 X' : hi?.ok ? 'X 还没登录' : 'X 页面需要刷新一次');
     $('scan').textContent = T(!t ? '打开 X' : hi?.ok ? '去登录' : '刷新 X 页面');
     $('scan').dataset.go = !t ? 'open' : hi?.ok ? 'login' : 'reload';
@@ -117,8 +121,16 @@ async function connect() {
   delete $('scan').dataset.go;
   const switched = me?.viewerId !== hi.viewerId;
   if (switched) { picked.clear(); chosen = null; heatPicked = null; activeIds = new Set(); }
+  const accountKey = 'state_' + hi.viewerId;
+  const data = await store.get([accountKey, 'wlbViewerId']);
+  if (busy || !agreed || seq !== connectSeq) return;
   me = hi;
-  state = R.withGap({ ...R.emptyState(), ...(await store.get(stateKey()))[stateKey()] });
+  state = R.withGap({ ...R.emptyState(), ...data[accountKey] });
+  if (data.wlbViewerId !== hi.viewerId) await store.set({ wlbViewerId: hi.viewerId });
+  if (!state.joined && hi.createdAt) {
+    state.joined = hi.createdAt;
+    await save();
+  }
   coolUntil = (await store.get(coolKey()))[coolKey()] || 0;
   lastScan = (await store.get(scanKey()))[scanKey()] || null;
   await absorb();
@@ -248,6 +260,7 @@ async function scan(quick = false) {
       const fast = quick && !full;
       state = R.applyFollowers(state, r.users, { complete: full, now: Date.now() });
       state = R.reconcile(state, counts?.followers, full);
+      if (full && fullFollowing && !stopped) state.retention = sampleRetention(state, Date.now());
       if (fast && !r.caught && !stopped) notes.push(T('粉丝列表没翻够，新粉丝可能漏了'));
       if (!full && !fast) notes.push(counts?.followers == null && r.end ? T('没读到粉丝总数，没法核对扫没扫全，这次只更新能确定的') : T('粉丝没扫全（{n}），这次只更新能确定的', { n: r.users.length + (counts?.followers ? ' / ' + counts.followers : '') }));
     }
@@ -370,69 +383,33 @@ function dailyText() {
 }
 
 // ---------- 图片 ----------
-// 战报和周小结共用：固定白底 1200×675，直接能发
-const [INK, DIM, BLUE, RED, RULE] = ['#15171A', '#646A73', '#1B55C4', '#C0281B', '#E2E4E8'];
-const icon = new Image();
-icon.src = '../icons/128.png';
-const iconReady = icon.decode().catch(() => {});
-function paper(id, title, side) {
-  const c = $(id).getContext('2d');
-  const box = (color, x, y, w, h) => { c.fillStyle = color; c.fillRect(x, y, w, h); };
-  const text = (s, x, y, size, color, { bold = false, align = 'left', max = 520 } = {}) => {
-    c.font = `${bold ? 700 : 400} ${size}px "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif`;
-    c.fillStyle = color;
-    c.textAlign = align;
-    c.fillText(s, x, y, max);
-  };
-  box('#FFFFFF', 0, 0, 1200, 675);
-  box(INK, 0, 0, 1200, 120);
-  text(title, 60, 78, 48, '#FFFFFF', { bold: true, max: 640 });
-  text(side, 1140, 76, 32, '#C9CDD3', { align: 'right', max: 420 });
-  text(T('往来簿 for X'), 1140, 626, 30, DIM, { align: 'right', max: 320 });
-  if (icon.naturalWidth) c.drawImage(icon, 1084, 530, 56, 56);
-  return { box, text };
-}
 const blobOf = (id) => new Promise((r) => $(id).toBlob(r, 'image/png'));
 async function copyImage(id) {
   try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobOf(id) })]); say(T('图片已复制，去 X 发帖框里粘贴')); } catch { say(T('复制失败，用「下载图片」吧'), true); }
 }
 
-async function drawDaily() {
-  await iconReady;
-  const d = S.report(state);
-  if (!d) return;
-  const { box, text } = paper('dailyImg', T('{d} X 战报', { d: dayName(d.day, true) }), me?.handle ? '@' + me.handle : '');
-  const n = (v) => v.toLocaleString(locale());
-  // 左边当天曝光，右边 7 天走势
-  box(RED, 594, 120, 4, 280); box(RED, 602, 120, 4, 280);
-  text(T('曝光'), 60, 190, 36, INK, { bold: true });
-  text(n(d.views), 56, 318, 120, BLUE, { bold: true, max: 500 });
-  if (d.days.length > 1) {
-    text(T('近 {d} 天共 {n}', { d: d.days.length, n: n(d.week.views) }), 60, 372, 28, DIM, { max: 500 });
-    const top = Math.max(1, ...d.days.map((r) => r.views));
-    const step = 500 / d.days.length;
-    d.days.forEach((r, i) => {
-      const [x, h, last] = [640 + step * (i + 0.5), Math.max(2, (r.views / top) * 160), r.day === d.day];
-      box(last ? BLUE : '#C9CDD3', x - 22, 350 - h, 44, h);
-      text(fmt(r.views), x, 338 - h, 22, last ? BLUE : DIM, { bold: last, align: 'center', max: step - 6 });
-      text(dayName(r.day), x, 382, 22, last ? INK : DIM, { bold: last, align: 'center', max: step - 6 });
-    });
-  }
-  box(RULE, 0, 400, 1200, 2);
-  const cells = [['发帖', n(d.posts)], ['回复', n(d.replies)], ['涨粉', plus(d.net)], d.gain && ['有效曝光', T('约 {n}', { n: fmt(d.gain.n) })], d.gain?.rate != null && ['转化率', T('约 {n}', { n: pct(d.gain.rate) })]].filter(Boolean);
-  const wide = 1080 / cells.length;
-  cells.forEach(([name, value], i) => {
-    text(T(name), 60 + wide * i, 444, 26, DIM, { max: wide - 20 });
-    text(value, 60 + wide * i, 492, 42, INK, { bold: true, max: wide - 20 });
-  });
-  box(RULE, 0, 516, 1200, 2);
+const printFooter = (handle, fans) => [
+  handle && '@' + handle, fans != null && T('现在 {n} 粉丝', { n: fans.toLocaleString(locale()) }),
+].filter(Boolean).join('   ·   ');
+
+function dailySection(d) {
+  const metrics = [
+    ['发帖', d.posts.toLocaleString(locale())], ['回复', d.replies.toLocaleString(locale())], ['涨粉', plus(d.net)],
+    d.gain && ['有效曝光', T('约 {n}', { n: fmt(d.gain.n) })],
+    d.gain?.rate != null && ['转化率', T('约 {n}', { n: pct(d.gain.rate) })],
+  ].filter(Boolean);
+  let progress;
   if (d.earned != null) {
     const done = Math.min(1, d.earned / S.EARN_GOAL);
     const tail = d.eta ? T('，') + etaLine(d.eta, true) : '';
-    text(T('90 天有效曝光 {n}，50 万完成 {p}', { n: n(d.earned), p: pct(done) }) + tail, 60, 570, 28, INK, { max: 960 });
-    box(RULE, 60, 590, 700, 8); box(BLUE, 60, 590, Math.max(4, 700 * done), 8);
+    progress = { done, label: T('90 天有效曝光 {n}，50 万完成 {p}', { n: d.earned.toLocaleString(locale()), p: pct(done) }) + tail };
   }
-  if (d.fans != null) text(T('现在 {n} 粉丝', { n: n(d.fans) }), 60, d.earned == null ? 590 : 640, 28, DIM, { max: 700 });
+  return { title: T('每日战报'), side: d.day + '  UTC', draw: (page) => Reports.daily(page, d, { metrics, progress, fmt, dayName }) };
+}
+function drawDaily() {
+  const d = S.report(state);
+  if (!d) return;
+  Reports.printReport($('dailyImg'), [dailySection(d)], printFooter(me?.handle, d.fans));
   $('dailyImg').ariaLabel = dailyText();
 }
 
@@ -652,28 +629,38 @@ setInterval(() => {
 }, 1000);
 
 // ---------- 页面切换 ----------
-const VIEWS = ['consent', 'today', 'roster', 'person', 'stats', 'hot', 'settings'];
+const parentView = { social: 'stats', trail: 'hot' };
+const VIEWS = ['social', 'trail', 'consent', 'today', 'roster', 'person', 'stats', 'hot', 'settings'];
 function go(to, focus = false) {
   if (!agreed) to = 'consent';
   $('nav').hidden = !agreed;
   view = to;
   for (const v of VIEWS) $('view-' + v).hidden = v !== to;
   const at = to === 'person' ? from : to;
-  for (const b of document.querySelectorAll('nav button')) b.dataset.go === at ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  const base = parentView[at] || at;
+  $('subviews').hidden = to === 'person' || !['stats', 'hot'].includes(base);
+  for (const b of $('subviews').children) {
+    const target = b.dataset.target;
+    b.hidden = (parentView[target] || target) !== base;
+    b.ariaPressed = String(target === to);
+  }
+  for (const b of document.querySelectorAll('nav button')) b.dataset.go === base ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   render();
   scrollTo(0, 0);
-  if (focus) $('view-' + to).querySelector('h1').focus();
+  if (focus) $('view-' + to).querySelector('h1')?.focus();
 }
 function openPerson(id) {
   if (view !== 'person') { from = view; fromY = scrollY; }
-  $('back').textContent = T({ roster: '← 返回名册', stats: '← 返回统计', settings: '← 返回设置' }[from] || '← 返回今日');
+  $('back').textContent = T({ social: '← 返回推友', roster: '← 返回名册', stats: '← 返回统计', settings: '← 返回设置' }[from] || '← 返回今日');
   person = id;
+  $('pTags').value = (state.tags[id] || []).join(T('、'));
+  $('pStar').checked = !!state.starred[id];
   $('pNote').value = state.notes[id] || '';
   go('person', true);
 }
 function openGroup(g, age = 0) {
   group = g;
-  $('q').value = $('blue').value = $('kind').value = '';
+  $('tagFilter').value = $('q').value = $('blue').value = $('kind').value = '';
   $('age').value = age || '';
   shown = 100;
   picked.clear();
@@ -719,7 +706,14 @@ function renderToday() {
   const late = S.overdue(state, 7, Date.now()).length;
   if (late) todo(T('{n} 个人关注满 7 天还没回关', { n: late }), '去看看', () => openGroup('noback', 7));
   const clipName = (s) => ([...s].length > 12 ? [...s].slice(0, 12).join('') + '…' : s);
-  for (const r of R.recentRenames(state, 7, Date.now()).slice(0, 3)) {
+  const years = R.accountBirthday(state.joined, Date.now());
+  if (years) out.unshift(el('p', { className: 'birthday', textContent: T('今天是你加入 X 的第 {n} 周年！', { n: years }) }));
+  const alerts = R.watchChanges(state, Date.now());
+  for (const { u, type } of alerts) {
+    todo(T(type === 'lost' ? '★ @{h} 已取消互关' : '★ @{h} 更改了名字或用户名', { h: u.handle }), '去看看', () => openPerson(u.id));
+  }
+  const notified = new Set(alerts.filter((a) => a.type === 'rename').map((a) => a.u.id));
+  for (const r of R.recentRenames(state, 7, Date.now()).filter((r) => !notified.has(r.u.id)).slice(0, 3)) {
     const old = r.fromHandle.toLowerCase() !== r.toHandle.toLowerCase() ? '@' + r.fromHandle : clipName(r.fromName);
     todo(T('{old} 改名为 {name}', { old, name: clipName(r.u.name) }), '去看看', () => openPerson(r.u.id));
   }
@@ -749,8 +743,23 @@ function ledger(d, max = Infinity) {
 }
 
 // ---------- 名册 ----------
+function tagOptions(select) {
+  const value = select.value;
+  const names = [...new Set(Object.values(state.tags).flat())].sort((a, b) => a.localeCompare(b, locale()));
+  const options = [new Option(T('全部分组'), '')];
+  if (Object.keys(state.starred).length) options.push(new Option(T('特别关注'), '*'));
+  for (const name of names) options.push(new Option(name, '#' + name));
+  select.replaceChildren(...options);
+  select.hidden = options.length === 1;
+  if (options.some((o) => o.value === value)) select.value = value;
+}
+function tagged(id, filter) {
+  if (!filter) return true;
+  return filter === '*' ? !!state.starred[id] : state.tags[id]?.includes(filter.slice(1));
+}
+const filterTag = (users) => users.filter((u) => tagged(u.id, $('tagFilter').value));
 const inGroup = () => (group === 'noback' && $('age').value ? S.overdue(state, +$('age').value, Date.now()) : R.lists(state)[group]);
-const current = () => R.filterUsers(inGroup(), { q: $('q').value, blue: $('blue').value, sort: $('sort').value, kind: $('kind').value, activeIds });
+const current = () => R.filterUsers(filterTag(inGroup()), { q: $('q').value, blue: $('blue').value, sort: $('sort').value, kind: $('kind').value, activeIds });
 const batchAction = () => (group === 'fan' ? 'follow' : 'unfollow');
 
 const GHOST_TEXT = { restricted: '账号被 X 限制了', zero: '0 帖空号', ratio: '高关注低粉' };
@@ -765,6 +774,8 @@ function fact(u) {
   const bits = [];
   if (l) bits.push(T('{d}走的', { d: date(l.at) }), T(l.confirmed ? (R.isRestricted(u) ? '账号被 X 限制了' : u.iFollow ? '你还关注着 TA' : '你没关注 TA') : '待确认'));
   else bits.push('@' + u.handle);
+  if (state.starred[u.id]) bits.push('★');
+  if (state.tags[u.id]) bits.push(...state.tags[u.id]);
   const old = prevNameOf(u.id);
   if (old) bits.push(T('曾用名 {old}', { old }));
   if (activeIds.has(u.id)) bits.push(T('常来往'));
@@ -813,13 +824,16 @@ function renderBatch() {
   $('bulk').disabled = busy || left > 0 || !picked.size;
 }
 function renderRoster() {
+  tagOptions($('tagFilter'));
+  $('tagOps').hidden = !$('tagFilter').value;
+  $('protectTag').disabled = busy;
   const all = R.lists(state);
   if (!$('groups').children.length) $('groups').append(...Object.entries(GROUPS).map(([k, label]) => el('button', { type: 'button', onclick: () => { group = k; shown = 100; picked.clear(); say(''); render(); } }, el('b'), T(label))));
   Object.keys(GROUPS).forEach((k, i) => {
     const b = $('groups').children[i];
     b.ariaPressed = String(k === group);
     b.disabled = busy;
-    b.firstChild.textContent = R.filterUsers(all[k], { blue: $('blue').value, kind: $('kind').value, activeIds }).length;
+    b.firstChild.textContent = R.filterUsers(filterTag(all[k]), { blue: $('blue').value, kind: $('kind').value, activeIds }).length;
   });
   const list = current();
   $('age').hidden = group !== 'noback';
@@ -841,6 +855,9 @@ async function renderPerson() {
   const id = u.id;
   const l = state.lost[id];
   const mine = state.followingIds.includes(id);
+  const bond = el('div');
+  $('bond').replaceChildren(bond);
+  renderBond(bond, { me, state, id, en: locale() === 'en-US' });
   $('pName').replaceChildren(u.name, ...(u.blue ? [blueTag()] : []));
   $('pMeta').replaceChildren(el('a', { href: `https://x.com/${encodeURIComponent(u.handle)}`, target: '_blank', rel: 'noopener', textContent: '@' + u.handle }), ' ', fansOf(u.followers));
   const now = l ? T('{d}发现 TA 走了', { d: date(l.at) }) + (l.confirmed ? '' : T('，待下次扫描确认')) + T(mine ? '，你还关注着 TA。' : '。')
@@ -885,14 +902,15 @@ let hotSeq = 0;
 async function renderHot() {
   const seq = ++hotSeq;
   const { capture, hotListId } = await store.get(['capture', 'hotListId']);
-  const posts = await db.allPosts();
+  const posts = me ? await db.allPosts(me.viewerId) : [];
   if (seq !== hotSeq) return;
   const now = Date.now();
   const hours = +$('hHours').value;
   const sort = $('hSort').value;
   const mine = state.counts?.followers;
   const max = $('hSize').value === 'like' ? Math.max(5000, (mine || 0) * 3) : 0;
-  const list = hotPosts(posts, { hours, sort, maxFollowers: max, now, me: me?.viewerId || '', unreplied: $('hReply').value === 'no' });
+  tagOptions($('hTag'));
+  const list = hotPosts(posts, { hours, sort, maxFollowers: max, now, me: me?.viewerId || '', unreplied: $('hReply').value === 'no' }).filter((p) => tagged(p.uid, $('hTag').value));
   $('capture').checked = !!capture;
   $('hListGo').disabled = busy;
   if (hotListId && !$('hListUrl').value) $('hListUrl').value = 'https://x.com/i/lists/' + hotListId;
@@ -974,58 +992,19 @@ function renderHeatmap() {
       el('span', { className: 'heat-swatch z0', ariaHidden: 'true' }), T('无变化'), ' ',
       el('span', { className: 'heat-swatch p2', ariaHidden: 'true' }), T('涨粉')));
   const acts = el('div', { className: 'btns' },
-    el('button', { type: 'button', id: 'heatCopy', textContent: T('复制图片'), onclick: async () => { await drawHeatmap(cells); await copyImage('heatImg'); } }),
-    el('button', { type: 'button', id: 'heatSave', textContent: T('下载图片'), onclick: async () => { await drawHeatmap(cells); download(await blobOf('heatImg'), `${T('往来簿')}-${T('热力图')}-${R.dayOf(Date.now())}.png`); } }));
+    el('button', { type: 'button', id: 'heatCopy', textContent: T('复制图片'), onclick: async () => { drawHeatmap(cells); await copyImage('heatImg'); } }),
+    el('button', { type: 'button', id: 'heatSave', textContent: T('下载图片'), onclick: async () => { drawHeatmap(cells); download(await blobOf('heatImg'), `${T('往来簿')}-${T('热力图')}-${R.dayOf(Date.now())}.png`); } }));
   box.replaceChildren(read, el('div', { className: 'heat-wrap' }, grid, legend, acts));
   select(cells.find((c) => c.day === heatPicked) || fallback);
 }
 
-// 往来热力图分享图（1200×675 白底账本风）
-async function drawHeatmap(cells) {
-  await iconReady;
-  const active = cells.filter((c) => !c.future);
-  const first = active[0], last = active.at(-1);
-  const side = (me?.handle ? '@' + me.handle + ' · ' : '') + `${date(first.at)} – ${date(last.at)}`;
-  const { box, text } = paper('heatImg', T('往来热力图'), side);
-  const c = $('heatImg').getContext('2d');
-  const COLORS = { '-3': '#C0281B', '-2': '#DC6A60', '-1': '#F2B8B3', 0: '#ECEEF0', 1: '#B8CDF5', 2: '#6F99E6', 3: '#1B55C4' };
-  const cols = Math.ceil(cells.length / 7);
-  const [size, gap, x0, y0] = [40, 10, 205, 168];
-  const rrect = (x, y, w, h, r, fill) => {
-    c.fillStyle = fill;
-    c.beginPath();
-    c.roundRect(x, y, w, h, r);
-    c.fill();
-  };
-  // 星期刻度（周一、三、五）
-  for (const [row, key] of [[0, '一'], [2, '三'], [4, '五']]) text(T(key), x0 - 18, y0 + row * (size + gap) + 28, 20, DIM, { align: 'right', max: 60 });
-  // 月份刻度：每列碰到新月份标一次
-  let prevM = -1;
-  for (let col = 0; col < cols; col++) {
-    const dt = new Date(cells[col * 7].at);
-    const m = dt.getMonth();
-    if (m !== prevM) {
-      prevM = m;
-      const mLabel = dt.toLocaleDateString(locale(), { month: 'short' });
-      text(mLabel, x0 + col * (size + gap), y0 - 16, 20, DIM, { max: 80 });
-    }
-  }
-  cells.forEach((cell, idx) => {
-    const col = Math.floor(idx / 7), row = idx % 7;
-    const x = x0 + col * (size + gap), y = y0 + row * (size + gap);
-    rrect(x, y, size, size, 6, cell.future ? '#F7F8FA' : COLORS[cell.level]);
-  });
-  box(RULE, 0, 520, 1200, 2);
-  const totalIn = active.reduce((n, x) => n + x.in, 0);
-  const totalOut = active.reduce((n, x) => n + x.out, 0);
-  const net = totalIn - totalOut;
-  text(T('近 16 周：来了 {a}，走了 {b}，净 {n}', { a: totalIn.toLocaleString(locale()), b: totalOut.toLocaleString(locale()), n: plus(net) }), 60, 578, 32, INK, { bold: true, max: 760 });
-  if (state.counts) text(T('现在 {n} 粉丝', { n: state.counts.followers.toLocaleString(locale()) }), 60, 626, 28, DIM, { max: 460 });
-  // 底栏居中偏右图例（完全避开右下角 logo 与水印）
-  const lx = 640, ly = 606;
-  text(T('掉粉'), lx - 10, ly + 17, 20, DIM, { align: 'right', max: 80 });
-  [-3, -2, -1, 0, 1, 2, 3].forEach((lv, i) => rrect(lx + i * 24, ly, 18, 18, 4, COLORS[lv]));
-  text(T('涨粉'), lx + 7 * 24 + 6, ly + 17, 20, DIM, { max: 80 });
+const periodOf = (from, to) => date(from) + ' – ' + date(to);
+function heatSection(cells) {
+  const side = periodOf(cells[0].at, cells.findLast((cell) => !cell.future).at);
+  return { title: T('往来热力图'), side, draw: (page) => Reports.heat(page, cells) };
+}
+function drawHeatmap(cells) {
+  Reports.printReport($('heatImg'), [heatSection(cells)], printFooter(me?.handle, state.counts?.followers));
 }
 function renderCurve() {
   const pts = state.history;
@@ -1085,7 +1064,12 @@ function renderCurve() {
   pick(at);
 }
 
-// 周小结图
+const printWho = (mask) => (u) => '@' + (mask ? S.maskHandle(u.handle) : u.handle);
+function weekSection(w, now, mask) {
+  const days = S.heatmap(state, now, 2).filter((d) => !d.future).slice(-7);
+  const top = w.top && T('回我最多：{who}，{n} 次', { who: printWho(mask)(w.top.u), n: w.top.n });
+  return { title: T('这一周，谁来谁走'), side: periodOf(w.from, now), draw: (page) => Reports.week(page, w, days, top) };
+}
 async function renderWeek() {
   const seq = ++statSeq;
   $('weekBox').hidden = !state.based;
@@ -1093,22 +1077,16 @@ async function renderWeek() {
   if (!state.based) return;
   const now = Date.now();
   const replies = await db.repliesSince(me?.viewerId || '', S.weekStart(now)).catch(() => []);
-  await iconReady;
   if (seq !== statSeq || view !== 'stats') return;
   const w = S.week(state, replies, now);
-  const { box, text } = paper('week', T('这一周，谁来谁走'), `${date(w.from)} – ${date(now)}`);
-  box(RED, 594, 120, 4, 380); box(RED, 602, 120, 4, 380);
-  text(T('来了'), 60, 200, 44, INK, { bold: true });
-  text(w.in.toLocaleString(locale()), 54, 430, 220, BLUE, { bold: true, max: 500 });
-  text(T('走了'), 660, 200, 44, INK, { bold: true });
-  text(w.out.toLocaleString(locale()), 654, 430, 220, RED, { bold: true, max: 480 });
-  box(RULE, 0, 500, 1200, 2);
-  if (state.counts) text(T('现在 {n} 粉丝', { n: state.counts.followers.toLocaleString(locale()) }), 60, 570, 36, INK, { bold: true });
-  if (w.top) text(T('回我最多：{who}，{n} 次', { who: '@' + w.top.u.handle, n: w.top.n }), 60, 626, 30, DIM, { max: 700 });
+  Reports.printReport($('week'), [weekSection(w, now, false)], printFooter(null, state.counts?.followers));
   $('week').ariaLabel = T('最近 7 天：来了 {a} 人，走了 {b} 人', { a: w.in, b: w.out });
 }
 
-// 本月往来账长图
+function monthSection(m, now, mask, includeName) {
+  return { title: T('{m} 月往来账', { m: m.month }), side: periodOf(m.from, now),
+    draw: (page) => Reports.month(page, m, printWho(mask), includeName) };
+}
 let monthSeq = 0;
 async function renderMonth() {
   const seq = ++monthSeq;
@@ -1117,35 +1095,11 @@ async function renderMonth() {
   if (!state.based) return;
   const now = Date.now();
   const replies = await db.repliesSince(me?.viewerId || '', S.monthStart(now)).catch(() => []);
-  await iconReady;
   if (seq !== monthSeq || view !== 'stats') return;
   const m = S.monthReport(state, replies, now);
   const mask = $('monthMask').checked;
-  const whoOf = (u) => '@' + (mask ? S.maskHandle(u.handle) : u.handle);
-  const { box, text } = paper('month', T('{m} 月往来账', { m: m.month }), `${date(m.from)} – ${date(now)}`);
-  box(RED, 594, 120, 4, 390); box(RED, 602, 120, 4, 390);
-  text(T('来了'), 60, 188, 34, DIM, { bold: true });
-  text(m.in.toLocaleString(locale()), 56, 286, 108, BLUE, { bold: true, max: 240 });
-  text(T('走了'), 330, 188, 34, DIM, { bold: true });
-  text(m.out.toLocaleString(locale()), 326, 286, 108, RED, { bold: true, max: 240 });
-  box(RULE, 60, 336, 480, 2);
-  text(T('本月净增'), 60, 394, 30, DIM, { bold: true });
-  text(plus(m.net), 60, 474, 72, m.net >= 0 ? BLUE : RED, { bold: true, max: 480 });
-  text(T('最常串门'), 650, 188, 34, INK, { bold: true });
-  if (m.tops.length) {
-    m.tops.forEach((item, i) => {
-      text(`${i + 1}. ${whoOf(item.u)}`, 650, 248 + i * 54, 30, INK, { bold: i === 0, max: 350 });
-      text(T('{n} 次', { n: item.n }), 1140, 248 + i * 54, 28, BLUE, { bold: true, align: 'right', max: 140 });
-    });
-  } else {
-    text(T('本月还没记到回复记录'), 650, 252, 26, DIM, { max: 480 });
-  }
-  box(RULE, 650, 404, 490, 2);
-  text(T('本月回头客：{n} 人', { n: m.bounced }), 650, 454, 28, INK, { max: 480 });
-  if (m.bouncerTop) text(T('代表人物：{who}', { who: whoOf(m.bouncerTop) }), 650, 494, 24, DIM, { max: 480 });
-  box(RULE, 0, 512, 1200, 2);
-  if (m.fans != null) text(T('现在 {n} 粉丝', { n: m.fans.toLocaleString(locale()) }), 60, 578, 34, INK, { bold: true });
-  if (me?.handle) text('@' + (mask ? S.maskHandle(me.handle) : me.handle), 60, 626, 26, DIM, { max: 520 });
+  const handle = me?.handle && (mask ? S.maskHandle(me.handle) : me.handle);
+  Reports.printReport($('month'), [monthSection(m, now, mask, true)], printFooter(handle, m.fans));
   $('month').ariaLabel = T('{m} 月往来账：来了 {a} 人，走了 {b} 人，净增 {n}', { m: m.month, a: m.in, b: m.out, n: plus(m.net) });
 }
 
@@ -1173,7 +1127,6 @@ async function renderShare() {
   const needReplies = sections.includes('week') || sections.includes('month');
   const since = Math.min(S.weekStart(now), S.monthStart(now));
   const replies = needReplies ? await db.repliesSince(me?.viewerId || '', since).catch(() => []) : [];
-  await iconReady;
   if (seq !== shareSeq || view !== 'stats') return;
   drawShare(sections, replies, now);
 }
@@ -1182,165 +1135,30 @@ function drawShare(sections, replies, now) {
   const maskMe = $('shMaskMe').checked;
   const maskOther = $('shMaskOther').checked;
   const maskFans = $('shMaskFans').checked;
-  const whoOf = (u) => '@' + (maskOther ? S.maskHandle(u.handle) : u.handle);
-  const n = (v) => v.toLocaleString(locale());
-  const d = sections.includes('daily') ? S.report(state) : null;
-  const cells = sections.includes('heat') ? S.heatmap(state, now, 16) : null;
-  const w = sections.includes('week') ? S.week(state, replies, now) : null;
-  const m = sections.includes('month') ? S.monthReport(state, replies, now) : null;
-  const heights = { daily: d?.earned != null ? 430 : 374, heat: 472, week: 236, month: 298 };
-  const totalH = 120 + sections.reduce((sum, k) => sum + heights[k], 0) + 96;
+  const blocks = {
+    daily: () => dailySection(S.report(state)),
+    heat: () => heatSection(S.heatmap(state, now, 16)),
+    week: () => weekSection(S.week(state, replies, now), now, maskOther),
+    month: () => monthSection(S.monthReport(state, replies, now), now, maskOther, false),
+  };
   const cv = $('shareImg');
-  cv.width = 1200;
-  cv.height = totalH;
-  const c = cv.getContext('2d');
-  const box = (color, x, y, w0, h0) => { c.fillStyle = color; c.fillRect(x, y, w0, h0); };
-  const text = (s, x, y, size, color, { bold = false, align = 'left', max = 520 } = {}) => {
-    c.font = `${bold ? 700 : 400} ${size}px "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif`;
-    c.fillStyle = color;
-    c.textAlign = align;
-    c.fillText(s, x, y, max);
-  };
-  const rrect = (x, y, w0, h0, r, fill) => {
-    c.fillStyle = fill;
-    c.beginPath();
-    c.roundRect(x, y, w0, h0, r);
-    c.fill();
-  };
-  const secHead = (top, title, right = '') => {
-    if (top > 120) box(RULE, 0, top, 1200, 2);
-    box(BLUE, 60, top + 28, 6, 26);
-    text(title, 78, top + 51, 28, INK, { bold: true, max: 560 });
-    if (right) text(right, 1140, top + 50, 22, DIM, { align: 'right', max: 500 });
-  };
-  // 背景与顶栏
-  box('#FFFFFF', 0, 0, 1200, totalH);
-  box(INK, 0, 0, 1200, 120);
-  text(T('往来簿 · 分享图'), 60, 78, 44, '#FFFFFF', { bold: true, max: 600 });
-  const side = (!maskMe && me?.handle ? '@' + me.handle + ' · ' : '') + date(now);
-  text(side, 1140, 76, 28, '#C9CDD3', { align: 'right', max: 480 });
-
-  let y = 120;
-  for (const k of sections) {
-    if (k === 'daily' && d) {
-      secHead(y, T('{d} X 战报', { d: dayName(d.day, true) }), d.days.length > 1 ? T('近 {d} 天共 {n}', { d: d.days.length, n: n(d.week.views) }) : '');
-      text(T('曝光'), 60, y + 104, 26, DIM, { bold: true });
-      text(n(d.views), 58, y + 196, 88, BLUE, { bold: true, max: 480 });
-      if (d.days.length > 1) {
-        const top = Math.max(1, ...d.days.map((r) => r.views));
-        const step = 500 / d.days.length;
-        d.days.forEach((r, i) => {
-          const [cx, h0, last] = [640 + step * (i + 0.5), Math.max(4, (r.views / top) * 108), r.day === d.day];
-          box(last ? BLUE : '#C9CDD3', cx - 20, y + 216 - h0, 40, h0);
-          text(fmt(r.views), cx, y + 206 - h0, 20, last ? BLUE : DIM, { bold: last, align: 'center', max: step - 6 });
-          text(dayName(r.day), cx, y + 244, 20, last ? INK : DIM, { bold: last, align: 'center', max: step - 6 });
-        });
-      }
-      box(RULE, 60, y + 266, 1080, 2);
-      const cells5 = [['发帖', n(d.posts)], ['回复', n(d.replies)], ['涨粉', plus(d.net)], d.gain && ['有效曝光', T('约 {n}', { n: fmt(d.gain.n) })], d.gain?.rate != null && ['转化率', T('约 {n}', { n: pct(d.gain.rate) })]].filter(Boolean);
-      const wide = 1080 / cells5.length;
-      cells5.forEach(([name, val], i) => {
-        text(T(name), 60 + wide * i, y + 304, 24, DIM, { max: wide - 16 });
-        text(val, 60 + wide * i, y + 348, 36, INK, { bold: true, max: wide - 16 });
-      });
-      if (d.earned != null) {
-        const done = Math.min(1, d.earned / S.EARN_GOAL);
-        const tail = d.eta ? T('，') + etaLine(d.eta, true) : '';
-        text(T('90 天有效曝光 {n}，50 万完成 {p}', { n: n(d.earned), p: pct(done) }) + tail, 60, y + 394, 24, INK, { max: 1080 });
-        box(RULE, 60, y + 408, 1080, 8); box(BLUE, 60, y + 408, Math.max(4, 1080 * done), 8);
-      }
-      y += heights.daily;
-    } else if (k === 'heat' && cells) {
-      const active = cells.filter((x) => !x.future);
-      const first = active[0], last = active.at(-1);
-      secHead(y, T('往来热力图'), `${date(first.at)} – ${date(last.at)}`);
-      const COLORS = { '-3': '#C0281B', '-2': '#DC6A60', '-1': '#F2B8B3', 0: '#ECEEF0', 1: '#B8CDF5', 2: '#6F99E6', 3: '#1B55C4' };
-      const cols = Math.ceil(cells.length / 7);
-      const [size, gap, x0, y0] = [36, 8, 252, y + 106];
-      for (const [row, key] of [[0, '一'], [2, '三'], [4, '五']]) text(T(key), x0 - 16, y0 + row * (size + gap) + 25, 19, DIM, { align: 'right', max: 50 });
-      let prevM = -1;
-      for (let col = 0; col < cols; col++) {
-        const dt = new Date(cells[col * 7].at);
-        const mo = dt.getMonth();
-        if (mo !== prevM) { prevM = mo; text(dt.toLocaleDateString(locale(), { month: 'short' }), x0 + col * (size + gap), y0 - 14, 19, DIM, { max: 70 }); }
-      }
-      cells.forEach((cell, idx) => {
-        const col = Math.floor(idx / 7), row = idx % 7;
-        rrect(x0 + col * (size + gap), y0 + row * (size + gap), size, size, 5, cell.future ? '#F7F8FA' : COLORS[cell.level]);
-      });
-      const totalIn = active.reduce((a, x) => a + x.in, 0);
-      const totalOut = active.reduce((a, x) => a + x.out, 0);
-      text(T('近 16 周：来了 {a}，走了 {b}，净 {n}', { a: n(totalIn), b: n(totalOut), n: plus(totalIn - totalOut) }), 60, y + 448, 26, INK, { bold: true, max: 660 });
-      const lx = 900, ly = y + 430;
-      text(T('掉粉'), lx - 10, ly + 16, 19, DIM, { align: 'right', max: 70 });
-      [-3, -2, -1, 0, 1, 2, 3].forEach((lv, i) => rrect(lx + i * 22, ly, 16, 16, 3, COLORS[lv]));
-      text(T('涨粉'), lx + 7 * 22 + 6, ly + 16, 19, DIM, { max: 70 });
-      y += heights.heat;
-    } else if (k === 'week' && w) {
-      secHead(y, T('最近 7 天小结'), `${date(w.from)} – ${date(now)}`);
-      box(RED, 594, y + 74, 4, 134); box(RED, 602, y + 74, 4, 134);
-      text(T('来了'), 60, y + 114, 28, DIM, { bold: true });
-      text(n(w.in), 58, y + 196, 84, BLUE, { bold: true, max: 240 });
-      text(T('走了'), 320, y + 114, 28, DIM, { bold: true });
-      text(n(w.out), 318, y + 196, 84, RED, { bold: true, max: 240 });
-      if (w.top) {
-        text(T('最常串门'), 644, y + 114, 26, DIM, { bold: true });
-        text(T('回我最多：{who}，{n} 次', { who: whoOf(w.top.u), n: w.top.n }), 644, y + 166, 30, INK, { bold: true, max: 490 });
-      } else {
-        text(T('近 7 天暂无回复记录'), 644, y + 152, 26, DIM, { max: 490 });
-      }
-      y += heights.week;
-    } else if (k === 'month' && m) {
-      secHead(y, T('{m} 月往来账', { m: m.month }), `${date(m.from)} – ${date(now)}`);
-      box(RED, 594, y + 74, 4, 196); box(RED, 602, y + 74, 4, 196);
-      text(T('来了'), 60, y + 112, 26, DIM, { bold: true });
-      text(n(m.in), 58, y + 180, 68, BLUE, { bold: true, max: 230 });
-      text(T('走了'), 316, y + 112, 26, DIM, { bold: true });
-      text(n(m.out), 314, y + 180, 68, RED, { bold: true, max: 230 });
-      text(T('本月净增'), 60, y + 226, 24, DIM, { bold: true });
-      text(plus(m.net), 60, y + 270, 44, m.net >= 0 ? BLUE : RED, { bold: true, max: 460 });
-      text(T('最常串门'), 644, y + 112, 26, INK, { bold: true });
-      if (m.tops.length) {
-        m.tops.forEach((item, i) => {
-          text(`${i + 1}. ${whoOf(item.u)}`, 644, y + 154 + i * 38, 25, INK, { bold: i === 0, max: 360 });
-          text(T('{n} 次', { n: item.n }), 1140, y + 154 + i * 38, 24, BLUE, { bold: true, align: 'right', max: 120 });
-        });
-      } else {
-        text(T('本月还没记到回复记录'), 644, y + 156, 24, DIM, { max: 480 });
-      }
-      text(T('本月回头客：{n} 人', { n: m.bounced }), 644, y + 270, 24, DIM, { max: 480 });
-      y += heights.month;
-    }
-  }
-
-  // 底栏收口
-  box(RULE, 0, y, 1200, 2);
-  if (!maskFans && state.counts) text(T('现在 {n} 粉丝', { n: n(state.counts.followers) }), 60, y + 58, 28, INK, { bold: true, max: 520 });
-  if (icon.naturalWidth) c.drawImage(icon, 906, y + 26, 44, 44);
-  text(T('往来簿 for X'), 1140, y + 58, 28, DIM, { align: 'right', max: 220 });
+  const footer = printFooter(!maskMe && me?.handle, maskFans ? null : state.counts?.followers);
+  Reports.printReport(cv, sections.map((k) => blocks[k]()), footer, { title: T('我的 X 往来'), side: R.dayOf(now) });
   cv.ariaLabel = T('往来簿分享图，包含 {n} 项内容', { n: sections.length });
 }
 
 // 互关纪念卡
 async function openCard(id) {
   const replies = await db.repliesFrom(me?.viewerId || '', id).catch(() => []);
-  await iconReady;
   const info = S.cardInfo(state, id, replies.length, Date.now());
   if (!info) return;
   cardTarget = info.u.handle;
   const head = info.milestone?.years ? T('互关满 {n} 年', { n: info.milestone.years }) : info.milestone?.days ? T('互关满 {n} 天', { n: info.milestone.days }) : T('互关纪念卡');
-  const { box, text } = paper('cardImg', head, date(Date.now()));
-  box(RED, 60, 152, 1080, 3); box(RED, 60, 160, 1080, 3);
   const pair = `${me?.handle ? '@' + me.handle : T('我')}  ×  @${info.u.handle}`;
-  text(pair, 60, 236, 40, INK, { bold: true, max: 1080 });
-  text(info.u.name, 60, 284, 28, '#6A35B0', { bold: true, max: 800 });
   const big = info.milestone?.years ? T('{n} 年', { n: info.milestone.years }) : T('第 {n} 天', { n: info.days });
-  text(big, 60, 434, 136, BLUE, { bold: true, max: 660 });
   const sub = info.exact ? T('自 {d} 起相识于往来簿', { d: date(info.startAt) }) : T('{d} 前就已相识', { d: date(info.startAt) });
-  text(sub, 60, 490, 28, DIM, { max: 760 });
-  box(RULE, 0, 518, 1200, 2);
-  if (info.replies) text(T('记到 TA 回复过你 {n} 次', { n: info.replies }), 60, 582, 30, INK, { bold: true, max: 760 });
-  else text(T('山高水长，常来常往'), 60, 582, 30, INK, { max: 760 });
+  const note = info.replies ? T('记到 TA 回复过你 {n} 次', { n: info.replies }) : T('山高水长，常来常往');
+  Reports.anniversary($('cardImg'), { head, pair, big, sub, note, name: info.u.name, date: date(Date.now()) });
   $('cardImg').ariaLabel = `${head}${T('，')}${pair}${T('，')}${big}`;
   const d = $('cardDlg');
   if (!d.open) d.showModal();
@@ -1353,6 +1171,9 @@ function download(blob, name) {
 
 // ---------- 设置 ----------
 function renderSettings() {
+  $('joined').max = R.dayOf(Date.now());
+  $('joined').disabled = !me;
+  $('joined').value = state.joined ? R.dayOf(state.joined) : '';
   const kept = Object.keys(state.keep).map((id) => state.users[id]).filter(Boolean);
   $('kept').replaceChildren(...kept.map((u) => el('li', { className: 'row' }, el('button', { type: 'button', className: 'who', onclick: () => openPerson(u.id) }, el('span', {}, nameOf(u), el('small', { textContent: '@' + u.handle }))), el('button', { type: 'button', textContent: T('移出'), ariaLabel: T('移出 {name}', { name: u.name }), disabled: busy, onclick: () => toggleKeep(u.id) }))));
   if (!kept.length) $('kept').append(el('li', { className: 'empty', textContent: T('还没有。在个人页点「批量取关时跳过」，就会加到这里。') }));
@@ -1362,7 +1183,12 @@ function renderSettings() {
   renderMediaDir();
 }
 
-const RENDER = { consent() {}, today: renderToday, roster: renderRoster, person: renderPerson, stats: renderStats, hot: renderHot, settings: renderSettings };
+function renderExtra() {
+  const context = { me, state, en: locale() === 'en-US' };
+  if (view === 'trail') return renderTrail(context);
+  renderSocial({ ...context, openPerson, copyImage, download, blobOf });
+}
+const RENDER = { trail: renderExtra, social: renderExtra, consent() {}, today: renderToday, roster: renderRoster, person: renderPerson, stats: renderStats, hot: renderHot, settings: renderSettings };
 const render = () => { RENDER[view](); renderIdle(); };
 
 // ---------- 语言 ----------
@@ -1381,10 +1207,11 @@ function useLang(setting) {
 }
 
 // ---------- 事件 ----------
+for (const b of $('subviews').children) b.onclick = () => go(b.dataset.target, true);
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
   if (!busy) say('');
   // 每次从别的页进名册，筛选都从「全部」开始
-  if (b.dataset.go === 'roster' && !busy && view !== 'roster' && !(view === 'person' && from === 'roster') && ($('blue').value || $('age').value || $('kind').value)) { $('blue').value = $('age').value = $('kind').value = ''; picked.clear(); }
+  if (b.dataset.go === 'roster' && !busy && view !== 'roster' && !(view === 'person' && from === 'roster') && ($('blue').value || $('age').value || $('kind').value || $('tagFilter').value)) { $('tagFilter').value = $('blue').value = $('age').value = $('kind').value = ''; picked.clear(); }
   go(b.dataset.go, true);
 };
 $('agree').onclick = async () => { await store.set({ consent: Date.now() }); say(''); };
@@ -1406,7 +1233,7 @@ $('scan').onclick = async () => {
 $('scanFull').onclick = () => scan();
 $('stop').onclick = () => { $('progressText').textContent = T('正在停止…'); stopWork?.(); };
 const refilter = () => { shown = 100; if (!busy) picked.clear(); render(); };
-for (const id of ['q', 'blue', 'kind', 'sort', 'age']) $(id).oninput = refilter;
+for (const id of ['q', 'blue', 'kind', 'sort', 'age', 'tagFilter']) $(id).oninput = refilter;
 $('morePeople').onclick = () => { shown += 100; render(); };
 
 $('cap').onchange = async () => {
@@ -1444,17 +1271,65 @@ $('csv').onclick = () => {
   const rows = current().map((u) => [u.handle, u.name, T(u.blue ? '是' : '否'), u.followers, u.following, u.bio, state.notes[u.id], `https://x.com/${u.handle}`]);
   download(new Blob([R.toCsv([['用户名', '昵称', '蓝V', '粉丝', '正在关注', '简介', '备注', '主页'].map((x) => T(x)), ...rows])], { type: 'text/csv' }), `${T('往来簿')}-${T(GROUPS[group])}-${R.dayOf(Date.now())}.csv`);
 };
+$('pTags').oninput = () => {
+  const names = R.cleanTags($('pTags').value.split(/[,，、]/));
+  if (names.length) state.tags[person] = names;
+  else delete state.tags[person];
+  if (me) save();
+};
+$('pTags').onchange = () => { $('pTags').value = (state.tags[person] || []).join(T('、')); };
+$('pStar').onchange = () => {
+  if ($('pStar').checked) state.starred[person] = Date.now();
+  else delete state.starred[person];
+  if (me) save();
+};
+$('protectTag').onclick = async () => {
+  const filter = $('tagFilter').value;
+  if (!me || busy || !filter) return;
+  const ids = Object.keys(state.users).filter((id) => tagged(id, filter));
+  for (const id of ids) state.keep[id] = true;
+  picked.clear();
+  await save();
+  say(T('已保护组内 {n} 人', { n: ids.length }));
+  render();
+};
+$('readTag').onclick = () => {
+  tagOptions($('hTag'));
+  $('hTag').value = $('tagFilter').value;
+  $('hSize').value = '0';
+  $('hReply').value = '';
+  $('hHours').value = '168';
+  $('hSort').value = 'recent';
+  go('hot', true);
+};
 $('pNote').oninput = () => {
   const v = $('pNote').value;
   if (v.trim()) state.notes[person] = v;
   else delete state.notes[person];
   if (me) save();
 };
-for (const id of ['hSize', 'hHours', 'hSort', 'hReply']) $(id).oninput = renderHot;
+for (const id of ['hTag', 'hSize', 'hHours', 'hSort', 'hReply']) $(id).oninput = renderHot;
 $('hListGo').onclick = refreshList;
 $('analyticsZh').onchange = (e) => store.set({ analyticsZh: e.target.checked });
 $('replyCtx').onchange = (e) => store.set({ replyCtx: e.target.checked });
 $('followBtn').onchange = (e) => store.set({ followBtn: e.target.checked });
+const extraOptions = ['showDays', 'showReplies', 'showTags', 'profileBond', 'postcardBtn'];
+for (const key of extraOptions) $(key).onchange = async () => {
+  const input = $(key);
+  if (key === 'postcardBtn' && input.checked) {
+    const granted = await chrome.permissions.request({ origins: ['https://pbs.twimg.com/*'] }).catch(() => false);
+    if (!granted) {
+      input.checked = false;
+      return say(T('需要允许访问 X 图片服务器才能制作截图和复制原图'), true);
+    }
+  }
+  await store.set({ [key]: input.checked });
+};
+$('joined').onchange = () => {
+  if (!me || !$('joined').validity.valid) return renderSettings();
+  state.joined = $('joined').value ? Date.parse($('joined').value + 'T12:00') : null;
+  save();
+};
 async function renderMediaDir() {
   const askEach = $('mediaSaveAs').value === '1';
   $('mediaDirRow').hidden = askEach;
@@ -1536,7 +1411,7 @@ $('cardSave').onclick = async () => download(await blobOf('cardImg'), `${T('往�
 let wide = innerWidth;
 addEventListener('resize', () => { if (view === 'stats' && innerWidth !== wide) renderCurve(); wide = innerWidth; });
 $('backup').onclick = async () => {
-  const data = B.make(await store.get(), await db.allPosts(), await db.allReplies(), Date.now());
+  const data = B.make(await store.get(), await db.allPosts(), await db.allReplies(), Date.now(), await db.allSent());
   if (!Object.keys(data.accounts).length) return say(T('还没有数据可以备份，先扫描一次'), true);
   download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `${T('往来簿')}-${T('备份')}-${R.dayOf(Date.now())}.json`);
   say(T('备份已下载'));
@@ -1550,9 +1425,10 @@ $('file').onchange = async () => {
   const d = B.read(await f.text());
   if (!d) return say(T('这不是往来簿的备份文件，或者文件坏了'), true);
   const who = Object.keys(d.accounts).length;
-  if (!(await confirmBox(T('从备份恢复？'), T('备份时间 {t}，有 {n} 个账号的记录。这些账号现在的名单、来往记录和备注会被备份替换，刷到的帖子会合并。', { t: when(d.at), n: who }), T('恢复'))) || busy) return;
-  await store.set({ ...d.settings, ...Object.fromEntries(Object.entries(d.accounts).map(([id, s]) => ['state_' + id, s])) });
-  await db.restore(d.posts, d.replies);
+  if (!(await confirmBox(T('从备份恢复？'), T('备份时间 {t}，有 {n} 个账号的记录。这些账号现在的名单、来往记录、备注和备份中包含的足迹会被替换，刷到的帖子会合并。', { t: when(d.at), n: who }), T('恢复'))) || busy) return;
+  const trails = Object.fromEntries(Object.entries(d.trails).map(([id, data]) => ['wlbTrail:' + id, data]));
+  await store.set({ ...trails, ...d.settings, ...Object.fromEntries(Object.entries(d.accounts).map(([id, s]) => ['state_' + id, s])) });
+  await db.restore(d.posts, d.replies, d.sent);
   if (d.settings.caps) caps = d.settings.caps;
   chosen = null;
   picked.clear();
@@ -1600,6 +1476,7 @@ store.onChanged.addListener((c) => {
   if (c.analyticsZh) $('analyticsZh').checked = !!c.analyticsZh.newValue;
   if (c.replyCtx) $('replyCtx').checked = !!c.replyCtx.newValue;
   if (c.followBtn) $('followBtn').checked = !!c.followBtn.newValue;
+  for (const key of extraOptions) if (c[key]) $(key).checked = !!c[key].newValue;
   if (c.mediaBtn) $('mediaBtn').checked = !!c.mediaBtn.newValue;
   if (c.mediaSaveAs) { $('mediaSaveAs').value = c.mediaSaveAs.newValue ? '1' : '0'; renderMediaDir(); }
   if (c.idleDays) $('idleDays').value = idleDays = c.idleDays.newValue ?? 7;
@@ -1611,11 +1488,21 @@ store.onChanged.addListener((c) => {
   if (me && c[coolKey()]) { coolUntil = c[coolKey()].newValue || 0; if (view === 'roster') renderBatch(); }
 });
 
+// X 站内切换个人主页时不会重新加载标签页。
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (sender.origin !== 'https://x.com' || msg?.type !== 'registration' || !agreed || !me || me.viewerId !== msg.id || state.joined) return;
+  if (!Number.isSafeInteger(msg.createdAt) || msg.createdAt < Date.UTC(2006, 0) || msg.createdAt > Date.now()) return;
+  state.joined = msg.createdAt;
+  save();
+  if (view === 'today' || view === 'settings') render();
+});
+
 chrome.tabs.onActivated.addListener(connect);
 chrome.tabs.onUpdated.addListener((_, c, t) => c.status === 'complete' && t.url?.startsWith('https://x.com/') && connect());
 chrome.tabs.onRemoved.addListener(connect);
 db.prune().catch(console.error);
-const saved = await store.get(['caps', 'cool', 'scanCool', 'consent', 'lang', 'analyticsZh', 'replyCtx', 'idleDays', 'followBtn', 'mediaBtn', 'mediaSaveAs']);
+const saved = await store.get([...extraOptions, 'caps', 'cool', 'scanCool', 'consent', 'lang', 'analyticsZh', 'replyCtx', 'idleDays', 'followBtn', 'mediaBtn', 'mediaSaveAs']);
+for (const key of extraOptions) $(key).checked = !!saved[key];
 agreed = !!saved.consent;
 useLang(saved.lang);
 document.body.hidden = false;

@@ -1,0 +1,21 @@
+#trail .block { align-items: stretch; }
+#trail .check { padding: 0; }
+#trail details summary { color: var(--in); cursor: pointer; }
+#trail details[open] summary, #trail details .check { margin-bottom: 8px; }
+#trail .trail-status { color: var(--fans); font-size: 13px; }
+#trail .trail-status:empty { display: none; }
+#trail select, #trail input:not([type=checkbox]) { min-width: 0; min-height: 40px; padding: 6px 8px; }
+#trail select { flex: 1 1 auto; }
+#trail input[type=date] { font: inherit; border: 1px solid var(--edge); border-radius: 4px; background: var(--sheet); color: var(--ink); }
+#trail .hot a { color: var(--in); font-weight: 600; text-decoration: none; }
+#trail .hot a:hover { text-decoration: underline; }
+#trail .hot small { display: block; margin: 2px 0 6px; }
+#trail .hot p { white-space: pre-line; color: var(--ink); }
+#trail .hot .btns { margin-top: 10px; align-items: center; gap: 6px; }
+#trail .hot button { min-height: 34px; padding: 0 9px; font-size: 13px; }
+#trail .hot button[aria-pressed=true] { color: var(--in); border-color: currentColor; }
+#trail .hot button:last-of-type { border-color: transparent; color: var(--dim); }
+@media (max-width: 359px) {
+  #trail .block, #trail .hot { padding-inline: 12px; }
+  #trail .block.btns button { padding-inline: 8px; }
+}

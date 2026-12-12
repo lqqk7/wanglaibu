@@ -5,6 +5,8 @@
   <meta name="color-scheme" content="light dark">
   <title>往来簿</title>
   <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="social.css">
+  <link rel="stylesheet" href="trail.css">
   <script type="module" src="panel.js"></script>
 </head>
 <body hidden>
@@ -19,14 +21,14 @@
       <header class="person"><h1 tabindex="-1">使用条款与数据说明</h1></header>
       <h2 class="band">数据范围</h2>
       <div class="block">
-        <p><strong>你的 X 账号：</strong>账号编号、用户名、关注数和粉丝数。</p>
+        <p><strong>你的 X 账号：</strong>账号编号、用户名、注册日期、关注数和粉丝数。</p>
         <p><strong>关注和粉丝名单：</strong>对方的用户名、昵称、头像地址、简介、粉丝数和发帖数等公开资料，你们谁关注了谁，以及对方改过昵称或用户名的记录。</p>
         <p><strong>来往记录：</strong>谁来了、谁走了，你在这里点的关注和取关，还有你写的备注。</p>
         <p><strong>每日数据：</strong>你每天的发帖、回复、曝光、涨粉和有效曝光。在「统计」里点「更新数据」才读。</p>
-        <p><strong>刷到的帖子和收到的回复：</strong>默认不记，在「在火」里打开才记。</p>
+        <p><strong>刷到的帖子和收到的回复：</strong>默认关闭。开启记录后用于热度和互动分析。足迹需另外开启，会保存浏览时间、正文摘录和阅读位置。</p>
       </div>
       <h2 class="band">数据用途</h2>
-      <div class="block"><p>只用来显示名单、关注变化、来往经过、每日数据、帖子热度、回复上下文和帖子上的关注关系。扫描、更新数据、翻列表、关注和取关（包括你开启的睡眠挂机），以及在通知页补回复上下文时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。</p></div>
+      <div class="block"><p>用于名册分组、往来与留存分析、周年提醒、每日数据、帖子热度、足迹、回复上下文和关系标签。显示推友头像、制作截图或复制原图时会从 X 图片服务器读取图片。扫描、更新数据、翻列表、关注和取关（包括你开启的睡眠挂机），以及在通知页补回复上下文时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。</p></div>
       <h2 class="band">数据存放</h2>
       <div class="block"><p>数据只存在你的本地浏览器，不传给开发者，也不给第三方。在设置里点「清空本机数据」，会全部删除并撤回同意。</p></div>
       <h2 class="band">使用风险</h2>
@@ -34,6 +36,12 @@
       <div class="block"><button type="button" id="agree" class="solid">同意并开始使用</button><p class="dim">不同意就关掉侧边栏，往来簿不会读取你的 X 数据。</p></div>
     </section>
 
+    <div id="subviews" hidden>
+      <button data-target="stats">统计</button><button data-target="social">推友</button>
+      <button data-target="hot">在火</button><button data-target="trail">足迹</button>
+    </div>
+    <section id="view-social" hidden><div id="social"></div></section>
+    <section id="view-trail" hidden><div id="trail"></div></section>
     <section id="view-today">
       <header class="top">
         <div><h1 tabindex="-1">往来簿</h1><p id="account" class="dim">正在连接 X…</p></div>
@@ -50,8 +58,12 @@
         <input type="search" id="q" placeholder="搜昵称或用户名" aria-label="搜昵称或用户名">
         <select id="blue" aria-label="蓝 V 筛选"><option value="">全部</option><option value="yes">蓝 V</option><option value="no">非蓝 V</option></select>
         <select id="kind" aria-label="账号状态"><option value="">全部状态</option><option value="active">常来往</option><option value="ghost">僵尸或异常号</option></select>
+        <select id="tagFilter" aria-label="按分组筛选" hidden></select>
         <select id="age" aria-label="关注多久" hidden><option value="">不限时长</option><option value="3">满 3 天</option><option value="7">满 7 天</option><option value="14">满 14 天</option><option value="30">满 30 天</option></select>
         <select id="sort" aria-label="排序"><option value="default">最近的在前</option><option value="oldest">最近的在后</option><option value="most">粉丝多的在前</option><option value="least">粉丝少的在前</option></select>
+      </div>
+      <div id="tagOps" hidden>
+        <button id="protectTag">保护整组</button><button id="readTag">看分组帖子</button>
       </div>
       <p id="note" class="dim pad"></p>
       <ul id="people" class="sheet"></ul>
@@ -66,6 +78,13 @@
     <section id="view-person" hidden>
       <header class="person"><button type="button" id="back" class="back">← 返回</button><h1 tabindex="-1" id="pName"></h1><p id="pMeta" class="dim"></p><p id="pSay"></p></header>
       <h2 class="band">来往经过</h2>
+      <div id="bond"></div>
+      <div class="block tag-editor">
+        <label for="pTags">分组</label>
+        <input type="text" id="pTags" maxlength="310" placeholder="例如 同行、朋友、客户" aria-describedby="tagHelp">
+        <small id="tagHelp" class="dim">用逗号或顿号分隔，最多 12 组，每组 24 个字。</small>
+        <label class="check"><input id="pStar" type="checkbox"> 特别关注，改名或取消互关时单独提醒</label>
+      </div>
       <ol id="pLog" class="sheet"></ol>
       <div class="block"><label for="pNote">备注，只有你看得到</label><textarea id="pNote" rows="3" maxlength="500"></textarea></div>
       <div class="block btns" id="pActs"></div>
@@ -131,9 +150,10 @@
         <p id="hListNote" class="dim">在 X 上建一个列表，放进你想盯的号，把链接贴在这里。点「翻一遍」会打开这个列表往下翻，最多十几屏，翻到一周前就停，读完回到原来的页面。</p>
       </div>
       <div class="filters">
+        <select id="hTag" aria-label="按分组筛选" hidden></select>
         <select id="hSize" aria-label="作者粉丝数"><option value="0">所有账号</option><option value="like">和我差不多大的号</option></select>
         <select id="hHours" aria-label="时间"><option value="24">24 小时内</option><option value="72">3 天内</option><option value="168">7 天内</option></select>
-        <select id="hSort" aria-label="排序"><option value="views">曝光最高</option><option value="bookmarks">收藏最多</option><option value="speed">涨得最快</option><option value="breakout">比平时火</option></select>
+        <select id="hSort" aria-label="排序"><option value="views">曝光最高</option><option value="recent">最新发布</option><option value="bookmarks">收藏最多</option><option value="speed">涨得最快</option><option value="breakout">比平时火</option></select>
         <select id="hReply" aria-label="回复"><option value="">回没回过都看</option><option value="no">我还没回复的</option></select>
       </div>
       <ul id="hotList" class="sheet"></ul>
@@ -158,7 +178,21 @@
       <div class="card">
         <h2><span class="ico" aria-hidden="true">🏠</span>主页和帖子页</h2>
         <label class="check"><input type="checkbox" id="followBtn" aria-describedby="followBtnNote"> 在主页时间线、帖子页和评论右上角显示关注按钮</label>
+        <label class="check"><input type="checkbox" id="showDays"> 显示互关天数</label>
+        <label class="check"><input type="checkbox" id="showReplies"> 显示对方回复次数</label>
+        <label class="check"><input type="checkbox" id="showTags"> 显示分组和特别关注</label>
+        <label class="check"><input type="checkbox" id="profileBond"> 在 X 个人主页显示缘分记录</label>
         <ul id="followBtnNote" class="pts note"><li>没关注显示「关注」，对方关注了你显示「回关」，点一下就关注。</li><li>你关注了对方：没回关显示「已关注」，互相关注显示「已互关」，只显示不能点。</li><li>你写过备注、曾取关过你或改过名的人，会在帖子上方顺手标出来，点备注能直接修改。</li><li>关系来自 X 页面自己加载的数据，不额外请求。关注计入每 15 分钟 15 次的限速，会记进名册。</li><li>打开后新加载的帖子才有按钮，往下刷一刷就出来。</li></ul>
+      </div>
+      <div class="card">
+        <h2>帖子截图</h2>
+        <label class="check"><input type="checkbox" id="postcardBtn"> 美化截图和复制原图</label>
+        <p class="note">开启时申请访问 pbs.twimg.com，用于读取头像和原图。图片在本机处理。</p>
+      </div>
+      <div class="card">
+        <h2>账号生日</h2>
+        <label class="field">X 注册日期 <input type="date" id="joined"></label>
+        <p class="note">打开自己的 X 主页可自动识别，也可以手动填写。周年当天在「今日」提醒。</p>
       </div>
       <div class="card">
         <h2><span class="ico" aria-hidden="true">📥</span>帖子媒体保存</h2>

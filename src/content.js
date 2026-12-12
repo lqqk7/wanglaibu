@@ -8,10 +8,11 @@
 
   async function syncAllow() {
     if (gone()) return;
-    const { consent, capture, replyCtx, followBtn, mediaBtn } = await chrome.storage.local.get(['consent', 'capture', 'replyCtx', 'followBtn', 'mediaBtn']);
-    toPage({ type: 'allow', agreed: !!consent, capture: !!capture, ctx: !!replyCtx, follow: !!followBtn, media: !!mediaBtn });
+    const { consent, capture, replyCtx, followBtn, mediaBtn, showTags, showDays, showReplies, profileBond } =
+      await chrome.storage.local.get(['consent', 'capture', 'replyCtx', 'followBtn', 'mediaBtn', 'showTags', 'showDays', 'showReplies', 'profileBond']);
+    toPage({ type: 'allow', agreed: !!consent, capture: !!capture, ctx: !!replyCtx, follow: !!(followBtn || showTags || showDays || showReplies || profileBond), media: !!mediaBtn });
   }
-  chrome.storage.onChanged.addListener((c, area) => area === 'local' && (c.consent || c.capture || c.replyCtx || c.followBtn || c.mediaBtn) && syncAllow());
+  chrome.storage.onChanged.addListener((c, area) => area === 'local' && (c.consent || c.capture || c.replyCtx || c.followBtn || c.mediaBtn || c.showDays || c.showTags || c.showReplies || c.profileBond) && syncAllow());
 
   // 每个指令一条连接；面板关掉，连接断开，扫描随之停止
   chrome.runtime.onConnect.addListener((port) => {
@@ -26,6 +27,9 @@
     const d = e.data;
     if (e.source !== window || d?.from !== 'wanglaibu-page' || gone()) return;
     if (d.type === 'ready') syncAllow();
+    else if (d.type === 'registration') {
+      chrome.runtime.sendMessage({ type: 'registration', id: d.id, createdAt: d.createdAt }).catch(() => {});
+    }
     else if (d.type === 'posts') chrome.runtime.sendMessage({ type: 'posts', posts: d.posts }).catch(() => {});
     else ports.get(d.reqId)?.postMessage(d);
   });

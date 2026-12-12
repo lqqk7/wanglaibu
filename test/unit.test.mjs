@@ -193,7 +193,7 @@ test('英文：界面里每一句中文都有英文，占位符对得上', async
   const read = (f) => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
   const han = /[\u4e00-\u9fff]/;
   const used = new Set();
-  for (const f of ['panel.js', 'page.js']) {
+  for (const f of ['panel.js', 'page.js', 'lib/print.js', 'lib/reports.js']) {
     const code = read(f).replace(/\/\*.*?\*\//g, '').replace(/(^|\s)\/\/ .*$/gm, '');
     for (const m of code.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) if (han.test(m[1])) used.add(m[1]);
     assert.doesNotMatch(code.replace(/'(?:[^'\\\n]|\\.)*'/g, ''), han, f + ' 有没走词典的中文');
@@ -705,4 +705,41 @@ test('后台批量下载：超过 10 张图支持 ZIP 打包成单个文件，�
   } finally {
     globalThis.chrome = prevChrome;
   }
+});
+
+test('特别关注按设置时间提醒，待确认、过期和自己取消的互关均不提醒', () => {
+  const now = new Date(2026, 11, 12, 12).getTime();
+  const day = 864e5;
+  const s = R.emptyState();
+  for (const id of ['1', '2', '3', '4', '5']) {
+    s.users[id] = U(id, { iFollow: id !== '3' });
+    s.starred[id] = now - 9 * day;
+    s.lost[id] = { at: now - day, confirmed: id !== '2' };
+  }
+  s.lost['4'].at = now - 8 * day;
+  s.starred['5'] = now;
+  s.renames['3'] = [{ at: now - 1 }];
+  assert.deepEqual(R.watchChanges(s, now).map((e) => [e.u.id, e.type]), [['3', 'rename'], ['1', 'lost']]);
+  assert.equal(R.accountBirthday(new Date(2024, 11, 12, 22).getTime(), now), 2);
+  assert.equal(R.accountBirthday(now, now), 0);
+  assert.equal(R.accountBirthday(null, now), 0);
+});
+
+test('分组、足迹、双向回复和注册日期在备份中按账号还原，足迹需重新开启', () => {
+  const now = Date.now();
+  const state = { ...R.emptyState(), joined: now, tags: { 8: [' 同行 ', '同行', 'Friends', 123] }, starred: { 8: now } };
+  const item = { id: '12', handle: 'friend', text: 'hello', seenAt: now, saved: true };
+  const saved = { state_9: state, 'wlbTrail:9': { enabled: true, items: [item] }, 'wlbTrail:10': { items: [item] } };
+  const post = { id: '14', uid: '9', handle: 'me', viewerId: '9', postedAt: now, seenAt: now, replyTo: '8' };
+  const sent = { id: '14', uid: '8', me: '9', at: now, direction: 'out' };
+  const restored = B.read(JSON.stringify(B.make(saved, [post], [], now, [sent])));
+  assert.equal(restored.accounts['9'].joined, now);
+  assert.deepEqual(restored.accounts['9'].tags['8'], ['同行', 'Friends']);
+  assert.equal(restored.accounts['9'].starred['8'], now);
+  assert.equal(restored.trails['9'].enabled, false);
+  assert.equal(restored.trails['10'].items[0].saved, true);
+  assert.deepEqual(restored.sent, [sent]);
+  assert.equal(restored.posts[0].replyTo, '8');
+  assert.equal(restored.posts[0].viewerId, '9');
+  assert.deepEqual(B.read('{"app":"wanglaibu","version":1,"accounts":{"9":{}}}').trails, {});
 });
