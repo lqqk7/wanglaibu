@@ -60,6 +60,31 @@ Store updates go through review and may arrive a few days after a GitHub release
 | Hot | Tracks posts you have seen and estimates whether they are still rising. Can read an X list you choose, rank posts above their author’s usual views (“Above usual”), and show only posts you have not replied to. Off by default, and not a ranking of all of X |
 | Settings | Display language, Chinese text for X Analytics, a follow button on home timeline posts, post pages and replies (Follow, Follow back, Following or Mutual, plus local notes, past unfollows and previous names, off by default), Save post media (per-media Save buttons for X original photos/GIFs/videos, one-click ZIP batch download for multi-media posts via optional downloads permission, plus yt-dlp copy for external video links, off by default), Sleep mode, reply context on Notifications (shows which post each reply answers, off by default), skip list, scan and batch cooldowns, backup and restore, clear local data |
 
+### New in 0.2.6
+
+These screenshots use sample accounts, posts and numbers. Select an image to view it at full size.
+
+| Connection radar and closest contacts | Daily report and weekly summary |
+| --- | --- |
+| ![Connection radar and closest contacts](store/en/10-radar.png) | ![Daily report and weekly summary](store/en/11-stats.png) |
+
+| Groups and starred contacts | Reading history and posts saved for later |
+| --- | --- |
+| ![Groups and starred contacts](store/en/12-groups.png) | ![Reading history and posts saved for later](store/en/13-history.png) |
+
+| Monthly reply views and year in review | Post cards with quoted posts |
+| --- | --- |
+| ![Monthly reply views and year in review](store/en/14-reports.png) | ![Post cards with quoted posts](store/en/15-postcard.png) |
+
+- **Share images**. [Daily report](store/en/reports/daily.png), [Heatmap](store/en/reports/heatmap.png), [Weekly summary](store/en/reports/week.png), [Monthly ledger](store/en/reports/month.png), [Combined report](store/en/reports/combined.png), [Mutual card](store/en/reports/mutual.png), [Connection radar](store/en/reports/radar.png), [Contact ranking](store/en/reports/ranking.png), [Monthly replies](store/en/reports/replies.png) and [Year in review](store/en/reports/year.png). Weekly bars show daily follows and departures. The reply chart groups observed views by the date each reply was posted. Masking options apply only to the monthly ledger or combined report where selected. Check the image before sharing.
+- **Stats → Connections** shows your closest contacts, an interactive radar, people you lost touch with and repeat departures and returns. Scores use replies, exchanges, active days and mutual follow duration. Radar settings are saved per account. The radar and shared image include all eligible contacts by default. Enter a positive number to show the top contacts or clear the field to show everyone. Scroll to explore larger radars. Choose all history or the last 1–365 days including today. With a date filter, only contacts with replies in that period qualify and mutual duration points are capped to that window. Copy or download a PNG with the period, avatars and handles. Open a contact to see the first recorded reply and follow order when known.
+- **Followers, Replies and Year** show audience composition, departures within 24 hours, retention and reply views. The first conclusive full scan at least seven days after a new follow checks continuous retention. Pending cases are excluded. Share the ranking, monthly reply card or year in review. Reports cover local history, including up to 5,000 relationship events. Views use the latest local observation of posts published in the past 30 days.
+- **People → Details** accepts comma-separated groups. Filter by group, protect a whole group or review its posts recorded over the past week. The Peers tag counts toward the audience breakdown. Star contacts to flag name changes and confirmed lost mutuals in Today for seven days.
+- **Hot → History** requires a per-account opt-in that also enables Hot recording. History records a post after at least 45% of it (or the viewport for tall posts) is visible for about 0.65 seconds. Search excerpts by keyword, author, date or type. Save posts, mark them for later replies, delete entries, dim repeats, highlight keywords and resume reading. Up to 2,000 ordinary entries last 30 days. Saved and Later keep up to 500 entries together until removed. Excerpts contain up to 800 characters. To stop Hot recording too, turn it off in Hot.
+- **Settings** has separate controls for mutual duration, reply counts, groups and profile history. Set your join date for anniversary reminders. Post cards request access to X images. Copy original photos or export PNG cards with optional context, quotes, privacy controls, backgrounds and aspect ratios. Expand long posts first. Videos appear as text labels.
+
+### Other screenshots
+
 | People | Batch actions |
 | --- | --- |
 | ![People](store/en/2-roster.png) | ![Batch actions](store/en/3-batch.png) |
@@ -68,24 +93,11 @@ Store updates go through review and may arrive a few days after a GitHub release
 | --- | --- |
 | ![Person](store/en/4-person.png) | ![Hot](store/en/5-hot.png) |
 
-| Follower count | Weekly summary |
+| Follower count | Reply context |
 | --- | --- |
-| ![Follower count](store/en/6-stats.png) | ![Weekly summary](store/en/7-week.png) |
-
-| Daily numbers | Reply context |
-| --- | --- |
-| ![Daily numbers](store/en/8-daily.png) | ![Reply context on Notifications](store/en/9-reply.png) |
+| ![Follower count](store/en/6-stats.png) | ![Reply context on Notifications](store/en/9-reply.png) |
 
 Accounts, posts and numbers in the screenshots are samples.
-
-### New in 0.2.6
-
-- **Share images**. The daily report, heatmap, weekly summary, monthly ledger, combined report, mutual card, radar, contact ranking, monthly replies and year in review have new layouts. Weekly bars show daily follows and departures. The reply chart groups observed views by the date each reply was posted. Masking options apply only to the monthly ledger or combined report where selected. Check the image before sharing.
-- **Stats → Connections** shows your closest contacts, an interactive radar, people you lost touch with and repeat departures and returns. Scores use replies, exchanges, active days and mutual follow duration. Radar settings are saved per account. The radar and shared image include all eligible contacts by default. Enter a positive number to show the top contacts or clear the field to show everyone. Scroll to explore larger radars. Choose all history or the last 1–365 days including today. With a date filter, only contacts with replies in that period qualify and mutual duration points are capped to that window. Copy or download a PNG with the period, avatars and handles. Open a contact to see the first recorded reply and follow order when known.
-- **Followers, Replies and Year** show audience composition, departures within 24 hours, retention and reply views. The first conclusive full scan at least seven days after a new follow checks continuous retention. Pending cases are excluded. Share the ranking, monthly reply card or year in review. Reports cover local history, including up to 5,000 relationship events. Views use the latest local observation of posts published in the past 30 days.
-- **People → Details** accepts comma-separated groups. Filter by group, protect a whole group or review its posts recorded over the past week. The Peers tag counts toward the audience breakdown. Star contacts to flag name changes and confirmed lost mutuals in Today for seven days.
-- **Hot → History** requires a per-account opt-in that also enables Hot recording. History records a post after at least 45% of it (or the viewport for tall posts) is visible for about 0.65 seconds. Search excerpts by keyword, author, date or type. Save posts, mark them for later replies, delete entries, dim repeats, highlight keywords and resume reading. Up to 2,000 ordinary entries last 30 days. Saved and Later keep up to 500 entries together until removed. Excerpts contain up to 800 characters. To stop Hot recording too, turn it off in Hot.
-- **Settings** has separate controls for mutual duration, reply counts, groups and profile history. Set your join date for anniversary reminders. Post cards request access to X images. Copy original photos or export PNG cards with optional context, quotes, privacy controls, backgrounds and aspect ratios. Expand long posts first. Videos appear as text labels.
 
 The interface is available in English and Simplified Chinese. It follows Chrome’s language by default and can be changed in Settings.
 
