@@ -10,7 +10,6 @@
   <a href="https://github.com/lqqk7/wanglaibu/releases"><img src="https://img.shields.io/github/downloads/lqqk7/wanglaibu/total?color=2E7D32" alt="downloads"></a>
   <img src="https://img.shields.io/badge/Chrome-123%2B-1B55C4?logo=googlechrome&logoColor=white" alt="Chrome 123+">
   <img src="https://img.shields.io/badge/Manifest-V3-646A73" alt="Manifest V3">
-  <img src="https://img.shields.io/badge/dependencies-0-8A5200?logo=javascript&logoColor=F7DF1E" alt="JavaScript, zero dependencies">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6B35B0" alt="MIT license"></a>
 </p>
 
@@ -59,6 +58,10 @@ Store updates go through review and may arrive a few days after a GitHub release
 | Stats | Daily posts, replies, views, net follows, qualified views, rate and 500K ETA countdown, with a summary as text or an image. Follower count chart and 16-week activity heatmap (shareable as an image), with who came and left on any day you pick. 7-day summary and monthly ledger images, plus a combined Share Image builder where you choose sections and privacy masks to export one image. People who left and came back, and how often |
 | Hot | Tracks posts you have seen and estimates whether they are still rising. Can read an X list you choose, rank posts above their author’s usual views (“Above usual”), and show only posts you have not replied to. Off by default, and not a ranking of all of X |
 | Settings | Display language, Chinese text for X Analytics, a follow button on home timeline posts, post pages and replies (Follow, Follow back, Following or Mutual, plus local notes, past unfollows and previous names, off by default), Save post media (per-media Save buttons for X original photos/GIFs/videos, one-click ZIP batch download for multi-media posts via optional downloads permission, plus yt-dlp copy for external video links, off by default), Sleep mode, reply context on Notifications (shows which post each reply answers, off by default), skip list, scan and batch cooldowns, backup and restore, clear local data |
+
+### GIF saving fix in 0.2.7
+
+X animations now save as looping GIFs, both individually and in ZIP archives. Videos remain MP4 files. Conversion happens locally in your browser with no new permissions.
 
 ### New in 0.2.6
 
@@ -171,7 +174,7 @@ The tool is free forever, and tips are entirely optional. This is a WeChat tip c
 
 ## Development
 
-Plain JavaScript with no runtime dependencies and no build step. Tests and tools need Node.js. End-to-end tests also need Chrome and OpenSSL.
+Plain JavaScript with [gifenc](src/lib/gifenc/LICENSE.md) 1.0.3 bundled. No build step is required. Tests and tools need Node.js. End-to-end tests also need Chrome and OpenSSL. Install FFmpeg to run the GIF and ZIP tests with `MEDIA_ONLY=1 npm run e2e`.
 
 ```bash
 npm test              # unit tests

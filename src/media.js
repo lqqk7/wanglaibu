@@ -8,7 +8,7 @@
       saving: '保存中…', packing: '打包中…', saved: '已保存', savedAll: '已保存 {n}', savedPart: '已保存 {ok}/{total}',
       packedAll: '已打包 {n}', packedPart: '已打包 {ok}/{total}', noPerm: '需授权下载', dirPerm: '需重新授权目录', failed: '失败',
       ytdlp: '复制 yt-dlp（{site}）', copyUrl: '复制链接', copiedCmd: '已复制命令', copiedUrl: '已复制链接', copyFail: '复制失败',
-      tipSave: '往来簿：保存这个原图或最高画质视频',
+      tipSave: '往来簿：保存原图、GIF 动图或最高画质视频',
       tipAll: '往来簿：将这条帖子的全部 {n} 个媒体打包成一个 ZIP 下载',
       tipYtdlp: '往来簿：复制 yt-dlp 下载命令到剪贴板，贴进终端即可下载',
       tipUrl: '往来簿：复制这条外部视频的原链接',
@@ -18,7 +18,7 @@
       saving: 'Saving…', packing: 'Zipping…', saved: 'Saved', savedAll: 'Saved {n}', savedPart: 'Saved {ok}/{total}',
       packedAll: 'Zipped {n}', packedPart: 'Zipped {ok}/{total}', noPerm: 'Enable downloads', dirPerm: 'Re-grant folder', failed: 'Failed',
       ytdlp: 'Copy yt-dlp ({site})', copyUrl: 'Copy link', copiedCmd: 'Copied', copiedUrl: 'Link copied', copyFail: 'Failed',
-      tipSave: 'Wanglaibu: save this original photo or highest-quality video',
+      tipSave: 'Wanglaibu: save the original photo, animated GIF or highest-quality video',
       tipAll: 'Wanglaibu: download all {n} media items in this post as one ZIP',
       tipYtdlp: 'Wanglaibu: copy a yt-dlp command to paste in your terminal',
       tipUrl: 'Wanglaibu: copy the external video link',
@@ -40,7 +40,7 @@
   const filenameOf = (handle, id, idx, total, ext) => {
     const h = String(handle || 'x').replace(/[^\w-]/g, '').slice(0, 30) || 'x';
     const tid = String(id || '0').replace(/\D/g, '').slice(0, 25) || '0';
-    const e = /^(jpg|jpeg|png|webp|mp4)$/.test(ext) ? ext : 'mp4';
+    const e = /^(jpg|jpeg|png|webp|gif|mp4)$/.test(ext) ? ext : 'mp4';
     return `${h}_${tid}${total > 1 ? `_${idx + 1}` : ''}.${e}`;
   };
   const zipNameOf = (handle, id) => {

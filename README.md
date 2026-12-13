@@ -10,7 +10,6 @@
   <a href="https://github.com/lqqk7/wanglaibu/releases"><img src="https://img.shields.io/github/downloads/lqqk7/wanglaibu/total?color=2E7D32" alt="downloads"></a>
   <img src="https://img.shields.io/badge/Chrome-123%2B-1B55C4?logo=googlechrome&logoColor=white" alt="Chrome 123+">
   <img src="https://img.shields.io/badge/Manifest-V3-646A73" alt="Manifest V3">
-  <img src="https://img.shields.io/badge/dependencies-0-8A5200?logo=javascript&logoColor=F7DF1E" alt="JavaScript, zero dependencies">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6B35B0" alt="MIT license"></a>
 </p>
 
@@ -59,6 +58,10 @@
 | 统计 | 每日发帖、回复、曝光、涨粉、有效曝光、转化率与 50 万有效曝光达标倒计时，可生成战报文字和图片；粉丝总数曲线与近 16 周往来热力图（支持复制或下载分享图），点选某天可查看当天的新关注和取关；最近 7 天小结图与本月往来账长图（支持用户名打码）；「拼张分享图」可自由勾选要拼入的板块和隐私打码项，一键生成单张长图；取关后又回来的人及次数 |
 | 在火 | 统计你刷到的帖子，判断热度是否还在上涨；可一键翻阅你指定的 X 列表，按“比平时火”排序，筛出你还没回复的帖子；默认关闭，不是全站榜单 |
 | 设置 | 界面语言、X 分析页汉化、关注按钮（主页时间线、帖子页和评论右上角显示关注、回关、已关注、已互关，并展示本机备注、曾取关和曾用名提示，默认关闭）、帖子媒体保存（每个媒体右上角单独保存 X 原图/GIF/视频，多图/多视频支持一键打包 ZIP 下载，外链视频复制 yt-dlp 命令，按需申请下载权限，默认关闭）、睡眠挂机、通知页回复上下文（显示每条回复回的是哪条帖子，默认关闭）、跳过名单、扫描和批量操作的冷却时间、备份与恢复、清空本机数据 |
+
+### 0.2.7 GIF 保存修复
+
+单独保存和 ZIP 打包都会把 X 动图保存为循环播放的 GIF，普通视频保留 MP4。转换在浏览器本地完成，无需新增权限。
 
 ### 0.2.6 新功能
 
@@ -173,7 +176,7 @@ X 的规则不允许批量或自动关注、取关，操作过多可能导致账
 
 ## 开发
 
-扩展使用原生 JavaScript 编写，没有运行时依赖，无需构建。测试和工具脚本需要 Node.js；端到端测试还需要本机安装 Chrome 和 OpenSSL。
+扩展使用原生 JavaScript 编写，内置 [gifenc](src/lib/gifenc/LICENSE.md) 1.0.3，无需构建。测试和工具脚本需要 Node.js，端到端测试还需要 Chrome 和 OpenSSL。运行 `MEDIA_ONLY=1 npm run e2e` 验证 GIF 和 ZIP 时还需安装 FFmpeg。
 
 ```bash
 npm test              # 单元测试

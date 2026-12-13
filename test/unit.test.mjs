@@ -541,6 +541,12 @@ test('帖子媒体保存：解析原图、最高码率视频、GIF、外链视�
       },
     },
   });
+  const gifUrl = 'https://video.twimg.com/tweet_video/loop.mp4';
+  const gifPost = post(705, user(5), { legacy: { extended_entities: { media: [
+    { type: 'animated_gif', video_info: { variants: [{ content_type: 'video/mp4', url: gifUrl }] } },
+  ] } } });
+  assert.deepEqual(parseMedia(feed([gifPost]))[0].items, [{ kind: 'gif', url: gifUrl, ext: 'gif' }]);
+  assert.equal(mediaFilename('alice', '705', 0, 1, 'gif'), 'alice_705.gif');
   const p3 = post(703, user(3, { handle: 'carol' }), {
     legacy: {
       entities: {
@@ -617,6 +623,10 @@ test('后台批量下载：超过 10 张图支持 ZIP 打包成单个文件，�
       getContexts: async () => (offscreenOpen ? [{ contextType: 'OFFSCREEN_DOCUMENT' }] : []),
       sendMessage: async (msg) => {
         offscreenMsgs.push(msg);
+        if (msg.type === 'gif-create') {
+          if (msg.files[0].base === 'broken.gif') return { ok: false, error: 'decode' };
+          return { ok: true, blobUrl: 'blob:chrome-extension://ext-test/gif-1', count: 1, total: 1, failed: 0 };
+        }
         if (msg.type === 'zip-create') {
           return { ok: true, blobUrl: 'blob:chrome-extension://ext-test/zip-1', count: msg.files.length, total: msg.files.length, failed: 0 };
         }
@@ -666,6 +676,20 @@ test('后台批量下载：超过 10 张图支持 ZIP 打包成单个文件，�
     assert.equal(rZipCancel.ok, false);
     assert.ok(offscreenMsgs.some((m) => m.type === 'zip-revoke'));
     assert.equal(offscreenOpen, false);
+
+    // 每次询问模式下，GIF 必须经转码，普通视频仍直接下载。转码失败禁止回退到 MP4。
+    failOn = null;
+    const source = 'https://video.twimg.com/tweet_video/demo.mp4';
+    assert.equal((await send([{ url: source, filename: 'broken.gif' }])).ok, false);
+    assert.equal(downloaded.length, 0);
+    assert.equal(offscreenOpen, false);
+    assert.equal((await send([{ url: source, filename: 'loop.gif' }])).ok, true);
+    assert.deepEqual(downloaded[0], { url: 'blob:chrome-extension://ext-test/gif-1', filename: 'loop.gif', saveAs: true });
+    onDlChanged({ id: 1, state: { current: 'complete' } });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(offscreenOpen, false);
+    assert.equal((await send([{ url: source, filename: 'video.mp4' }])).ok, true);
+    assert.deepEqual(downloaded[1], { url: source, filename: 'video.mp4', saveAs: true });
 
     // 不传 zipName 时：20 张图全部触发下载，不再停在 10 张
     downloaded.length = 0;

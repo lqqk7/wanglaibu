@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { user, userPage, post, feed } from './fixtures.mjs';
 
-const root = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+const mediaOnly = process.env.MEDIA_ONLY === '1';
+const root = process.env.WLB_UNPACKED || new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const shots = process.env.SHOTS;
 const tmp = mkdtempSync(tmpdir() + '/wanglaibu-');
@@ -40,8 +41,19 @@ if(tab==='followers'){let cur,busy=false,end=false;const more=async()=>{if(busy|
  const es=j.data.user.result.timeline.timeline.instructions[0].entries;for(const e of es){if(e.content.cursorType==='Bottom')cur=e.content.value;if(e.entryId){const d=document.createElement('div');d.dataset.testid='UserCell';d.style.height='80px';d.textContent=e.entryId;document.getElementById('list').append(d)}}
  end=cur.startsWith('0|');busy=false};more();addEventListener('scroll',()=>{if(innerHeight+scrollY>document.documentElement.scrollHeight-200)more()})}`;
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=x.com', '-keyout', tmp + '/k', '-out', tmp + '/c'], { stdio: 'ignore' });
+// MEDIA_ONLY=1 npm run e2e，使用同一段红蓝视频验证 X 的视频和动图分流。
+let clip;
+if (mediaOnly) {
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x48:r=10:d=0.5',
+    '-f', 'lavfi', '-i', 'color=blue:s=64x48:r=10:d=0.5', '-filter_complex', 'concat=n=2:v=1:a=0',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', tmp + '/clip.mp4']);
+  clip = readFileSync(tmp + '/clip.mp4');
+}
 const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(tmp + '/c') }, async (req, res) => {
   const u = new URL(req.url, 'https://x.com');
+  if (mediaOnly && req.headers.host === 'video.twimg.com') {
+    return res.writeHead(200, { 'content-type': 'video/mp4', 'access-control-allow-origin': '*' }).end(clip);
+  }
   const json = (o, status = 200, h = {}) => res.writeHead(status, { 'content-type': 'application/json', ...h }).end(JSON.stringify(o));
   const vars = JSON.parse(u.searchParams.get('variables') || '{}');
   const op = u.pathname.split('/').at(-1);
@@ -97,6 +109,9 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
       402: { extended_entities: { media: [{ type: 'video', video_info: { variants: [{ content_type: 'video/mp4', bitrate: 600000, url: 'https://video.twimg.com/ext_tw_video/1/low.mp4' }, { content_type: 'video/mp4', bitrate: 2000000, url: 'https://video.twimg.com/ext_tw_video/1/hd.mp4' }] } }] } },
       403: { entities: { urls: [{ expanded_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }, { expanded_url: 'https://www.bilibili.com/video/BV1xx411c7mD' }] } },
     };
+    if (mediaOnly) extra[402].extended_entities.media.push({
+      type: 'animated_gif', video_info: { variants: [{ content_type: 'video/mp4', url: 'https://video.twimg.com/tweet_video/demo.mp4' }] },
+    });
     return json(feed([401, 402, 403, 404].map((i) => post(600 + i, user(i, people.get(i)), { legacy: extra[i] }))));
   }
   if (op === 'HomeTimeline') return json(feed([post(501, user(1, { followers: 800 }), { views: 12000, text: '小号爆款' }), post(502, user(2, { followers: 900000 }), { views: 90000, text: '大号帖子' })], [post(503, user(3))]));
@@ -150,8 +165,50 @@ async function newPage(url, w, h) {
 }
 const step = (t) => console.log('✓ ' + t);
 let failed = false;
-try {
+suite: try {
   const { id } = await cdp('Extensions.loadUnpacked', { path: root });
+  if (mediaOnly) {
+    const panel = await newPage(`chrome-extension://${id}/src/panel.html`, 400, 780);
+    await panel.until("document.readyState === 'complete' && !!chrome.runtime?.id", '扩展加载');
+    await panel.run(`(async()=>{
+      await chrome.storage.local.set({consent:true,mediaBtn:true,lang:'zh'});
+      window.dir=await navigator.storage.getDirectory();
+      await (await import('./lib/db.js')).setKV('mediaDirHandle',dir);
+    })()`);
+    const timeline = await newPage('https://x.com/home?tl', 1100, 800);
+    await timeline.until('document.querySelector("[data-testid=videoPlayer]")', '视频容器');
+    await timeline.run(`document.querySelector('[data-testid=videoPlayer]').insertAdjacentHTML('afterend','<div data-testid="videoPlayer"><video></video></div>')`);
+    const buttons = "document.querySelectorAll('[data-testid=videoPlayer] [data-wlb-media-pin] button')";
+    await timeline.until(buttons + '.length === 3', '视频、打包、GIF 保存按钮', 8000);
+    assert.deepEqual(await timeline.run(`[...${buttons}].map(b=>b.textContent)`), ['保存视频', '打包 (2)', '保存 GIF']);
+    const save = async (index, name) => {
+      await timeline.run(`window.btn=${buttons}[${index}];btn.click()`);
+      await timeline.until('!btn.dataset.busy', name);
+      assert.equal(await timeline.run('btn.textContent'), index === 1 ? '已打包 2' : '已保存', name);
+      return Buffer.from(await panel.run(`(async()=>{
+        const handle = await dir.getFileHandle('${name}');
+        const file = await handle.getFile();
+        return Array.from(new Uint8Array(await file.arrayBuffer()));
+      })()`));
+    };
+    const gifName = 'user402_1002_2.gif', videoName = 'user402_1002_1.mp4';
+    const checkGif = (data) => {
+      assert.equal(data.toString('ascii', 0, 6), 'GIF89a');
+      assert.ok(data.includes('NETSCAPE2.0'), '循环播放');
+      const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'], { input: data });
+      assert.ok(rgb.length >= 6 && rgb[0] > 200 && rgb[2] < 50 && rgb.at(-3) < 50 && rgb.at(-1) > 200, '动画应从红色变为蓝色');
+    };
+    assert.deepEqual(await save(0, videoName), clip);
+    checkGif(await save(2, gifName));
+    step('指定目录保存原始 MP4 和可解码的循环 GIF');
+    const zip = tmp + '/mixed.zip';
+    writeFileSync(zip, await save(1, 'user402_1002.zip'));
+    assert.deepEqual(execFileSync('unzip', ['-p', zip, videoName]), clip);
+    checkGif(execFileSync('unzip', ['-p', zip, gifName]));
+    assert.deepEqual(errors, []);
+    step('混合 ZIP 内 MP4 字节不变，GIF 实际播放红蓝两段');
+    break suite;
+  }
   // 从 0.2.5 升级时，旧库没有浏览账号。搬迁后同一帖子可以分账号保留不同快照。
   const legacy = await newPage(`chrome-extension://${id}/src/offscreen.html`, 400, 780);
   await legacy.until("document.readyState === 'complete' && !!chrome.runtime?.id", '旧库准备');

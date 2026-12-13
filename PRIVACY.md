@@ -2,7 +2,7 @@
 
 # 往来簿 for X 隐私政策
 
-生效日期：2026 年 12 月 12 日
+生效日期：2026 年 12 月 13 日
 
 **往来簿没有服务器。扩展处理的数据保存在你的浏览器中，不会发送给开发者，也不会出售或分享给第三方。**
 
@@ -27,7 +27,7 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 
 睡眠挂机默认关闭，只在你于设置中点击“开始挂机”并确认后运行，关闭侧边栏或点击“停止挂机”即停止。运行期间，扩展每隔 30 到 60 分钟使用你当前的 X 登录状态扫描一次名单，并按设置自动回关和取关，每轮最多 15 个，适用与手动批量操作相同的限速和冷却。为防止屏幕休眠导致中断，扩展在挂机期间使用浏览器的电源管理接口（power 权限）保持屏幕常亮，停止后立即释放。该接口不读取也不传输任何数据。
 
-帖子媒体保存默认关闭。开启时才会向浏览器申请可选的下载权限（downloads）。打开后，扩展从 X 页面自身加载的数据中识别帖子附带的 X 原图、GIF 和视频直链（仅限 pbs.twimg.com 与 video.twimg.com），单张由浏览器直接保存，多图/多视频可在本地离屏文档（offscreen 权限，仅用于生成本地 ZIP 的临时 Blob 链接并在下载后立即释放）打包成单个 ZIP 后下载到本机，不额外请求 X；若帖子里包含 YouTube、B 站等外部视频网站链接，扩展只在本地生成可复制的 yt-dlp 命令或原链接，不访问也不下载其他网站的内容。
+帖子媒体保存默认关闭。开启时才会向浏览器申请可选的下载权限（downloads）。打开后，扩展从 X 页面自身加载的数据中识别帖子附带的 X 原图、GIF 和视频直链（仅限 pbs.twimg.com 与 video.twimg.com）。图片和普通视频直接保存。扩展使用本地离屏文档（offscreen 权限）将 X 提供的动图视频转换为循环 GIF，或将多个媒体打包为 ZIP，保存完成或取消后释放临时 Blob 链接。若帖子里包含 YouTube、B 站等外部视频网站链接，扩展只在本地生成可复制的 yt-dlp 命令或原链接，不访问也不下载其他网站的内容。
 
 推友往来雷达会从 X 图片服务器读取头像，按账号保留显示人数和时间范围。雷达分享图包含本人和所选范围内推友的用户名，头像无法加载时以缩写代替。帖子截图和复制原图默认关闭，开启时请求可选的 https://pbs.twimg.com/* 访问权限。制作图片时读取当前页面的帖子内容、选定的上文和引用，以及 X 图片服务器上的头像和图片，在本机生成 PNG，按你的操作复制或下载。图片可能包含用户名和正文，分享前可在预览中检查。
 
@@ -78,7 +78,7 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 
 ## Privacy Policy for Wanglaibu for X (往来簿)
 
-Effective December 12, 2026
+Effective December 13, 2026
 
 **Wanglaibu has no server. The data it handles stays in your browser. It is not sent to the developer, sold, or shared with third parties.**
 
@@ -104,7 +104,7 @@ The follow button is off by default. When on and you browse your X home timeline
 
 Sleep mode is off by default. It runs only after you select “Start” in Settings and confirm, and it stops when you close the side panel or select “Stop”. While it runs, the extension scans your lists every 30 to 60 minutes using your current X session and follows back or unfollows according to your settings, at most 15 accounts per round, with the same rate limits and cooldown as manual batch actions. To keep the screen from sleeping and interrupting it, the extension uses the browser's power management API (the power permission) during Sleep mode and releases it as soon as it stops. This API does not read or transmit any data.
 
-Saving post media is off by default and requests the optional downloads permission only when turned on. When on, the extension identifies native X photo, GIF and video URLs (restricted strictly to pbs.twimg.com and video.twimg.com) from data the X page already loads; single items download directly through Chrome, and multi-media posts can be packaged locally into a single ZIP file (using Chrome’s offscreen permission solely to create a temporary local Blob URL that is revoked right after download) without extra requests to X. For external video links such as YouTube or Bilibili, it only copies a local yt-dlp command or link to your clipboard and never accesses or downloads from external sites.
+Saving post media is off by default and requests the optional downloads permission only when turned on. When on, the extension identifies native X photo, GIF and video URLs (restricted strictly to pbs.twimg.com and video.twimg.com) from data the X page already loads. Photos and ordinary videos are saved directly. A local offscreen document converts X animations to looping GIFs and packages multiple items into ZIP files. Temporary Blob URLs are revoked after completion or cancellation. For external video links such as YouTube or Bilibili, it only copies a local yt-dlp command or link to your clipboard and never accesses or downloads from external sites.
 
 The radar loads avatars from X and remembers the contact limit and time window per account. Radar images include your handle and the handles of displayed contacts. Initials replace unavailable avatars. Post cards and photo copying are off by default. Enabling them requests optional access to https://pbs.twimg.com/* for photos and avatars. The extension renders visible post content, selected context, quotes and images locally as PNG files for you to copy or download. Previews may include usernames and post text.
 

@@ -226,7 +226,11 @@
         if (p && !seenUrl.has(p.url)) { seenUrl.add(p.url); items.push({ kind: 'photo', url: p.url, ext: p.ext }); }
       } else if (m?.type === 'video' || m?.type === 'animated_gif') {
         const u = bestVideo(m);
-        if (u && !seenUrl.has(u)) { seenUrl.add(u); items.push({ kind: m.type === 'animated_gif' ? 'gif' : 'video', url: u, ext: 'mp4' }); }
+        if (u && !seenUrl.has(u)) {
+          seenUrl.add(u);
+          const gif = m.type === 'animated_gif';
+          items.push({ kind: gif ? 'gif' : 'video', url: u, ext: gif ? 'gif' : 'mp4' });
+        }
       }
     }
     const links = [];
@@ -262,7 +266,7 @@
   function mediaFilename(handle, id, index, total, ext) {
     const h = String(handle || 'x').replace(/[^\w-]/g, '').slice(0, 30) || 'x';
     const tid = String(id || '0').replace(/\D/g, '').slice(0, 25) || '0';
-    const e = /^(jpg|jpeg|png|webp|mp4)$/.test(ext) ? ext : 'mp4';
+    const e = /^(jpg|jpeg|png|webp|gif|mp4)$/.test(ext) ? ext : 'mp4';
     const suffix = total > 1 ? `_${index + 1}` : '';
     return `${h}_${tid}${suffix}.${e}`;
   }
