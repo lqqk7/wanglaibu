@@ -2,7 +2,7 @@
 
 # 往来簿 for X 隐私政策
 
-生效日期：2026 年 12 月 13 日
+生效日期：2026 年 12 月 14 日
 
 **往来簿没有服务器。扩展处理的数据保存在你的浏览器中，不会发送给开发者，也不会出售或分享给第三方。**
 
@@ -14,8 +14,19 @@
 - **你的每日数据**：每天的发帖数、回复数、曝光数、蓝 V 用户带来的曝光数、新增关注和取关数，以及更新时的有效曝光累计值。仅在你点击「更新数据」后，从 X 的分析页和创作者页读取并保存。
 - **你填写的内容**：分组、特别关注、关键词、备注、跳过名单、单次上限、冷却时间、界面语言、X 分析页汉化开关、通知页回复上下文开关、关注按钮开关、睡眠挂机的取关门槛，以及你在“在火”中填写的 X 列表编号。
 - **你浏览到的帖子（默认关闭）**：开启“在火”记录（包括主动开启足迹时）后保存，包括帖子文字、发布时间、公开互动数据、作者公开资料、所回复帖子的编号和看到的时间，以及你和谁在何时互相回复过。你在“在火”中点击“翻一遍”时，扩展会打开你填写的 X 列表页并向下滚动，由 X 页面自身加载帖子，读取完毕后回到原来的页面。
+- **值得读与灵感夹**。开启「在火」记录后，扩展随帖子保存来源类型、正文是否截断、引用和媒体标记，以及帖子里的展开链接。按账号保存主题、列表编号、时间范围、推荐反馈及你主动保存的题目、笔记、原帖与相关帖子编号、写作状态、时间和可选成稿链接。原帖的保留期不因收藏灵感而延长。笔记和题目中你保留的文字会一直保留至删除。可重置反馈、删除笔记或清空本机数据。
 - **足迹（默认关闭）**：按账号开启后，额外保存进入可视区域并停留的帖子编号、作者、正文摘录（最多 800 个字符）、媒体类型、浏览时间、阅读位置、收藏和稍后再回标记。扩展根据页面滚动后帖子的可见范围和停留时间判断阅读进度。仅在 X 页面工作。
 - **登录校验信息**：扩展使用 X 网页当前的登录状态和校验信息，向 x.com 读取名单或提交关注、取关请求。校验信息不会保存，也不会发送给其他方。扩展不读取你的密码和私信。
+
+**手动扫描。** 扩展会在扫描前打开临时 X 页面，读取通知设置中的「质量过滤」开关，不会修改设置。快速扫描只核对「正在关注」中的互关关系，开关开启或无法确认时会提示。完整扫描使用当前登录状态读取「正在关注」和粉丝名单，写入前再次检查开关。若开关开启或无法确认，完整扫描会暂停。粉丝页通过收起已读行或在同一专用标签内按游标重新加载来翻页，读到末页并核对去重后的粉丝数与 X 总数一致后才更新名册。
+
+**后台运行和提醒。** 关闭侧栏后，手动快速扫描和完整扫描仍可继续。遇到限流时，扩展使用 Chrome 定时任务（`alarms` 权限）在重置后自动重试。退出 Chrome 会中断扫描，重开时扩展会检查未完成的手动扫描和断点，尝试恢复。手动暂停的扫描会保持暂停，直到你选择继续。若后台页面停止加载，你可以选择在前台继续。扩展图标角标会提示扫描完成或需要处理。可在扫描按钮下勾选通知并授予可选的 `notifications` 权限。通知正文只提示任务状态和下一步操作。
+
+**扫描断点。** 手动扫描按账号在本机保存临时断点，包括已读取的名单、分页游标、扫描阶段、标签页与文档标识、进度和限流截止时间。扩展还在本机保存后台任务状态和临时标签页地址。断点不含登录凭据，不随备份导出。重开粉丝页时，扩展会核对名单开头，再将保存的分页游标用于同一账号的 X 名单翻页请求。扫描完成、主动停止、放弃进度、恢复该账号备份或清空本机数据时会删除断点。断点在最后更新 24 小时后或限流结束一小时后失效，取较晚者，再次读取时清理。
+
+**评论草稿。** 草稿仅在侧栏内存中编辑，关闭编辑框或切换账号后清空。你主动复制的内容会留在系统剪贴板。扩展不会填写 X 回复框或代发。
+
+推荐、相似内容匹配和选题模板在本机运行。点击搜索时会将确认的搜索词发往 X，打开列表和原帖也会访问 X。
 
 首次打开扩展时，会先显示“使用条款与数据说明”。在你点击“同意并开始使用”之前，扩展不会连接或保存你的 X 数据。同意后，扩展会识别 x.com 页面自身加载的名单、帖子和分析页数据；账号编号用于区分本机不同账号，注册日期用于周年提醒。名单在扫描或操作关注时保存，帖子记录需另外开启。
 
@@ -23,9 +34,13 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 
 通知页回复上下文默认关闭。打开后，你在 X 通知页看到别人的回复时，扩展会找出这条回复所回复的帖子，以及那条帖子所回复的上一层帖子，读取帖子文字、发布时间和作者公开资料，在回复上方显示一行说明。所需帖子优先取自 X 页面自身加载的数据，缺少时由扩展使用你当前的 X 登录状态向 x.com 读取。这些帖子只临时留在当前页面的内存中，关闭或刷新页面即丢弃，不会保存。
 
+开启分组显示后，扩展会在 X 个人主页、首页时间线和列表的作者名下显示本机分组和备注。页面脚本可能读取这些内容，截图或共享屏幕时也可能包含它们。
+
 关注按钮默认关闭。打开后，你在 X 主页时间线或帖子页（主帖和下面的评论）浏览时，扩展从 X 页面自身加载的数据中识别每条帖子的作者以及你们之间的关注关系，在帖子右上角显示“关注”“回关”“已关注”或“已互关”，不额外向 X 读取数据。这些关系只临时留在当前页面的内存中，不会保存。扩展还会结合本机已保存的备注、历史取关和改名记录，在悬浮提示或帖子上方显示相应提示，并允许点击备注直接修改。你点击“关注”或“回关”时，扩展使用你当前的 X 登录状态向 x.com 提交关注请求，并把这次关注和对方的公开资料记入你的往来记录。
 
-睡眠挂机默认关闭，只在你于设置中点击“开始挂机”并确认后运行，关闭侧边栏或点击“停止挂机”即停止。运行期间，扩展每隔 30 到 60 分钟使用你当前的 X 登录状态扫描一次名单，并按设置自动回关和取关，每轮最多 15 个，适用与手动批量操作相同的限速和冷却。为防止屏幕休眠导致中断，扩展在挂机期间使用浏览器的电源管理接口（power 权限）保持屏幕常亮，停止后立即释放。该接口不读取也不传输任何数据。
+批量回关、批量取关和睡眠挂机均须由你发起并确认。关闭侧栏后，任务仍可运行。扩展会在本机按账号保存任务进度和待处理账号，并在每次操作前使用你当前的 X 登录状态向 x.com 核对关注关系。退出 Chrome 会暂停任务。重开后须由你重新确认，扩展核对名单后再继续操作。
+
+睡眠挂机默认关闭。运行期间，扩展每隔 30 到 60 分钟完整扫描一次名单，并按设置自动回关和取关，每轮最多 15 个，适用与手动批量操作相同的限速和冷却。质量过滤开启或状态不明时，挂机会停止。挂机期间，扩展使用浏览器的电源管理接口（power 权限）请求系统保持唤醒，停止后释放。该接口不读取也不传输任何数据。
 
 帖子媒体保存默认关闭。开启时才会向浏览器申请可选的下载权限（downloads）。打开后，扩展从 X 页面自身加载的数据中识别帖子附带的 X 原图、GIF 和视频直链（仅限 pbs.twimg.com 与 video.twimg.com）。图片和普通视频直接保存。扩展使用本地离屏文档（offscreen 权限）将 X 提供的动图视频转换为循环 GIF，或将多个媒体打包为 ZIP，保存完成或取消后释放临时 Blob 链接。若帖子里包含 YouTube、B 站等外部视频网站链接，扩展只在本地生成可复制的 yt-dlp 命令或原链接，不访问也不下载其他网站的内容。
 
@@ -33,7 +48,7 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 
 ## 用于什么
 
-数据只用于向你提供扩展界面中的功能：显示关注变化和名单、记录往来经过、生成统计和每日数据、提醒和小结图、判断帖子热度、显示回复所回复的帖子，以及执行你发起的关注或取关（包括你开启的睡眠挂机）。本机还会统计互动、粉丝成分和留存、生成年度报告，并在你开启相关功能后显示分组和往来标签、搜索足迹或恢复阅读位置。数据不用于广告、信用评估或训练模型。
+数据只用于向你提供扩展界面中的功能：显示关注变化和名单、记录往来经过、生成统计和每日数据、提醒和小结图、判断帖子热度、显示回复所回复的帖子，以及执行你发起的关注或取关（包括你开启的睡眠挂机）。本机还会统计互动、粉丝成分和留存、生成年度报告，并在你开启相关功能后显示分组和往来标签、搜索足迹或恢复阅读位置。数据不用于广告、信用评估或训练用途。
 
 ## 保存在哪里，保存多久
 
@@ -44,9 +59,9 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 
 ## 与谁共享
 
-不与任何第三方共享。扩展只与 X 的网站通信，以读取图片、名单和每日数据、读取通知页回复所回复的帖子、读取 X 的公开网页脚本文件，以及提交你发起的关注或取关。X 如何处理这些请求，适用 X 自己的隐私政策。
+扩展不会将你的 X 数据交给第三方。扩展与 X 的网站通信，以读取图片、名单、关注关系和每日数据、读取通知页回复所回复的帖子、读取 X 的公开网页脚本文件，以及提交你发起的关注或取关。X 如何处理这些请求，适用 X 自己的隐私政策。
 
-你可以将名单导出为 CSV 文件，也可以导出备份文件，用于换电脑或重装后恢复。备份包含名单、往来记录、粉丝总数、每日数据、备注、设置、分组、特别关注、留存样本、足迹（含关键词和阅读位置）以及已记录的帖子和回复，不包含登录校验信息。两种文件均未加密，由你自行保管。
+你可以将名单导出为 CSV 文件，也可以导出备份文件，用于换电脑或重装后恢复。备份包含名单、往来记录、粉丝总数、每日数据、备注、设置、分组、特别关注、留存样本、足迹（含关键词和阅读位置）以及已记录的帖子和回复，不包含登录校验信息。主题、列表、反馈和灵感夹默认不导出，需在备份时单独勾选。两种文件均未加密，由你自行保管。
 
 所有数据分享图都在你的浏览器中生成，扩展不会上传或代为发布。图片可能包含你和推友的用户名、头像、粉丝总数、互动排名、回复次数和曝光等数据。月账可打码用户名，组合图可分别隐藏本人的用户名和粉丝总数、打码他人的用户名。这些设置只适用于对应的分享图，请在分享前检查图片。
 
@@ -78,7 +93,7 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 
 ## Privacy Policy for Wanglaibu for X (往来簿)
 
-Effective December 13, 2026
+Effective December 14, 2026
 
 **Wanglaibu has no server. The data it handles stays in your browser. It is not sent to the developer, sold, or shared with third parties.**
 
@@ -92,6 +107,18 @@ Effective December 13, 2026
 - **Posts you view (off by default)**: saved when Hot recording is enabled, including when you enable History. This includes post text, publication time, public engagement counts, the author's public profile, the ID of the post it replies to, when you saw the post, and IDs, authors, recipients and times of replies in both directions. When you select “Read list” in the Hot tab, the extension opens the X list you entered and scrolls it so that the X page loads its posts, then returns to your previous page.
 - **Sign-in verification data**: the extension uses the current X page's signed-in session and verification values to read lists from x.com and submit follow or unfollow requests. Verification values are not saved or sent to anyone else. The extension does not read your password or direct messages.
 
+**Picks and Ideas.** With Hot recording enabled, stored posts also include source types, truncation, quote and media flags and expanded links. Topics, list IDs, time ranges, feedback, saved titles, notes, source and related post IDs, writing status, timestamps and optional published links are stored per account. Saving an idea does not extend post retention. Text kept in a saved title or note remains until deleted. You can reset feedback, delete ideas or clear local data.
+
+**Manual scans.** The extension opens a temporary X tab to check Quality filter before scanning. It never changes that setting. A quick scan checks follow backs in Following and displays a warning if the filter is on or unavailable. A full scan reads Following and Followers in your current session. It checks the filter again before updating your roster and pauses if either check fails. It collapses rows or reloads the same tab with the saved cursor. It updates the roster only after reaching the last page and matching the unique follower count to the total shown by X.
+
+**Background scans and alerts.** Manual quick and full scans continue when you close the side panel. When X rate limits requests, a Chrome alarm (the `alarms` permission) schedules a retry after the reset. Quitting Chrome stops the scan. When Chrome reopens, the extension checks unfinished manual scans and their checkpoints and tries to resume them. A scan you pause manually stays paused until you choose to continue. If X stops loading in the background, you can choose to continue in the foreground. A badge on the extension icon indicates completion or a need for attention. To receive system notifications, select the checkbox below the scan buttons and grant the optional `notifications` permission. Notifications contain only the task status and next step.
+
+**Scan checkpoints.** Manual scans store a temporary checkpoint locally per account. It includes list entries, the pagination cursor, scan stage, tab and document identifiers, progress and rate limit reset time. The extension also stores the background task status and temporary tab URL locally. Checkpoints contain no sign-in credentials and are excluded from backups. When reopening Followers, the extension checks the start of the list before using the saved cursor in the X pagination request for the same account. Finishing or stopping a scan, discarding progress, restoring that account or clearing local data removes the checkpoint. It expires 24 hours after the last update or one hour after the rate limit resets, whichever comes later, and is cleared on the next read.
+
+**Reply drafts.** Drafts stay in panel memory until you close the editor or switch accounts. Text you copy goes to the system clipboard. The extension never fills or sends a reply on X.
+
+Recommendations, matching and writing prompts run locally. Opening a search sends the terms you confirm to X. Lists and original posts also open on X.
+
 History is off by default and enabled separately per account. When enabled, it records X posts that remain visible long enough, including post ID, author, excerpt (up to 800 characters), media types, time viewed, reading position, and Saved and Later flags. Visibility after scrolling and time in view are used to determine reading progress on X.
 
 The extension shows “Terms and data use” when first opened. Until you select “Agree and start”, it does not connect to or save your X data. After you agree, it recognizes list, post and analytics data that x.com pages load. The extension uses your account ID to separate accounts and your join date for anniversary reminders. Lists are stored when you scan or follow someone. Recording posts requires a separate opt-in.
@@ -100,9 +127,13 @@ Chinese text for X Analytics is off by default. When on, the extension replaces 
 
 Reply context on the Notifications page is off by default. When on and you view replies on X's Notifications page, the extension finds the post each reply answers and the post one level above that, reads their text, publication time and author's public profile, and shows a line above the reply. It uses data the X page has already loaded where possible, and otherwise reads the posts from x.com using your current X session. These posts are kept only in the current page's memory and are discarded when the page is closed or refreshed. They are not saved.
 
+With group labels enabled, the extension displays locally stored groups and notes under names on X profiles, Home and Lists. Page scripts may be able to read these labels. They can also appear in screenshots or screen shares.
+
 The follow button is off by default. When on and you browse your X home timeline or a post page (the post and its replies), the extension identifies each post's author and how you follow each other from data the X page has already loaded, and shows “Follow”, “Follow back”, “Following” or “Mutual” at the top right of the post. It makes no extra requests to X for this. These relationships are kept only in the current page's memory and are not saved. It may also show your locally saved note, past unfollow history or previous name above the post or in the tooltip, and lets you edit the note inline. When you select “Follow” or “Follow back”, the extension submits the follow request to x.com using your current X session and records the follow and the account's public profile in your connection history.
 
-Sleep mode is off by default. It runs only after you select “Start” in Settings and confirm, and it stops when you close the side panel or select “Stop”. While it runs, the extension scans your lists every 30 to 60 minutes using your current X session and follows back or unfollows according to your settings, at most 15 accounts per round, with the same rate limits and cooldown as manual batch actions. To keep the screen from sleeping and interrupting it, the extension uses the browser's power management API (the power permission) during Sleep mode and releases it as soon as it stops. This API does not read or transmit any data.
+Batch follow backs, batch unfollows and Sleep mode require your confirmation. They keep running when you close the side panel. The extension saves progress and the remaining queue locally for each account. It checks the relationship with x.com before each action using the current X session. Quitting Chrome pauses these tasks. After restarting Chrome, you must confirm again. The extension checks both lists before continuing.
+
+Sleep mode is off by default. It performs a full scan every 30 to 60 minutes and stops if Quality filter is on or unavailable. It follows back or unfollows according to your settings, with a maximum of 15 actions per round and the same rate limits and cooldown as manual batches. The extension uses the browser’s `power` permission to request that the system stay awake during Sleep mode. The display can turn off. Stopping Sleep mode releases this request. The power management API neither reads nor transmits data.
 
 Saving post media is off by default and requests the optional downloads permission only when turned on. When on, the extension identifies native X photo, GIF and video URLs (restricted strictly to pbs.twimg.com and video.twimg.com) from data the X page already loads. Photos and ordinary videos are saved directly. A local offscreen document converts X animations to looping GIFs and packages multiple items into ZIP files. Temporary Blob URLs are revoked after completion or cancellation. For external video links such as YouTube or Bilibili, it only copies a local yt-dlp command or link to your clipboard and never accesses or downloads from external sites.
 
@@ -110,7 +141,7 @@ The radar loads avatars from X and remembers the contact limit and time window p
 
 ### How data is used
 
-Data is used only to provide the features you see: showing follower changes and lists, keeping connection history, producing stats, daily numbers, reminders and summary images, estimating post momentum, showing what replies are answering, and carrying out follows or unfollows you request, including those made by Sleep mode you turn on. Local features also include interaction, audience and retention statistics, annual reports, optional relationship labels, history search and reading positions. Data is not used for advertising, credit assessment or model training.
+Data is used only to provide the features you see: showing follower changes and lists, keeping connection history, producing stats, daily numbers, reminders and summary images, estimating post momentum, showing what replies are answering, and carrying out follows or unfollows you request, including those made by Sleep mode you turn on. Local features also include interaction, audience and retention statistics, annual reports, optional relationship labels, history search and reading positions. Data is not used for advertising, credit assessment or training.
 
 ### Storage and retention
 
@@ -121,9 +152,9 @@ Data is used only to provide the features you see: showing follower changes and 
 
 ### Sharing
 
-Data is not shared with third parties. The extension communicates only with X's websites, to read images, lists and daily numbers, read the posts that replies on the Notifications page answer, read X's public web script files, and submit follows or unfollows you request. X's own privacy policy applies to how X handles those requests.
+The extension does not share your X data with third parties. It communicates with X's websites to read images, lists and daily numbers, read the posts that replies on the Notifications page answer, read X's public web script files, and submit follows or unfollows you request. X's own privacy policy applies to how X handles those requests.
 
-You can export lists as CSV files, and export a backup file to restore on another computer or after reinstalling. A backup contains your lists, connection history, follower counts, daily numbers, notes, settings, groups, stars, retention samples, browsing history (including keywords and reading positions), and any recorded posts and replies. It does not contain sign-in verification data. Neither file is encrypted, and you are responsible for keeping them safe.
+You can export lists as CSV files, and export a backup file to restore on another computer or after reinstalling. A backup contains your lists, connection history, follower counts, daily numbers, notes, settings, groups, stars, retention samples, browsing history (including keywords and reading positions), and any recorded posts and replies. It does not contain sign-in verification data. Topics, lists, feedback and Ideas are excluded unless you select the separate backup option. Neither file is encrypted, and you are responsible for keeping them safe.
 
 All report images are generated in your browser. The extension does not upload or publish them. Images may show your handle and other people’s handles, avatars, follower totals, rankings, reply counts and views. The monthly ledger can mask handles. In a combined report, you can hide your handle and follower total and mask other handles independently. These options apply only to the respective image. Check each image before sharing.
 

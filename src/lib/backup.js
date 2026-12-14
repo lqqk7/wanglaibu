@@ -1,6 +1,7 @@
 // 备份文件的生成和检查，纯函数。文件可能被改过，读进来的每个字段都要核对类型。
-import { SCAN_COOL_DEFAULT, cleanCap, cleanCool, cleanTags, emptyState } from './relations.js';
+import { SCAN_COOL_DEFAULT, cleanCap, cleanCool, cleanTags, cleanTagNames, emptyState } from './relations.js';
 import { cleanRetention } from './social-data.js';
+import { normalizeReading } from './reading.js';
 import { cleanTrail } from './trail.js';
 const ID = /^\d{1,25}$/;
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -32,6 +33,7 @@ export function cleanState(v) {
     lost: map(s.lost, (x) => num(obj(x).at) && { at: x.at, confirmed: !!x.confirmed }),
     keep: map(s.keep, (x) => x === true),
     tags: map(s.tags, cleanTags),
+    tagNames: cleanTagNames(s.tagNames),
     starred: map(s.starred, num),
     joined: num(s.joined),
     retention: cleanRetention(s.retention),
@@ -58,6 +60,9 @@ function cleanPost(v) {
   return {
     id: String(p.id), uid: String(p.uid), handle: p.handle, name: str(p.name, 200) || p.handle, avatar: '', blue: !!p.blue, followers: num(p.followers), text: str(p.text, 30000), postedAt: p.postedAt, seenAt: p.seenAt,
     views: num(p.views), likes: num(p.likes), reposts: num(p.reposts), replies: num(p.replies), bookmarks: num(p.bookmarks),
+    sources: [...new Set(arr(p.sources).filter((x) => ['home', 'profile', 'search', 'detail', 'list'].includes(x)))],
+    truncated: !!p.truncated, quoted: !!p.quoted, hasMedia: !!p.hasMedia,
+    links: arr(p.links).filter((x) => typeof x === 'string' && /^https?:\/\//i.test(x) && x.length <= 2048).slice(0, 8),
     viewerId: ID.test(p.viewerId) ? String(p.viewerId) : '',
     replyTo: ID.test(p.replyTo) ? String(p.replyTo) : '',
     replyToPost: ID.test(p.replyToPost) ? String(p.replyToPost) : '',
@@ -67,17 +72,22 @@ function cleanPost(v) {
 const cleanReply = (v) => { const r = obj(v); return ID.test(r.id) && ID.test(r.me) && ID.test(r.uid) && num(r.at) ? { id: String(r.id), me: String(r.me), uid: String(r.uid), at: r.at } : null; };
 
 // 同意记录、记帖开关、冷却和操作次数不进备份：换电脑要重新同意，恢复也不能绕过限速
-export function make(saved, posts, replies, at, sent = []) {
+export function make(saved, posts, replies, at, sent = [], includeReading = false) {
   const accounts = Object.fromEntries(Object.entries(saved).filter(([k]) => /^state_\d+$/.test(k)).map(([k, v]) => [k.slice(6), v]));
-  const trails = {};
+  const trails = {}, readings = {};
   for (const [key, value] of Object.entries(saved)) {
+    if (includeReading && /^reading_\d{1,25}$/.test(key)) {
+      const id = key.slice('reading_'.length);
+      readings[id] = normalizeReading(value);
+      accounts[id] ??= emptyState();
+    }
     if (!/^wlbTrail:\d{1,25}$/.test(key)) continue;
     const id = key.slice('wlbTrail:'.length);
     trails[id] = cleanTrail(value);
     accounts[id] ??= emptyState();
   }
   const { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs } = saved;
-  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs }, accounts, posts, replies, sent, trails };
+  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs }, accounts, posts, replies, sent, trails, readings };
 }
 
 // 不是往来簿的备份，返回 null
@@ -99,7 +109,8 @@ export function read(text) {
   if ([0, 3, 5, 7].includes(set.idleDays)) settings.idleDays = set.idleDays;
   if (ID.test(set.hotListId)) settings.hotListId = set.hotListId;
   if (typeof set.mediaSaveAs === 'boolean') settings.mediaSaveAs = set.mediaSaveAs;
+  const readings = map(d.readings, (value, id) => accounts[id] && normalizeReading(value));
   const trails = map(d.trails, (value, id) => accounts[id] && cleanTrail(value));
   const sent = arr(d.sent).map(cleanReply).filter(Boolean).map((r) => ({ ...r, direction: 'out' }));
-  return { trails, sent, at: num(d.at) || 0, accounts, settings, posts: arr(d.posts).map(cleanPost).filter(Boolean), replies: arr(d.replies).map(cleanReply).filter(Boolean) };
+  return { readings, trails, sent, at: num(d.at) || 0, accounts, settings, posts: arr(d.posts).map(cleanPost).filter(Boolean), replies: arr(d.replies).map(cleanReply).filter(Boolean) };
 }

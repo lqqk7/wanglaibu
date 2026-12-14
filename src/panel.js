@@ -1,12 +1,14 @@
+import { call, ask } from './lib/x-port.js';
 import * as R from './lib/relations.js';
 import { hotPosts } from './lib/heat.js';
 import * as S from './lib/stats.js';
 import * as Reports from './lib/reports.js';
 import * as B from './lib/backup.js';
 import { renderSocial, renderBond } from './lib/social.js';
-import { sampleRetention } from './lib/social-data.js';
 import { renderTrail } from './lib/trail.js';
+import { initReading } from './lib/reading.js';
 import * as db from './lib/db.js';
+import { loadCheckpoint, clearCheckpoint } from './lib/scan-checkpoint.js';
 import { t as T, setLang, pickLang, locale } from './lib/i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -45,6 +47,7 @@ let caps = { follow: R.CAP_DEFAULT, unfollow: R.CAP_DEFAULT };
 let cool = R.COOL_DEFAULT; // 每批之间隔几分钟
 let coolUntil = 0; // 当前账号冷却到什么时候
 let scanCool = R.SCAN_COOL_DEFAULT; // 两次扫描之间隔几分钟
+let checkpoint = null;
 let lastScan = null; // 当前账号上次扫描 { at, quick }
 let view = 'today';
 let from = 'today'; // 个人页返回哪
@@ -82,36 +85,39 @@ async function findTab() {
   return tabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0] || null;
 }
 
-function call(tabId, msg, { onProgress, timeout } = {}) {
-  let port;
-  const done = new Promise((resolve) => {
-    const end = (r) => { clearTimeout(timer); resolve(r); port.disconnect(); };
-    const timer = timeout && setTimeout(() => end({ ok: false, lost: true, error: 'X 页面没有响应' }), timeout);
-    port = chrome.tabs.connect(tabId, { name: 'panel', frameId: 0 });
-    port.onMessage.addListener((m) => (m.type === 'done' ? end(m.result) : m.type === 'progress' && onProgress?.(m)));
-    port.onDisconnect.addListener(() => {
-      void chrome.runtime.lastError;
-      clearTimeout(timer);
-      resolve({ ok: false, lost: true, error: 'X 页面刷新或关闭了' });
-    });
-    port.postMessage(msg);
-  });
-  return { done, stop: () => { try { port.postMessage({ type: 'stop' }); } catch { /* 已断开 */ } } };
-}
-const ask = (tabId, msg, timeout = 3000) => call(tabId, msg, { timeout }).done;
-
-let connectSeq = 0;
+let connectSeq = 0, jobRevision = 0;
 async function connect() {
-  if (busy || !agreed) return;
+  if ((busy && !tracking) || !agreed) return;
   const seq = ++connectSeq;
   const t = await findTab();
   const hi = t && (await ask(t.id, { type: 'hello' }));
-  if (busy || !agreed || seq !== connectSeq) return;
+  if ((busy && !tracking) || !agreed || seq !== connectSeq) return;
+  // 临时工作页也会触发标签事件，同一账号的进度由 storage 推送，避免反复加载整份名册。
+  if (tracking && hi?.ok && hi.viewerId === me?.viewerId && !$('scan').dataset.go) return;
   // 页面还在打开，或者只是暂时连不上：留在原来的页面，等它加载完再连。只有真的退出登录才清空
   if (me && !hi?.ok && t && (await chrome.tabs.get(t.id).catch(() => null))?.status === 'loading') return;
   $('scan').disabled = false;
   if (!hi?.ok || !hi.viewerId) {
-    if (hi?.ok) { await store.remove('wlbViewerId'); me = null; coolUntil = 0; lastScan = null; state = R.emptyState(); picked.clear(); }
+    if (hi?.ok) {
+      if ($('confirm').open) $('confirm').close();
+      if ($('idleSum').open) $('idleSum').close();
+      checkpoint = null; reading.reset(); me = null; coolUntil = 0; lastScan = null;
+      state = R.emptyState(); picked.clear(); syncJob(null, null); say('');
+      await store.remove('wlbViewerId');
+    } else if (!me) {
+      // 用户关掉所有 X 标签后仍可查看、停止已确认的任务。启动写操作仍需重新连接账号。
+      const { wlbViewerId: id } = await store.get('wlbViewerId');
+      if (id) {
+        const saved = await store.get(['scanJob_' + id, 'taskJob_' + id]);
+        if (!agreed || seq !== connectSeq) return;
+        const scan = saved['scanJob_' + id], job = saved['taskJob_' + id];
+        if (scanActive(scan) || taskActive(job)) {
+          me = { viewerId: id, handle: (taskActive(job) ? job : scan).handle };
+          syncJob(scan, job);
+        }
+      }
+    }
+    if (!agreed || seq !== connectSeq) return;
     $('account').textContent = T(!t ? '还没打开 X' : hi?.ok ? 'X 还没登录' : 'X 页面需要刷新一次');
     $('scan').textContent = T(!t ? '打开 X' : hi?.ok ? '去登录' : '刷新 X 页面');
     $('scan').dataset.go = !t ? 'open' : hi?.ok ? 'login' : 'reload';
@@ -120,20 +126,40 @@ async function connect() {
   }
   delete $('scan').dataset.go;
   const switched = me?.viewerId !== hi.viewerId;
-  if (switched) { picked.clear(); chosen = null; heatPicked = null; activeIds = new Set(); }
+  if (switched) {
+    reading.reset(); picked.clear(); chosen = null; heatPicked = null; activeIds = new Set();
+    say('');
+    if ($('confirm').open) $('confirm').close();
+    if ($('idleSum').open) $('idleSum').close();
+  }
+  const revision = jobRevision;
   const accountKey = 'state_' + hi.viewerId;
-  const data = await store.get([accountKey, 'wlbViewerId']);
-  if (busy || !agreed || seq !== connectSeq) return;
+  const [data, pending] = await Promise.all([store.get([accountKey, 'wlbViewerId', 'scanJob_' + hi.viewerId, 'taskJob_' + hi.viewerId, 'cool_' + hi.viewerId, 'scan_' + hi.viewerId]), loadCheckpoint(hi.viewerId).catch(() => null)]);
+  if ((busy && !tracking) || !agreed || seq !== connectSeq) return;
+  if (!switched && revision !== jobRevision) return connect();
   me = hi;
+  checkpoint = pending;
+  const savedJob = data[jobKey()];
+  const expired = !pending && savedJob?.phase === 'paused' && savedJob.savedAt && Date.now() >= savedJob.savedAt + 86400e3;
   state = R.withGap({ ...R.emptyState(), ...data[accountKey] });
+  coolUntil = data[coolKey()] || 0;
+  lastScan = data[scanKey()] || null;
+  syncJob(expired ? { ...savedJob, phase: 'expired' } : savedJob, data[taskKey()] || null);
   if (data.wlbViewerId !== hi.viewerId) await store.set({ wlbViewerId: hi.viewerId });
-  if (!state.joined && hi.createdAt) {
+  if (!agreed || seq !== connectSeq || me?.viewerId !== hi.viewerId) return;
+  if (!busy && !state.joined && hi.createdAt) {
     state.joined = hi.createdAt;
     await save();
   }
-  coolUntil = (await store.get(coolKey()))[coolKey()] || 0;
-  lastScan = (await store.get(scanKey()))[scanKey()] || null;
-  await absorb();
+  if (!busy) {
+    await absorb();
+    // 旧版挂机总结没有账号 ID，仅在原账号下展示一次。
+    const legacy = (await store.get('idleSum')).idleSum;
+    if (legacy?.handle && legacy.handle === me?.handle && !task && !busy && agreed && seq === connectSeq) {
+      showSummary(legacy, T('上次挂机在侧边栏关掉或浏览器退出时停了，下面算到最后一轮做完。'));
+      await store.remove('idleSum');
+    }
+  }
   await refreshActive();
   if (switched && view === 'person') return go('today');
   render();
@@ -143,18 +169,22 @@ async function connect() {
 const outsideKey = () => 'outside_' + me.viewerId;
 const noteEditKey = () => 'note_edit_' + me.viewerId;
 async function absorb() {
-  if (!me) return;
+  if (!me || tracking) return;
+  const viewer = me.viewerId;
   const ok = outsideKey();
   const nk = noteEditKey();
   const got = await store.get([ok, nk]);
+  if (tracking || me?.viewerId !== viewer) return;
   let changed = false;
   if (got[ok]?.length) {
     await store.remove(ok);
+    if (me?.viewerId !== viewer) return;
     state = R.absorb(state, got[ok], Date.now());
     changed = true;
   }
   if (got[nk]?.length) {
     await store.remove(nk);
+    if (me?.viewerId !== viewer) return;
     const next = structuredClone(state);
     for (const item of got[nk]) {
       if (!/^\d+$/.test(item?.id)) continue;
@@ -177,7 +207,12 @@ async function absorb() {
 function setBusy(on) {
   busy = on;
   $('progress').hidden = !on;
-  if (!on) { stopWork = null; $('hold').hidden = true; $('progressText').className = ''; }
+  if (!on) {
+    $('pauseScan').hidden = true;
+    $('pauseScan').onclick = null;
+    $('hold').textContent = T('翻列表时请保持 X 页面和侧栏打开，切走会暂停。');
+    stopWork = null; $('hold').hidden = true; $('progressText').className = '';
+  }
   render();
 }
 function showProgress(label, got, total, extra = '') {
@@ -186,13 +221,22 @@ function showProgress(label, got, total, extra = '') {
 }
 const waitText = (ms) => (ms > 9e4 ? T('{n} 分钟', { n: Math.ceil(ms / 6e4) }) : T('{n} 秒', { n: Math.max(1, Math.ceil(ms / 1e3)) }));
 const progressOf = (label) => (m) => {
-  $('progressText').classList.toggle('bad', !!m.hidden);
-  showProgress(label, m.got, m.total, m.waitUntil > Date.now() ? T('，X 限流，约 {t}后继续', { t: waitText(m.waitUntil - Date.now()) }) : m.hidden ? T('，已暂停，切回 X 页面就继续') : '');
+  $('progressText').classList.toggle('bad', !!(m.hidden || m.manual));
+  let extra = '';
+  if (m.hidden) extra = T('，已暂停，切回 X 页面就继续');
+  else if (m.manual) extra = T('，请在 {t}内点 X 的「重试」继续，不要刷新', { t: waitText(m.manualUntil - Date.now()) });
+  else if (m.waitUntil > Date.now()) {
+    const t = waitText(m.waitUntil - Date.now());
+    extra = T(m.temporary ? '，加载失败，约 {t}后重试' : '，X 限流，约 {t}后继续', { t });
+  }
+  showProgress(label, m.got, m.total, extra);
 };
 
-const openList = (tabId, path) => openPage(tabId, `${me.handle}/${path}`);
 async function openPage(tabId, path) {
   await chrome.tabs.update(tabId, { url: `https://x.com/${path}`, active: true });
+  return waitForPage(tabId);
+}
+async function waitForPage(tabId) {
   await sleep(800);
   for (let i = 0; i < 20; i++) {
     const t = await chrome.tabs.get(tabId).catch(() => null);
@@ -203,88 +247,106 @@ async function openPage(tabId, path) {
   return false;
 }
 
-// quick：粉丝只翻到碰见老粉丝为止。返回 'ok' 扫完、'stopped' 中途停了、'fail' 没扫成
-async function scan(quick = false) {
-  if (busy || !me) return 'fail';
-  if (!me.handle) {
-    await connect(); // 连接时 X 可能还没画出导航栏
-    if (busy || !me) return 'fail';
-    if (!me.handle) { say(T('没读到你的用户名，等 X 页面加载完再试'), true); return 'fail'; }
+const jobKey = () => 'scanJob_' + me.viewerId;
+const filtersURL = 'https://x.com/settings/notifications/filters';
+let background = null;
+let tracking = false; // 当前的忙碌状态由后台任务持有
+let task = null;
+const taskKey = () => 'taskJob_' + me.viewerId;
+const scanActive = job => ['checking', 'running', 'waiting'].includes(job?.phase);
+const taskActive = job => ['running', 'waiting', 'scanning', 'paused'].includes(job?.phase);
+const quickQuality = job => !job?.quick ? '' : job.quality === 'filter'
+  ? T('质量过滤已开启。快速扫描只核对互关，完整扫描前请关闭过滤。')
+  : job.quality === 'unknown' ? T('无法确认质量过滤。快速扫描只核对互关，不读取粉丝名单。') : '';
+const fullCommand = (action, extra = {}) => chrome.runtime.sendMessage({
+  type: 'fullScan', viewerId: me.viewerId, handle: me.handle, action, ...extra,
+});
+const jobText = {
+  filter: 'X 已开启质量过滤，可能隐藏粉丝。请先关闭，扫完可再开启。',
+  unknown: '无法确认质量过滤是否关闭。请检查 X 设置后重试，名册未更新。',
+  foreground: 'X 在后台停止加载。可在后台重试，或切到前台并保持扫描页可见。',
+  incomplete: '粉丝人数与 X 总数不符，未更新名册。请重新核对。',
+  expired: '扫描进度已过期，请重新扫描。',
+  stale: '新旧名单无法衔接，名册未更新。请从头核对。',
+  account: 'X 登录账号变了，请重新扫描',
+  page: 'X 页面加载失败，请重试。名册未更新。',
+  save: '断点保存失败，本次未更新名册。',
+  paused: '扫描已暂停，尚未保存进度。请重新扫描。',
+  complete: '完整扫描已完成，打开名册查看结果。',
+};
+function syncJob(job, nextTask = task) {
+  const wasTracking = tracking;
+  const previous = task;
+  background = job || null;
+  task = nextTask || null;
+  tracking = taskActive(task) || scanActive(job);
+  if (tracking && !wasTracking) {
+    say('');
+    setBusy(true);
   }
-  let stopped = false;
-  const first = !state.based;
-  quick &&= R.canQuick(state);
-  lastScan = (await store.get(scanKey()))[scanKey()] || null; // 别的窗口可能刚扫过
-  if (busy || !me) return 'fail';
-  const wait = R.scanWait(lastScan, scanCool, quick, Date.now(), state.unseen);
-  if (wait) { render(); say(T('还在冷却，{t} 后才能扫描', { t: R.clock(wait) }), true); return 'fail'; }
-  // 开始读粉丝就算一次，中途停止或关掉侧边栏也算；读失败不算
-  const noteScan = (on) => { lastScan = on ? { at: Date.now(), quick } : null; return on ? store.set({ [scanKey()]: lastScan }) : store.remove(scanKey()); };
-  if (!state.history.length && state.counts) state.history = S.noteTotal([], state.followersAt, state.counts.followers);
-  setBusy(true);
-  $('hold').hidden = false;
-  say('');
-  const t = await findTab();
-  if (!t) { setBusy(false); await connect(); return 'fail'; }
-  let result = 'fail';
-  const run = async (msg, label) => {
-    const c = call(t.id, msg, { onProgress: progressOf(label) });
-    stopWork = () => { stopped = true; c.stop(); };
-    if (stopped) c.stop();
-    return c.done;
-  };
-  stopWork = () => (stopped = true);
-  const notes = [];
-  try {
-    showProgress('扫描正在关注', 0);
-    let r = await run({ type: 'following' }, '扫描正在关注');
-    if (!r.ok && !stopped && (await openList(t.id, 'following'))) r = await run({ type: 'scroll', op: 'Following' }, '扫描正在关注');
-    if (!r.ok) throw new Error(T('读取「正在关注」失败：{e}', { e: reason(r.error) }));
-    const fullFollowing = !!r.end;
-    state = R.applyFollowing(state, r.users, { complete: fullFollowing, now: Date.now() });
-    await save();
-    render();
-    if (!fullFollowing) notes.push(T('「正在关注」没扫全'));
-
-    let counts = r.counts;
-    if (!stopped) {
-      showProgress(quick ? '扫描新粉丝' : '扫描粉丝', 0);
-      if (!(await openList(t.id, 'followers'))) throw new Error(T('打不开粉丝页，「正在关注」的结果已保存'));
-      const known = quick ? Object.keys(state.known) : undefined;
-      await noteScan(true);
-      r = await run({ type: 'scroll', op: 'Followers', known }, quick ? '扫描新粉丝' : '扫描粉丝');
-      await noteScan(r.ok);
-      if (!r.ok) throw new Error(T('读取粉丝失败：{e}', { e: reason(r.error) }));
-      counts = r.counts || counts;
-      const full = R.isComplete(r.end, r.users.length, counts?.followers);
-      const fast = quick && !full;
-      state = R.applyFollowers(state, r.users, { complete: full, now: Date.now() });
-      state = R.reconcile(state, counts?.followers, full);
-      if (full && fullFollowing && !stopped) state.retention = sampleRetention(state, Date.now());
-      if (fast && !r.caught && !stopped) notes.push(T('粉丝列表没翻够，新粉丝可能漏了'));
-      if (!full && !fast) notes.push(counts?.followers == null && r.end ? T('没读到粉丝总数，没法核对扫没扫全，这次只更新能确定的') : T('粉丝没扫全（{n}），这次只更新能确定的', { n: r.users.length + (counts?.followers ? ' / ' + counts.followers : '') }));
+  if (taskActive(task)) {
+    renderTask();
+    return;
+  }
+  if (scanActive(job)) {
+    $('idle').hidden = true;
+    $('progress').hidden = false;
+    stopWork = () => fullCommand('cancelled');
+    $('pauseScan').onclick = () => fullCommand('paused');
+    $('pauseScan').hidden = !job.got && job.op !== 'Followers';
+    $('hold').hidden = false;
+    const waiting = job.phase === 'waiting';
+    const left = (job.verifyAt || job.waitUntil) - Date.now();
+    if (job.verifying && (!waiting || job.verifyAt)) {
+      showProgress('扫描粉丝', job.got, job.total, T('，待复核'));
+      $('hold').textContent = waiting && left > 0
+        ? T('X 设置暂时无法读取。名单已保存，约 {t} 后自动复核，名册尚未更新。', { t: waitText(left) })
+        : T('正在复核账号、质量过滤和粉丝人数，核对通过后更新名册。');
+      return;
     }
-    if (counts) { state.counts = counts; state.history = S.noteTotal(state.history, Date.now(), counts.followers); }
-    await save();
-    say(T(stopped ? '已停止。' : quick ? '快速扫描完成。' : '扫描完成。') + (first && state.based ? T('现状已记下，下次扫描起能看到谁来了、谁走了。') : '') + notes.join(T('；')));
-    result = stopped ? 'stopped' : 'ok';
-  } catch (e) {
-    say(e.message, true);
-    if (stopped) result = 'stopped';
-  } finally {
+    $('hold').textContent = waiting
+      ? (left > 0 ? T('约 {t} 后自动重试，可关闭侧栏。', { t: waitText(left) }) : T('等待 X 恢复额度，稍后自动重试。'))
+      : T(job.recovering ? '正在核对账号和已保存的进度。' : job.focus ? '请让扫描页保持可见，切走后暂停。' : '可关闭侧栏。退出 Chrome 会中断扫描，重开后会自动尝试续扫。');
+    if (job.phase === 'checking' || (job.recovering && !waiting)) {
+      $('bar').removeAttribute('value');
+      $('progressText').textContent = T(job.recovering ? '正在恢复上次的扫描…' : '正在检测 X 质量过滤…');
+    } else {
+      showProgress(job.op === 'Following' ? '扫描正在关注' : '扫描粉丝', job.got, job.total, waiting ? T('，X 限流') : '');
+    }
+    if (!waiting && quickQuality(job)) $('hold').textContent += ' ' + quickQuality(job);
+  } else if (wasTracking) {
     setBusy(false);
+    if (!job && !task) say(T('已停止。'));
   }
-  return result;
+  if (!tracking && task && (!job || job.taskId || task.startedAt >= job.startedAt)
+      && (previous?.taskId !== task.taskId || previous?.phase !== task.phase)) {
+    finishTask(task);
+  }
+}
+async function scan(quick = false, resume = false, retry = false) {
+  if (busy || !me) return;
+  if (resume) quick = !!checkpoint?.quick;
+  const focus = !retry && background?.phase === 'foreground' && !!background.quick === quick;
+  const id = me.viewerId;
+  if (!me.handle) await connect();
+  if (me?.viewerId !== id) return;
+  if (!me.handle) return say(T('没读到你的用户名，等 X 页面加载完再试'), true);
+  const runId = resume ? checkpoint?.runId : null;
+  const restart = resume && !!checkpoint && ['incomplete','stale'].includes(background?.phase);
+  if (restart && !await confirmBox(T('无法接上原来的位置'), T('名单已变化或翻页位置已失效。要从这份名单的第一页重新核对吗？取消会保留断点。'), T('重新核对'))) return;
+  if (!agreed || busy || me?.viewerId !== id || (resume && (!runId || runId !== checkpoint?.runId))) return;
+  const ok = await fullCommand('start', { resume: runId, focus, restart, quick }).catch(() => false);
+  if (!ok) { say(T('扫描未能启动，请检查冷却时间和断点。'), true); await connect(); }
 }
 
 // ---------- 翻列表 ----------
 const listId = (v) => String(v || '').match(/(?:^|lists\/)(\d{4,25})(?:\D|$)/)?.[1] || null;
-async function refreshList() {
+async function refreshList(requestedId) {
   if (busy) return;
   if (!me || $('scan').dataset.go) return say(T('连不上 X 页面，先打开或刷新一下 X'), true);
-  const id = listId($('hListUrl').value.trim());
+  const id = listId(requestedId || $('hListUrl').value.trim());
   if (!id) return say(T('贴一个 X 列表的链接，像 x.com/i/lists/123456'), true);
-  await store.set({ hotListId: id });
+  if (!requestedId) await store.set({ hotListId: id });
   if (!(await store.get('capture')).capture) return say(T('先勾选上面的记录开关，再翻列表'), true);
   const t = await findTab();
   if (!t) return connect();
@@ -414,68 +476,47 @@ function drawDaily() {
 }
 
 // ---------- 关注 / 取关 ----------
-// 返回 { ok 成功几个, failed 失败的编号, halted 遇到错误停下或没能开始, stopped 手动停了 }
-// cap：这次最多几个；chained：挂机同一轮里接着上一批做，不查冷却；onDone：每成功一个回调一次
-async function act(ids, action, batch, { cap = caps[action], chained = false, onDone } = {}) {
-  const out = { ok: 0, failed: [], halted: true, stopped: false };
-  if (!me || busy) return out;
-  if ($('scan').dataset.go) { say(T('连不上 X 页面，先打开或刷新一下 X'), true); return out; }
+// 单个手动操作保留在侧栏，复用后台的账号锁与操作限额。
+async function act(id, action) {
+  if (!me || busy) return;
+  if ($('scan').dataset.go) return say(T('连不上 X 页面，先打开或刷新一下 X'), true);
+  const { viewerId } = me;
   const verb = VERB[action];
-  const viewerId = me.viewerId;
-  const logKey = 'actions_' + viewerId;
-  ids = ids.slice(0, cap);
   let stopped = false;
-  let ok = 0;
-  const failed = [];
-  let end = '';
-  let sent = false;
-  // 每发一次就把冷却往后推，中途关掉侧边栏也算数
-  const startCool = async () => { if (batch && cool) await store.set({ [coolKey()]: (coolUntil = Date.now() + cool * 6e4) }); };
   setBusy(true);
   say('');
   stopWork = () => (stopped = true);
   try {
-    if (batch && !chained) {
-      coolUntil = (await store.get(coolKey()))[coolKey()] || 0; // 别的窗口可能刚做过一批
-      if (coolUntil > Date.now()) { say(T('还在冷却，{t} 后才能批量操作', { t: R.clock(coolUntil - Date.now()) }), true); return out; }
-    }
-    const t = await findTab();
-    if (!t) { say(T('先打开 X'), true); return out; }
-    out.halted = false;
-    for (const [i, id] of ids.entries()) {
-      let q;
-      while (!stopped && !(q = R.quota((await store.get(logKey))[logKey] || [], Date.now())).left) {
-        showProgress(verb, i, ids.length, T('，15 分钟内满 {n} 次了，约 {t}后继续', { n: R.WINDOW_LIMIT, t: waitText(q.resetAt - Date.now()) }));
-        await sleep(1000);
-      }
-      if (stopped) { end = T('已停止。'); out.stopped = true; break; }
-      showProgress(verb, i, ids.length);
-      await store.set({ [logKey]: [...q.recent, Date.now()] }); // 先记账再动手，失败也算一次
-      sent = true;
-      await startCool();
-      const r = await ask(t.id, { type: 'relation', action, id, viewerId }, 20000);
-      picked.delete(id);
-      if (r.ok) {
-        ok++;
-        onDone?.(id);
+    await navigator.locks.request('scan_' + viewerId, { ifAvailable: true }, async lock => {
+      if (!lock) return say(T('请先结束当前任务。'), true);
+      const t = await findTab();
+      if (!t) return say(T('先打开 X'), true);
+      while (agreed && me?.viewerId === viewerId && !stopped) {
+        const data = await store.get([taskKey(), jobKey(), 'wlbViewerId', 'consent']);
+        if (stopped || !agreed || me?.viewerId !== viewerId || !data.consent || data.wlbViewerId !== viewerId) break;
+        if (taskActive(data[taskKey()]) || scanActive(data[jobKey()])) return say(T('请先结束当前任务。'), true);
+        const q = await chrome.runtime.sendMessage({ type: 'reserveAction', viewerId }).catch(() => null);
+        if (!q?.ok && !q?.resetAt) return say(T('遇到错误，已停下。'), true);
+        if (q.resetAt) {
+          showProgress(verb, 0, 1, T('，15 分钟内满 {n} 次了，约 {t}后继续', { n: R.WINDOW_LIMIT, t: waitText(q.resetAt - Date.now()) }));
+          await sleep(1000);
+          continue;
+        }
+        showProgress(verb, 0, 1);
+        if (stopped || !agreed || me?.viewerId !== viewerId) break;
+        const r = await ask(t.id, { type: 'relation', action, id, viewerId }, 20000);
+        if (!agreed || me?.viewerId !== viewerId) return;
+        picked.delete(id);
+        if (!r.ok) return say(T('{who}：{e}', { who: '@' + (state.users[id]?.handle || id), e: reason(r.error) }), true);
         state = R.afterAction(state, id, action, Date.now());
         await save();
-        render();
-      } else {
-        failed.push(T('{who}：{e}', { who: '@' + (state.users[id]?.handle || id), e: reason(r.error) }));
-        out.failed.push(id);
-        if (r.halt || r.lost) { end = T('遇到错误，已停下。'); out.halted = true; break; }
+        return say(T('{verb}成功 {n} 个', { verb: T(verb), action, n: 1 }));
       }
-      if (i < ids.length - 1) for (let left = 5000 + Math.random() * 3000; left > 0 && !stopped; left -= 200) await sleep(200);
-    }
-    say(end + T('{verb}成功 {n} 个', { verb: T(verb), action, n: ok }) + (failed.length ? T('，失败 {n} 个（{list}）', { n: failed.length, list: failed.join(T('；')) }) : ''), !!failed.length);
+      say(T('已停止。'));
+    });
   } finally {
-    if (sent) await startCool();
     setBusy(false);
   }
-  out.ok = ok;
-  out.stopped ||= stopped;
-  return out;
 }
 
 function confirmBox(title, text, yes) {
@@ -488,53 +529,102 @@ function confirmBox(title, text, yes) {
   return new Promise((r) => d.addEventListener('close', () => r(d.returnValue === 'yes'), { once: true }));
 }
 
+// ---------- 后台批量操作与睡眠挂机 ----------
+let idleDays = 7;
+const taskReason = {
+  account: 'X 登录账号已变化，操作已停止。请切回原账号后重试。',
+  scan: '未能完整核对名单，任务已停止。请先检查 X 质量过滤和扫描进度。',
+  busy: '请先结束当前任务。',
+  cooldown: '正在冷却，请稍后重试。',
+  uncertain: '上次操作结果不确定，继续前会先完整核对名单。',
+  restart: '后台任务已暂停，请确认后继续。',
+  cancelled: '已停止。',
+  limit: '选中人数超过单次上限，请重新选择。',
+  failed: '遇到错误，已停下。',
+  invalid: '名单或设置已变化，请重新选择。',
+  empty: '这个名单里没有能操作的账号',
+};
+const taskHint = '可关闭侧栏。请保持 Chrome 运行，重启后需再次确认才能继续。';
+const batchWarning = 'X 不允许批量操作，做多了账号可能被限制或封禁。风险由你自己承担，与开发者无关。';
+const idleWarning = 'X 不允许自动关注、取关，做多了账号可能被限制或封禁。风险由你自己承担，与开发者无关。';
+const idleHint = '挂机时可关闭侧栏。请保持电脑唤醒、Chrome 运行和当前 X 账号登录。重启后需再次确认才能继续。';
+const pendingHint = '请先到「今日」继续扫描或放弃已保存的进度。';
+
+async function taskCommand(action, payload = {}) {
+  if (!me || !agreed) return;
+  const { viewerId, handle } = me;
+  const result = await chrome.runtime.sendMessage({ type: 'backgroundTask', viewerId, handle, action, ...payload }).catch(() => null);
+  if (me?.viewerId !== viewerId || !agreed) return;
+  if (!result?.ok && action !== 'dismiss') {
+    say(T(taskReason[result?.reason] || '后台任务未能启动，请检查账号和扫描进度。'), true);
+    await connect();
+  }
+}
 async function askAct(ids, action, batch = false) {
-  const key = 'actions_' + me.viewerId;
+  if (!me || busy || !ids.length) return;
+  if (batch && checkpoint) return say(T(pendingHint), true);
+  if ($('scan').dataset.go) return say(T('连不上 X 页面，先打开或刷新一下 X'), true);
+  const viewerId = me.viewerId, selectedGroup = group;
+  const activePicked = ids.filter(id => activeIds.has(id));
+  const key = 'actions_' + viewerId;
   const { left } = R.quota((await store.get(key))[key] || [], Date.now());
-  const names = ids.slice(0, 3).map((id) => '@' + state.users[id].handle).join(T('、')) + (ids.length > 3 ? T(' 等') : '');
-  const more = batch ? `\n${T('大约要 {n} 分钟，期间别关侧边栏和 X 页面，中途可以停。', { n: R.estimate(ids.length, left) })}${cool ? T('做完冷却 {n} 分钟。', { n: cool }) : ''}\n${T('X 不允许批量操作，做多了账号可能被限制或封禁。风险由你自己承担，与开发者无关。')}` : '';
-  if (await confirmBox(T('{verb} {n} 个账号？', { verb: T(VERB[action]), n: ids.length }), names + more, T(VERB[action]))) await act(ids, action, batch);
+  if (busy || me?.viewerId !== viewerId) return;
+  const names = ids.slice(0, 3).map((id) => '@' + (state.users[id]?.handle || id)).join(T('、')) + (ids.length > 3 ? T(' 等') : '');
+  const more = batch ? '\n' + T('大约要 {n} 分钟。', { n: R.estimate(ids.length, left) }) + T(taskHint)
+    + (cool ? T('做完冷却 {n} 分钟。', { n: cool }) : '') + '\n' + T(batchWarning) : '';
+  if (!batch && action === 'unfollow') {
+    const u = state.users[ids[0]];
+    if (!await confirmBox(T('确定取消关注吗？'), [u?.name, names].filter(Boolean).join('\n'), T('确认取关'))) return;
+  } else if (!await confirmBox(T('{verb} {n} 个账号？', { verb: T(VERB[action]), n: ids.length }), names + more, T(VERB[action]))) return;
+  if (busy || !agreed || me?.viewerId !== viewerId) return;
+  if (!batch) return act(ids[0], action);
+  if (checkpoint) return say(T(pendingHint), true);
+  await taskCommand('start', { kind: 'batch', operation: action, group: selectedGroup, ids, activePicked });
 }
 
-// ---------- 睡眠挂机 ----------
-// 每轮随机隔 30 到 60 分钟：先扫描，再回关蓝 V，回关完了取关没回关的。侧边栏开着才跑
-const IDLE_FULL = 4 * 36e5; // 距上次完整扫描超过这么久，这一轮做完整扫描
-let idle = null; // { next, running, fails, skip, last, sum }
-let idleDays = 7; // 取关门槛：关注满几天还没回关；0 是不限
-const fullKey = () => 'full_' + me.viewerId;
-
+const idlePlanText = days => T('开始后每隔 30 到 60 分钟自动扫描一次，先回关没回关的蓝 V，回关完再取关没回关你的人（{d}），每轮最多 {n} 个。', {
+  d: days ? T('关注满 {n} 天的', { n: days }) : T('不限关注时长'), n: R.WINDOW_LIMIT,
+});
 async function startIdle() {
-  if (idle || busy) return;
+  if (busy) return;
+  if (checkpoint) return say(T(pendingHint), true);
   if (!me || $('scan').dataset.go) return say(T('连不上 X 页面，先打开或刷新一下 X'), true);
-  const text = [
-    T('开始后每隔 30 到 60 分钟自动扫描一次，先回关没回关的蓝 V，回关完再取关没回关你的人（{d}），每轮最多 {n} 个。', { d: idleDays ? T('关注满 {n} 天的', { n: idleDays }) : T('不限关注时长'), n: R.WINDOW_LIMIT }),
-    T('挂机期间：电脑保持唤醒，别合盖、别休眠；浏览器别关；X 页面别动，别切标签页、别最小化窗口，侧边栏也别关。'),
-    T('X 不允许自动关注、取关，做多了账号可能被限制或封禁。风险由你自己承担，与开发者无关。'),
-  ].join('\n\n');
-  if (!(await confirmBox(T('开始睡眠挂机？'), text, T('开始挂机')))) return;
-  // sum：这次挂机的账，每轮存一份；侧边栏关掉时来不及弹总结，下次打开再弹
-  const sum = { handle: me.handle, at: Date.now(), rounds: 0, quick: 0, full: 0, follow: [], unfollow: [], failed: 0, fans0: state.counts?.followers ?? null, fans1: null };
-  idle = { next: Date.now(), running: false, fails: 0, skip: new Set(), last: '', sum };
-  await store.set({ idleSum: { ...sum, end: sum.at } });
-  chrome.power?.requestKeepAwake('display');
-  say(T('睡眠挂机已开始。'));
-  renderIdle();
+  const viewerId = me.viewerId, days = idleDays;
+  const text = [idlePlanText(days), T('每轮先完整扫描，确认名单后再操作。请先关闭 X 质量过滤，以免漏掉粉丝。'), T(idleHint), T(idleWarning)].join('\n\n');
+  if (!await confirmBox(T('开始睡眠挂机？'), text, T('开始挂机'))) return;
+  if (!busy && !checkpoint && me?.viewerId === viewerId) await taskCommand('start', { kind: 'idle', days });
 }
-async function stopIdle(text, bad = false) {
-  if (!idle) return;
-  const { sum } = idle;
-  idle = null;
-  chrome.power?.releaseKeepAwake();
-  if (text) say(text, bad);
-  renderIdle();
-  for (let i = 0; busy && i < 125; i++) await sleep(200); // 手上那一个做完再结账
-  sum.end = Date.now();
-  sum.fans1 = me?.handle === sum.handle ? state.counts?.followers ?? null : null;
-  await store.remove('idleSum');
-  showSummary(sum, text || T('挂机已停止。'), bad);
+async function resumeTask() {
+  const job = task;
+  if (job?.phase !== 'paused' || job.viewerId !== me?.viewerId || $('scan').dataset.go) return;
+  const idle = job.kind === 'idle';
+  const scope = idle ? idlePlanText(job.days) : T('剩余 {n} 个账号待{verb}。', { n: job.remaining.length, verb: T(VERB[job.action]) });
+  const text = ['@' + job.handle, scope, T('继续前会完整扫描，重新核对名单。请先关闭 X 质量过滤。'), T(idle ? idleWarning : batchWarning)].join('\n\n');
+  if (!await confirmBox(T('继续后台任务？'), text, T('确认继续'))) return;
+  if (task?.taskId === job.taskId && task.phase === 'paused' && me?.viewerId === job.viewerId) await taskCommand('resume', { taskId: job.taskId });
 }
 
-const handleOf = (id) => '@' + (state.users[id]?.handle || id);
+function finishTask(job) {
+  const bad = job.phase === 'error';
+  const why = taskReason[job.reason] || (bad ? '遇到错误，已停下。' : '');
+  if (job.kind === 'idle' && job.sum) {
+    showSummary(job.sum, T(why || '挂机已停止。'), bad);
+    $('idleSum').onclose = () => {
+      if (me?.viewerId === job.viewerId && task?.taskId === job.taskId) taskCommand('dismiss', { taskId: job.taskId });
+    };
+    return;
+  }
+  const result = T('{verb}成功 {n} 个', { verb: T(VERB[job.action]), action: job.action, n: job.ok });
+  const failed = job.failed?.length ? T('，失败 {n} 个（{list}）', { n: job.failed.length, list: job.failed.slice(0, 3).map(id => '@' + (state.users[id]?.handle || id)).join(T('、')) }) : '';
+  const skipped = job.skipped?.length ? T('，跳过 {n} 个', { n: job.skipped.length }) : '';
+  say((why ? T(why) : '') + result + failed + skipped, bad || !!failed);
+  const dismiss = el('button', { type: 'button', textContent: T('知道了'), onclick: () => {
+    if (me?.viewerId === job.viewerId && task?.taskId === job.taskId) taskCommand('dismiss', { taskId: job.taskId });
+    say('');
+  } });
+  $('message').append(' ', dismiss);
+}
+
 const span = (ms) => { const m = Math.max(1, Math.round(ms / 6e4)); return m < 60 ? T('{n} 分钟', { n: m }) : T('{h} 小时 {m} 分钟', { h: Math.floor(m / 60), m: m % 60 }); };
 function showSummary(sum, why, bad = false) {
   const d = $('idleSum');
@@ -555,90 +645,62 @@ function showSummary(sum, why, bad = false) {
   if (!d.open) d.showModal();
 }
 
-async function idleRound() {
-  const my = idle;
-  my.running = true;
-  my.sum.rounds++;
-  renderIdle();
-  const viewer = me?.viewerId;
-  const live = () => idle === my && me?.viewerId === viewer;
-  try {
-    if (!viewer || $('scan').dataset.go) { if (++my.fails >= 2) stopIdle(T('连续两轮连不上 X 页面，挂机已停止。'), true); return; }
-    let full = !R.canQuick(state) || Date.now() - ((await store.get(fullKey()))[fullKey()] || 0) > IDLE_FULL;
-    let r = await scan(!full);
-    if (r === 'ok') my.sum[full ? 'full' : 'quick']++;
-    if (r === 'ok' && !full && state.unseen && live()) { full = true; r = await scan(false); if (r === 'ok') my.sum.full++; } // 人数对不上，补一次完整扫描
-    if (!live()) return stopIdle(T('X 账号换了，挂机已停止。'), true);
-    if (r === 'stopped') return stopIdle(T('已停止，挂机也停了。'));
-    if (r !== 'ok') { if (++my.fails >= 2) stopIdle(T('连续两轮扫描失败，挂机已停止。'), true); return; }
-    my.fails = 0;
-    if (full) await store.set({ [fullKey()]: Date.now() });
-    coolUntil = (await store.get(coolKey()))[coolKey()] || 0;
-    await refreshActive();
-    const plan = (cap) => S.idlePlan(state, { days: idleDays, cap, now: Date.now(), skip: my.skip, activeIds });
-    const first = plan(R.WINDOW_LIMIT);
-    if (!first.follow.length && !first.unfollow.length) { my.last = T('这一轮没有要回关或取关的人'); return; }
-    if (coolUntil > Date.now()) { my.last = T('批量冷却还没结束，下一轮再做'); return; }
-    // 一轮共 15 个名额，不受名册里的单次上限影响：先回关蓝 V，剩下的名额接着取关
-    let used = 0;
-    const done = { follow: 0, unfollow: 0 };
-    for (const action of ['follow', 'unfollow']) {
-      const ids = plan(R.WINDOW_LIMIT - used)[action];
-      if (!ids.length) continue;
-      if (used) for (let w = 5000 + Math.random() * 3000; w > 0 && live(); w -= 200) await sleep(200);
-      if (!live()) return;
-      const a = await act(ids, action, true, { cap: ids.length, chained: used > 0, onDone: (id) => my.sum[action].push(handleOf(id)) });
-      my.sum.failed += a.failed.length;
-      if (!live()) return;
-      for (const id of a.failed) my.skip.add(id);
-      used += a.ok + a.failed.length;
-      done[action] = a.ok;
-      if (a.stopped) return stopIdle(T('已停止，挂机也停了。'));
-      if (a.halted) return stopIdle(T('X 报错，挂机已停止：') + $('message').textContent, true);
-    }
-    const left = plan(0);
-    my.last = T('上一轮回关 {a} 个、取关 {b} 个；没回关的蓝 V 还剩 {c} 个，待取关还剩 {d} 个', { a: done.follow, b: done.unfollow, c: left.blueLeft, d: left.outLeft });
-  } catch (e) {
-    console.error(e);
-    if (idle === my && ++my.fails >= 2) stopIdle(T('连续两轮出错，挂机已停止。'), true);
-  } finally {
-    if (idle === my) {
-      my.sum.fans1 = state.counts?.followers ?? my.sum.fans1;
-      store.set({ idleSum: { ...my.sum, end: Date.now() } });
-      const now = Date.now();
-      const gap = (30 + Math.random() * 30) * 6e4;
-      my.next = now + Math.max(gap, coolUntil - now, R.scanWait(lastScan, scanCool, true, now));
-      my.running = false;
-      renderIdle();
-    }
+function renderTask() {
+  const active = taskActive(task);
+  $('idleGo').disabled = busy;
+  $('idleGo').title = checkpoint ? T(pendingHint) : '';
+  $('idleDays').disabled = active;
+  const paused = task?.phase === 'paused';
+  const idle = task?.kind === 'idle';
+  $('idle').hidden = !active || (!idle && !paused);
+  if (!active) return;
+  const cancel = () => taskCommand('cancel', { taskId: task.taskId });
+  $('progress').hidden = idle || paused;
+  $('pauseScan').hidden = true;
+  $('idleStop').textContent = T(idle ? '停止挂机' : '停止');
+  $('idleStop').onclick = stopWork = cancel;
+  $('taskResume').hidden = !paused;
+  $('taskResume').disabled = !!$('scan').dataset.go;
+  const label = idle ? T('睡眠挂机') : T(VERB[task.action]) + ' ' + task.got + ' / ' + task.total;
+  if (paused) {
+    $('idleText').textContent = '@' + task.handle + ' · ' + label + '\n' + T(taskReason[task.reason] || taskReason.restart);
+    return;
   }
+  const left = Math.max(0, (task.waitUntil || 0) - Date.now());
+  const checking = task.phase === 'scanning' && background?.taskId === task.taskId;
+  let extra = '';
+  if (checking) {
+    extra = T('，正在完整核对名单') + ' · ' + T(background.op === 'Followers' ? '粉丝' : '正在关注') + ' ' + background.got + (background.total ? ' / ' + background.total : '');
+    if (background.phase === 'waiting') extra += T('，X 限流') + T('，约 {t} 后继续', { t: waitText((background.verifyAt || background.waitUntil) - Date.now()) });
+  } else if (task.phase === 'waiting' && task.reason === 'quota') {
+    extra = T('，15 分钟内满 {n} 次了，约 {t}后继续', { n: R.WINDOW_LIMIT, t: waitText(left) });
+  } else if (task.phase === 'waiting' && task.reason === 'cooldown') {
+    extra = T('，冷却 {t} 后继续', { t: R.clock(left) });
+  }
+  if (!idle) {
+    showProgress(VERB[task.action], task.got, task.total, extra);
+    $('hold').hidden = false;
+    $('hold').textContent = T(taskHint);
+    return;
+  }
+  const waiting = task.phase === 'waiting' && task.reason === 'idle';
+  const last = task.last;
+  const summary = waiting && last ? '\n' + T('上一轮回关 {a} 个、取关 {b} 个；没回关的蓝 V 还剩 {c} 个，待取关还剩 {d} 个', { a: last.follow, b: last.unfollow, c: last.blueLeft, d: last.outLeft }) : '';
+  $('idleText').textContent = T('睡眠挂机中') + T('，') + (waiting ? T('{t} 后开始下一轮', { t: R.clock(left) }) : T('这一轮正在进行') + extra) + summary;
 }
-
-function renderIdle() {
-  $('idle').hidden = !idle;
-  $('idleGo').disabled = !!idle || busy;
-  $('idleDays').disabled = !!idle;
-  if (!idle) return;
-  const left = idle.next - Date.now();
-  $('idleText').textContent = T('睡眠挂机中') + T('，') + (idle.running ? T('这一轮正在进行') : T('{t} 后开始下一轮', { t: R.clock(left) })) + (idle.last ? '\n' + idle.last : '');
-}
-setInterval(() => {
-  if (!idle) return;
-  if (!idle.running && !busy && Date.now() >= idle.next) idleRound();
-  else renderIdle();
-}, 1000);
 
 // ---------- 页面切换 ----------
-const parentView = { social: 'stats', trail: 'hot' };
-const VIEWS = ['social', 'trail', 'consent', 'today', 'roster', 'person', 'stats', 'hot', 'settings'];
+const parentView = { social: 'stats', trail: 'read', hot: 'read', ideas: 'read' };
+const VIEWS = ['social', 'trail', 'read', 'ideas', 'consent', 'today', 'roster', 'person', 'stats', 'hot', 'settings'];
 function go(to, focus = false) {
   if (!agreed) to = 'consent';
   $('nav').hidden = !agreed;
+  if (tagDraft) closeTags();
   view = to;
   for (const v of VIEWS) $('view-' + v).hidden = v !== to;
   const at = to === 'person' ? from : to;
   const base = parentView[at] || at;
-  $('subviews').hidden = to === 'person' || !['stats', 'hot'].includes(base);
+  $('subviews').hidden = to === 'person' || !['stats', 'read'].includes(base);
   for (const b of $('subviews').children) {
     const target = b.dataset.target;
     b.hidden = (parentView[target] || target) !== base;
@@ -653,7 +715,6 @@ function openPerson(id) {
   if (view !== 'person') { from = view; fromY = scrollY; }
   $('back').textContent = T({ social: '← 返回推友', roster: '← 返回名册', stats: '← 返回统计', settings: '← 返回设置' }[from] || '← 返回今日');
   person = id;
-  $('pTags').value = (state.tags[id] || []).join(T('、'));
   $('pStar').checked = !!state.starred[id];
   $('pNote').value = state.notes[id] || '';
   go('person', true);
@@ -679,19 +740,58 @@ function cell(e) {
 }
 function renderScan() {
   const on = me && !$('scan').dataset.go;
-  const can = R.canQuick(state);
+  $('scan').title = on ? T('只核对你关注的人是否回关，不读取粉丝名单。') : '';
   const wait = (quick) => R.scanWait(lastScan, scanCool, quick, Date.now(), state.unseen);
   if (on) {
-    $('scan').textContent = wait(can) ? T('冷却 {t}', { t: R.clock(wait(can)) }) : T(can ? '快速扫描' : state.followingAt ? '再扫一次' : '开始扫描');
-    $('scan').disabled = wait(can) > 0;
+    $('scan').textContent = wait(true) ? T('冷却 {t}', { t: R.clock(wait(true)) }) : T('快速扫描');
+    $('scan').disabled = wait(true) > 0;
   }
-  $('scan').hidden = busy;
-  $('scanFull').hidden = busy || !on || !can || wait(false) > 0;
+  const phase = background?.taskId || (checkpoint && background?.runId && background.runId !== checkpoint.runId) ? null : background?.phase;
+  const filter = phase === 'filter' || phase === 'unknown';
+  const restart = phase === 'stale' || phase === 'incomplete';
+  const note = on && !busy && !(phase === 'paused' && (checkpoint || background.got || background.op === 'Followers'))
+    && (phase === 'complete' && background.quick ? '快速扫描完成。只核对了你关注的人，查看全部粉丝变化请用完整扫描。'
+      : phase === 'incomplete' && background.op === 'Following' ? '关注人数与 X 总数不符，未更新名册。请重新核对。' : jobText[phase]);
+  $('scanNotice').hidden = !note;
+  if (note) {
+    $('scanNoticeText').textContent = T(note) + (phase === 'incomplete' ? ' ' + background.got + ' / ' + (background.total ?? '—') : '');
+    const warning = phase === 'complete' && quickQuality(background);
+    if (warning) $('scanNoticeText').textContent += ' ' + warning;
+    $('openFilters').hidden = !filter && !warning;
+    $('retryBackground').hidden = phase !== 'foreground';
+    $('dismissScan').hidden = !!checkpoint;
+  }
+  const paused = !!(on && !busy && checkpoint);
+  $('scanCheckpoint').hidden = !paused;
+  if (paused) {
+    const cp = checkpoint;
+    $('checkpointTitle').textContent = T(note ? '上次保存的进度' : '扫描已暂停');
+    const left = Math.max(cp.waitUntil || 0, lastScan?.waitUntil || 0, background?.waitUntil || 0) - Date.now();
+    const what = T(cp.quick ? '快速扫描' : '完整扫描') + ' · ' + T(cp.op === 'Following' ? '正在关注' : '粉丝');
+    $('checkpointText').textContent = what + ' ' + cp.got + (cp.total ? ' / ' + cp.total : '');
+    $('checkpointBar').hidden = !cp.total;
+    $('checkpointBar').max = cp.total || 1;
+    $('checkpointBar').value = cp.got;
+    const hint = restart ? '重新扫描会替换这份进度。'
+      : note ? '继续时会重新核对账号和名单。' : '进度已保存在本机。重开 Chrome 后仍会暂停，请在 24 小时内点「继续扫描」。';
+    $('checkpointNote').textContent = left > 0 ? T('X 限流，{t} 后可手动继续。', { t: R.clock(left) }) + ' ' + T(hint) : T(hint);
+    $('resumeScan').disabled = left > 0;
+    $('resumeScan').textContent = T(phase === 'foreground' ? '前台继续' : restart ? '重新核对' : filter ? '重新检测并继续' : '继续扫描');
+  }
+  if (!paused && !wait(true) && phase === 'foreground' && background.quick) $('scan').textContent = T('前台快速扫描');
+  $('scan').hidden = (busy && !(task?.phase === 'paused' && $('scan').dataset.go)) || paused;
+  $('scanFull').textContent = T(filter ? '重新检测' : phase === 'expired' ? '从头扫描' : phase === 'foreground' && !background.quick ? '前台扫描' : '完整扫描');
+  $('scanFull').hidden = busy || paused || !on || wait(false) > 0;
+  $('scanHint').hidden = !on || busy || paused || phase === 'foreground';
 }
 function renderToday() {
   if (me && !$('scan').dataset.go) {
-    $('account').replaceChildren(el('span', { className: 'handle', textContent: '@' + (me.handle || me.viewerId) }), ...(state.counts ? [' ', fansOf(state.counts.followers)] : []), state.followersAt ? '\n' + T('{t} 扫过', { t: when(state.followersAt) }) : '');
+    $('account').replaceChildren(el('span', { className: 'handle', textContent: '@' + (me.handle || me.viewerId) }));
+    if (state.counts?.followers != null) $('account').append(fansOf(state.counts.followers));
   }
+  const recentQuick = lastScan?.followingOnly && state.followingAt > state.followersAt;
+  const at = recentQuick ? state.followingAt : state.followersAt;
+  $('lastScan').textContent = me && !$('scan').dataset.go && at ? T(recentQuick ? '{t} 核对互关' : '{t} 扫过', { t: when(at) }) : '';
   renderScan();
   const box = $('days');
   const list = R.days(state);
@@ -701,7 +801,7 @@ function renderToday() {
   const fans = new Set(R.lists(state).fan.map((u) => u.id));
   const n = fresh.filter((id) => fans.has(id)).length;
   const todo = (text, go, onclick, disabled = false) => out.push(el('button', { type: 'button', className: 'todo', onclick, disabled }, el('span', { textContent: text }), el('span', { textContent: T(go) })));
-  if (state.unseen) todo(T(state.unseen < 0 ? '有 {n} 人走了，快速扫描认不出是谁' : '粉丝总数多了 {n} 人，快速扫描没找到', { n: Math.abs(state.unseen) }), '完整扫描', () => scan(), busy || !!$('scan').dataset.go || R.scanWait(lastScan, scanCool, false, Date.now(), state.unseen) > 0);
+  if (state.unseen) todo(T(state.unseen < 0 ? '有 {n} 人走了，快速扫描认不出是谁' : '粉丝总数多了 {n} 人，快速扫描没找到', { n: Math.abs(state.unseen) }), '完整扫描', () => scan(), busy || !!checkpoint || !!$('scan').dataset.go || R.scanWait(lastScan, scanCool, false, Date.now(), state.unseen) > 0);
   if (n) todo(T('这 7 天有 {n} 个新粉丝你没关注', { n }), '去看看', () => openGroup('fan'));
   const late = S.overdue(state, 7, Date.now()).length;
   if (late) todo(T('{n} 个人关注满 7 天还没回关', { n: late }), '去看看', () => openGroup('noback', 7));
@@ -724,7 +824,12 @@ function renderToday() {
       el('button', { type: 'button', className: 'todo', onclick: () => openPerson(m.u.id) }, el('span', { textContent: label }), el('span', { textContent: T('去看看') })),
       el('button', { type: 'button', className: 'mini', textContent: T('纪念卡'), onclick: () => openCard(m.u.id) })));
   }
-  if (!list.length) out.push(el('p', { className: 'empty', textContent: T(!me ? '连上 X 后开始扫描。' : !state.based ? '第一次扫描先记下现状。下次扫描起，这里会写谁来了、谁走了。' : '扫过了，还没有人来，也没有人走。') }));
+  if (out.length) {
+    const updates = el('div', { className: 'updates' }, ...out);
+    out.length = 0;
+    out.push(el('h2', { textContent: T('近期动态') }), updates);
+  }
+  if (!list.length) out.push(el('p', { className: 'empty', textContent: T(!me ? '连上 X 后开始扫描。' : !state.based ? '快速扫描只查互关。首次完整扫描会记录粉丝名单，之后可查看粉丝变化。' : '扫过了，还没有人来，也没有人走。') }));
   for (const d of list.slice(0, shownDays)) out.push(el('h2', { className: 'band', textContent: d.day === today ? T('{d}，今天', { d: date(d.day + 'T00:00') }) : date(d.day + 'T00:00') }), ledger(d));
   box.replaceChildren(...out);
   $('moreDays').hidden = list.length <= shownDays;
@@ -745,7 +850,7 @@ function ledger(d, max = Infinity) {
 // ---------- 名册 ----------
 function tagOptions(select) {
   const value = select.value;
-  const names = [...new Set(Object.values(state.tags).flat())].sort((a, b) => a.localeCompare(b, locale()));
+  const names = R.groupNames(state).sort((a, b) => a.localeCompare(b, locale()));
   const options = [new Option(T('全部分组'), '')];
   if (Object.keys(state.starred).length) options.push(new Option(T('特别关注'), '*'));
   for (const name of names) options.push(new Option(name, '#' + name));
@@ -759,7 +864,11 @@ function tagged(id, filter) {
 }
 const filterTag = (users) => users.filter((u) => tagged(u.id, $('tagFilter').value));
 const inGroup = () => (group === 'noback' && $('age').value ? S.overdue(state, +$('age').value, Date.now()) : R.lists(state)[group]);
-const current = () => R.filterUsers(filterTag(inGroup()), { q: $('q').value, blue: $('blue').value, sort: $('sort').value, kind: $('kind').value, activeIds });
+function rosterFilters(key) {
+  const kind = $('kind').value;
+  return { blue: $('blue').value, kind: kind === 'following' && key !== 'lost' ? '' : kind, activeIds, followingIds: state.followingIds };
+}
+const current = () => R.filterUsers(filterTag(inGroup()), { ...rosterFilters(group), q: $('q').value, sort: $('sort').value });
 const batchAction = () => (group === 'fan' ? 'follow' : 'unfollow');
 
 const GHOST_TEXT = { restricted: '账号被 X 限制了', zero: '0 帖空号', ratio: '高关注低粉' };
@@ -769,10 +878,10 @@ function prevNameOf(id) {
   const last = list.at(-1);
   return last.fromHandle.toLowerCase() !== last.toHandle.toLowerCase() ? '@' + last.fromHandle : last.fromName;
 }
-function fact(u) {
+function fact(u, mine) {
   const l = group === 'lost' && state.lost[u.id];
   const bits = [];
-  if (l) bits.push(T('{d}走的', { d: date(l.at) }), T(l.confirmed ? (R.isRestricted(u) ? '账号被 X 限制了' : u.iFollow ? '你还关注着 TA' : '你没关注 TA') : '待确认'));
+  if (l) bits.push(T('{d}走的', { d: date(l.at) }), T(l.confirmed ? (R.isRestricted(u) ? '账号被 X 限制了' : mine ? '你还关注着 TA' : '你没关注 TA') : '待确认'));
   else bits.push('@' + u.handle);
   if (state.starred[u.id]) bits.push('★');
   if (state.tags[u.id]) bits.push(...state.tags[u.id]);
@@ -796,12 +905,12 @@ function personRow(u) {
   const profile = el('a', { className: 'profile-link', href: `https://x.com/${encodeURIComponent(u.handle)}`, target: '_blank', rel: 'noopener', title: T('打开 @{h} 的 X 主页', { h: u.handle }) }, nameOf(u));
   const acts = [];
   if (mine) {
-    acts.push(el('button', { type: 'button', className: 'act danger', textContent: T('取关'), disabled: busy, onclick: () => askAct([u.id], 'unfollow') }));
     acts.push(el('button', { type: 'button', className: 'act keep', ariaPressed: String(kept), textContent: T(kept ? '已保护' : '保护'), title: T(kept ? '点击取消保护' : '保护：批量取关和睡眠挂机时跳过'), disabled: busy, onclick: () => toggleKeep(u.id) }));
   } else if (!u.requested) {
-    acts.push(el('button', { type: 'button', className: 'act solid', textContent: T(state.known[u.id] ? '回关' : '关注'), disabled: busy, onclick: () => act([u.id], 'follow') }));
+    acts.push(el('button', { type: 'button', className: 'act solid', textContent: T(state.known[u.id] ? '回关' : '关注'), disabled: busy, onclick: () => act(u.id, 'follow') }));
   }
   acts.push(el('button', { type: 'button', className: 'act detail', textContent: T('详情'), onclick: () => openPerson(u.id) }));
+  if (mine) acts.push(el('button', { type: 'button', className: 'act danger', textContent: T('取关'), disabled: busy, onclick: () => askAct([u.id], 'unfollow') }));
   return el('li', { className: 'row roster-row' },
     el('input', { type: 'checkbox', checked: picked.has(u.id), disabled: busy || !can, ariaLabel: T('选中 {name}', { name: u.name }), onchange: (e) => {
       if (e.target.checked && picked.size >= caps[batchAction()]) { e.target.checked = false; return say(T('单次上限是 {n} 个，要多选先在底部改大', { n: caps[batchAction()] }), true); }
@@ -810,7 +919,7 @@ function personRow(u) {
     } }),
     el('div', { className: 'row-main' },
       el('div', { className: 'who' },
-        el('span', {}, profile, el('small', { textContent: fact(u) })),
+        el('span', {}, profile, el('small', { textContent: fact(u, mine) })),
         el('span', {}, fansOf(u.followers), el('small', { textContent: sinceText(u) }))),
       el('div', { className: 'row-acts' }, ...acts)));
 }
@@ -824,6 +933,8 @@ function renderBatch() {
   $('bulk').disabled = busy || left > 0 || !picked.size;
 }
 function renderRoster() {
+  $('stillFollowing').hidden = group !== 'lost';
+  if (group !== 'lost' && $('kind').value === 'following') $('kind').value = '';
   tagOptions($('tagFilter'));
   $('tagOps').hidden = !$('tagFilter').value;
   $('protectTag').disabled = busy;
@@ -833,7 +944,7 @@ function renderRoster() {
     const b = $('groups').children[i];
     b.ariaPressed = String(k === group);
     b.disabled = busy;
-    b.firstChild.textContent = R.filterUsers(filterTag(all[k]), { blue: $('blue').value, kind: $('kind').value, activeIds }).length;
+    b.firstChild.textContent = R.filterUsers(filterTag(all[k]), rosterFilters(k)).length;
   });
   const list = current();
   $('age').hidden = group !== 'noback';
@@ -849,6 +960,9 @@ function renderRoster() {
 // ---------- 个人页 ----------
 let personSeq = 0;
 async function renderPerson() {
+  if (tagDraft && (busy || tagDraft.viewer !== me?.viewerId || tagDraft.id !== person)) closeTags();
+  tagSummary();
+  $('pNote').disabled = $('pStar').disabled = $('pTags').disabled = busy;
   const u = state.users[person];
   if (!u) return go('today');
   const seq = ++personSeq;
@@ -883,10 +997,10 @@ async function renderPerson() {
   $('pLog').replaceChildren(...rows.slice(0, 100).map((r) => item(...r)), ...(state.met[id] ? [item(state.met[id], T('往来簿第一次扫到 TA'))] : []));
   const acts = [];
   if (mine) {
-    acts.push(el('button', { type: 'button', textContent: T('取关'), disabled: busy, onclick: () => askAct([id], 'unfollow') }));
     acts.push(el('button', { type: 'button', textContent: T(state.keep[id] ? '批量取关不再跳过' : '批量取关时跳过'), disabled: busy, onclick: () => toggleKeep(id) }));
     if (state.known[id]) acts.push(el('button', { type: 'button', className: 'solid', textContent: T('纪念卡'), onclick: () => openCard(id) }));
-  } else if (!u.requested) acts.push(el('button', { type: 'button', className: 'solid', textContent: T(state.known[id] ? '回关' : '关注'), disabled: busy, onclick: () => act([id], 'follow') }));
+    acts.push(el('button', { type: 'button', className: 'danger', textContent: T('取关'), disabled: busy, onclick: () => askAct([id], 'unfollow') }));
+  } else if (!u.requested) acts.push(el('button', { type: 'button', className: 'solid', textContent: T(state.known[id] ? '回关' : '关注'), disabled: busy, onclick: () => act(id, 'follow') }));
   $('pActs').replaceChildren(...acts);
 }
 async function toggleKeep(id) {
@@ -1172,14 +1286,14 @@ function download(blob, name) {
 // ---------- 设置 ----------
 function renderSettings() {
   $('joined').max = R.dayOf(Date.now());
-  $('joined').disabled = !me;
+  $('joined').disabled = !me || busy;
   $('joined').value = state.joined ? R.dayOf(state.joined) : '';
   const kept = Object.keys(state.keep).map((id) => state.users[id]).filter(Boolean);
   $('kept').replaceChildren(...kept.map((u) => el('li', { className: 'row' }, el('button', { type: 'button', className: 'who', onclick: () => openPerson(u.id) }, el('span', {}, nameOf(u), el('small', { textContent: '@' + u.handle }))), el('button', { type: 'button', textContent: T('移出'), ariaLabel: T('移出 {name}', { name: u.name }), disabled: busy, onclick: () => toggleKeep(u.id) }))));
   if (!kept.length) $('kept').append(el('li', { className: 'empty', textContent: T('还没有。在个人页点「批量取关时跳过」，就会加到这里。') }));
   if (document.activeElement !== $('cool')) $('cool').value = cool;
   if (document.activeElement !== $('scanCool')) $('scanCool').value = scanCool;
-  $('cool').disabled = $('scanCool').disabled = $('wipe').disabled = $('backup').disabled = $('restore').disabled = busy;
+  $('backupReading').disabled = $('cool').disabled = $('scanCool').disabled = $('wipe').disabled = $('backup').disabled = $('restore').disabled = busy;
   renderMediaDir();
 }
 
@@ -1188,8 +1302,16 @@ function renderExtra() {
   if (view === 'trail') return renderTrail(context);
   renderSocial({ ...context, openPerson, copyImage, download, blobOf });
 }
-const RENDER = { trail: renderExtra, social: renderExtra, consent() {}, today: renderToday, roster: renderRoster, person: renderPerson, stats: renderStats, hot: renderHot, settings: renderSettings };
-const render = () => { RENDER[view](); renderIdle(); };
+const reading = initReading({
+  $, el, T, locale, go, say, viewer: () => agreed ? me : null,
+  following: () => state.followingDone && Date.now() - state.followingAt < 24 * 36e5 ? new Set(state.followingIds) : null,
+  getPosts: (viewerId) => db.allPosts(viewerId, { includeLegacy: false }),
+  getCapture: async () => !!(await store.get('capture')).capture,
+  enableCapture: () => store.set({ capture: true }),
+  openList: refreshList,
+});
+const RENDER = { read: () => reading.render('read'), ideas: () => reading.render('ideas'), trail: renderExtra, social: renderExtra, consent() {}, today: renderToday, roster: renderRoster, person: renderPerson, stats: renderStats, hot: renderHot, settings: renderSettings };
+const render = () => { RENDER[view](); renderTask(); };
 
 // ---------- 语言 ----------
 // 页面里写死的中文先记下来，切换时整批换
@@ -1220,6 +1342,7 @@ $('agree').onclick = async () => { await store.set({ consent: Date.now() }); say
 const showReward = () => { $('reward').hidden = !$('rewardImg').naturalWidth; };
 $('rewardImg').onload = $('rewardImg').onerror = showReward;
 showReward();
+$('todayRead').onclick = () => go('read', true);
 $('back').onclick = () => { go(from, true); scrollTo(0, fromY); };
 $('moreDays').onclick = () => { shownDays += 14; render(); };
 $('scan').onclick = async () => {
@@ -1230,7 +1353,31 @@ $('scan').onclick = async () => {
   else if (to === 'login') await chrome.tabs.update(t.id, { url: 'https://x.com/login', active: true });
   else await chrome.tabs.reload(t.id);
 };
+$('openFilters').onclick = () => chrome.tabs.create({ url: filtersURL });
+$('dismissScan').onclick = async () => {
+  if (!me || busy) return;
+  await store.remove(jobKey());
+};
+$('scanNotify').onchange = async () => {
+  const permissions = { permissions: ['notifications'] };
+  if ($('scanNotify').checked) $('scanNotify').checked = await chrome.permissions.request(permissions).catch(() => false);
+  else await chrome.permissions.remove(permissions);
+};
+chrome.permissions.contains({ permissions: ['notifications'] }).then(ok => { $('scanNotify').checked = ok; });
 $('scanFull').onclick = () => scan();
+$('retryBackground').onclick = () => scan(!!background?.quick, !!checkpoint, true);
+$('resumeScan').onclick = () => scan(false, true);
+$('discardScan').onclick = async () => {
+  const id = me?.viewerId, cp = checkpoint;
+  if (busy || !id || !cp || !await confirmBox(T('放弃本次扫描进度？'), T('已保存的断点会删除，现有名册不受影响。'), T('放弃进度'))) return;
+  await navigator.locks.request('scan_' + id, { ifAvailable: true }, async (lock) => {
+    if (!lock || busy || me?.viewerId !== id || !await clearCheckpoint(id, cp.runId)) return;
+    await store.remove('scanJob_' + id);
+    checkpoint = await loadCheckpoint(id);
+    say('');
+    render();
+  });
+};
 $('stop').onclick = () => { $('progressText').textContent = T('正在停止…'); stopWork?.(); };
 const refilter = () => { shown = 100; if (!busy) picked.clear(); render(); };
 for (const id of ['q', 'blue', 'kind', 'sort', 'age', 'tagFilter']) $(id).oninput = refilter;
@@ -1271,13 +1418,155 @@ $('csv').onclick = () => {
   const rows = current().map((u) => [u.handle, u.name, T(u.blue ? '是' : '否'), u.followers, u.following, u.bio, state.notes[u.id], `https://x.com/${u.handle}`]);
   download(new Blob([R.toCsv([['用户名', '昵称', '蓝V', '粉丝', '正在关注', '简介', '备注', '主页'].map((x) => T(x)), ...rows])], { type: 'text/csv' }), `${T('往来簿')}-${T(GROUPS[group])}-${R.dayOf(Date.now())}.csv`);
 };
-$('pTags').oninput = () => {
-  const names = R.cleanTags($('pTags').value.split(/[,，、]/));
-  if (names.length) state.tags[person] = names;
-  else delete state.tags[person];
-  if (me) save();
+// 个人页分组。勾选只改变当前成员，改名和删除对整个分组生效。
+let tagDraft = null;
+function tagSummary() {
+  const names = tagDraft ? [...tagDraft.selected] : state.tags[person] || [];
+  $('tagSummary').textContent = names.join(T('、')) || T('选择分组');
+  $('tagSummary').classList.toggle('dim', !names.length);
+}
+function closeTags() {
+  tagDraft = null;
+  tagSummary();
+  $('pTags').setAttribute('aria-expanded', 'false');
+  $('tagMenu').hidden = true;
+  $('tagList').replaceChildren();
+  $('tagName').value = '';
+  $('tagError').textContent = '';
+}
+function editTag(group) {
+  tagDraft.editing = group;
+  const editing = group !== undefined;
+  $('tagError').textContent = '';
+  $('tagList').inert = editing;
+  $('tagForm').hidden = !editing;
+  $('tagNew').hidden = $('tagFooter').hidden = editing;
+  if (!editing) return;
+  $('tagFormLabel').textContent = group ? T('改名将同步到所有组员') : T('新建分组');
+  $('tagName').value = group?.name || '';
+  $('tagName').focus();
+  $('tagName').select();
+}
+function countTags() {
+  tagSummary();
+  $('tagCount').textContent = T('已选 {n}/12 组', { n: tagDraft.selected.size });
+}
+function drawTags() {
+  const draft = tagDraft;
+  const { groups, selected } = draft;
+  editTag();
+  countTags();
+  $('tagList').replaceChildren(...groups.map(g => {
+    const box = el('input', { type: 'checkbox', checked: selected.has(g.name) });
+    box.onchange = () => {
+      if (box.checked && selected.size >= 12) {
+        box.checked = false;
+        $('tagError').textContent = T('每人最多加入 12 个分组。');
+        return;
+      }
+      $('tagError').textContent = '';
+      if (box.checked) selected.add(g.name);
+      else selected.delete(g.name);
+      countTags();
+    };
+    const rename = el('button', { type: 'button', className: 'tag-rename', textContent: T('改名'),
+      ariaLabel: T('分组「{name}」改名', { name: g.name }), onclick: () => editTag(g) });
+    const remove = el('button', { type: 'button', className: 'tag-delete', textContent: T('删除'),
+      ariaLabel: T('删除分组「{name}」', { name: g.name }), onclick: async () => {
+        const n = Object.values(draft.tags).filter(names => names.includes(g.original)).length;
+        // 对话框关闭事件异步触发。等上一次确认处理完，避免连续点击误删另一组。
+        if (draft.confirming) return;
+        draft.confirming = true;
+        remove.disabled = true;
+        const yes = await confirmBox(T('删除分组「{name}」？', { name: g.name }),
+          T('点「完成」后，{n} 位成员将移出该组。不会取关或删除账号。', { n }), T('删除'));
+        draft.confirming = false;
+        remove.disabled = false;
+        if (!yes || draft !== tagDraft || !groups.includes(g)) return;
+        groups.splice(groups.indexOf(g), 1);
+        selected.delete(g.name);
+        drawTags();
+        $('tagNew').focus();
+      } });
+    return el('div', { className: 'tag-row' }, el('label', { className: 'check' }, box, el('span', { textContent: g.name })), rename, remove);
+  }));
+}
+$('pTags').onclick = () => {
+  if (tagDraft) return closeTags();
+  if (busy || !me || !person) return;
+  const groups = R.groupNames(state).sort((a, b) => a.localeCompare(b, locale())).map(name => ({ name, original: name }));
+  tagDraft = { groups, selected: new Set(state.tags[person]), tags: state.tags, names: state.tagNames, viewer: me.viewerId, id: person };
+  drawTags();
+  $('pTags').setAttribute('aria-expanded', 'true');
+  $('tagMenu').hidden = false;
+  $('tagMenu').scrollIntoView({ block: 'nearest' });
 };
-$('pTags').onchange = () => { $('pTags').value = (state.tags[person] || []).join(T('、')); };
+$('tagNew').onclick = () => editTag(null);
+$('tagDismiss').onclick = () => { editTag(); $('tagNew').focus(); };
+$('tagForm').onsubmit = e => {
+  e.preventDefault();
+  if (!tagDraft || tagDraft.editing === undefined) return;
+  const { groups, selected, editing } = tagDraft;
+  const name = $('tagName').value.trim();
+  const error = text => { $('tagError').textContent = text; $('tagName').focus(); };
+  if (!name || name.length > 24) return error(T('请输入 1–24 个字的分组名称。'));
+  if (groups.some(g => g !== editing && g.name === name)) return error(T('已存在同名分组。'));
+  if (editing) {
+    if (selected.delete(editing.name)) selected.add(name);
+    editing.name = name;
+  } else {
+    if (selected.size >= 12) return error(T('每人最多加入 12 个分组。'));
+    groups.push({ name });
+    selected.add(name);
+  }
+  drawTags();
+  $('tagList').children[editing ? groups.indexOf(editing) : groups.length - 1].querySelector('input').focus();
+};
+$('tagCancel').onclick = () => { closeTags(); $('pTags').focus(); };
+$('tagMenu').onkeydown = e => {
+  if (e.key !== 'Escape' || e.isComposing) return;
+  e.preventDefault();
+  if ($('tagForm').hidden) $('tagCancel').click();
+  else $('tagDismiss').click();
+};
+$('tagDone').onclick = async () => {
+  const draft = tagDraft;
+  if (!draft || busy || draft.confirming || draft.editing !== undefined) return;
+  const { viewer, id, groups, selected } = draft;
+  const valid = () => tagDraft === draft && !busy && agreed && me?.viewerId === viewer && person === id;
+  $('tagMenu').inert = true;
+  try {
+    await navigator.locks.request('scan_' + viewer, { ifAvailable: true }, async lock => {
+      if (!valid()) return;
+      if (!lock) return say(T('请先结束当前任务。'), true);
+      const key = stateKey();
+      const data = await store.get([key, 'consent', 'wlbViewerId']);
+      if (!valid() || !data.consent || data.wlbViewerId !== viewer) return;
+      const latest = data[key] || state;
+      if (JSON.stringify(latest.tags || {}) !== JSON.stringify(draft.tags) ||
+          JSON.stringify(latest.tagNames || []) !== JSON.stringify(draft.names || [])) {
+        closeTags();
+        await connect();
+        return say(T('分组已在其他窗口修改，请重新选择。'), true);
+      }
+      const patch = R.groupChanges(latest, id, groups, selected);
+      await store.set({ [key]: { ...latest, ...patch } });
+      if (me?.viewerId !== viewer) return;
+      Object.assign(state, patch);
+      for (const filter of [$('tagFilter'), $('hTag')]) {
+        const old = filter.value;
+        if (!old.startsWith('#')) continue;
+        const match = groups.find(g => g.original === old.slice(1));
+        tagOptions(filter);
+        filter.value = match ? '#' + match.name : '';
+      }
+      picked.clear();
+      if (tagDraft === draft) { closeTags(); $('pTags').focus(); }
+    });
+  } catch {
+    if (valid()) $('tagError').textContent = T('分组保存失败，请重试。');
+  } finally { $('tagMenu').inert = false; }
+};
 $('pStar').onchange = () => {
   if ($('pStar').checked) state.starred[person] = Date.now();
   else delete state.starred[person];
@@ -1309,7 +1598,7 @@ $('pNote').oninput = () => {
   if (me) save();
 };
 for (const id of ['hTag', 'hSize', 'hHours', 'hSort', 'hReply']) $(id).oninput = renderHot;
-$('hListGo').onclick = refreshList;
+$('hListGo').onclick = () => refreshList();
 $('analyticsZh').onchange = (e) => store.set({ analyticsZh: e.target.checked });
 $('replyCtx').onchange = (e) => store.set({ replyCtx: e.target.checked });
 $('followBtn').onchange = (e) => store.set({ followBtn: e.target.checked });
@@ -1390,7 +1679,7 @@ $('mediaDirReset').onclick = async () => {
 };
 $('idleDays').onchange = (e) => store.set({ idleDays: (idleDays = +e.target.value) });
 $('idleGo').onclick = startIdle;
-$('idleStop').onclick = () => { stopWork?.(); stopIdle(T('挂机已停止。')); };
+$('taskResume').onclick = resumeTask;
 $('capture').onchange = (e) => store.set({ capture: e.target.checked }).then(renderHot);
 $('dailyGet').onclick = updateDaily;
 $('dailyCopy').onclick = async () => {
@@ -1410,8 +1699,13 @@ $('cardCopy').onclick = () => copyImage('cardImg');
 $('cardSave').onclick = async () => download(await blobOf('cardImg'), `${T('往来簿')}-${T('纪念卡')}-${cardTarget || R.dayOf(Date.now())}.png`);
 let wide = innerWidth;
 addEventListener('resize', () => { if (view === 'stats' && innerWidth !== wide) renderCurve(); wide = innerWidth; });
+async function hasPendingWork(keys) {
+  if (!keys) keys = (await store.getKeys?.() ?? Object.keys(await store.get())).filter(k => /^(?:scan|task)Job_\d+$/.test(k));
+  return Object.entries(await store.get(keys)).some(([key, job]) => key.startsWith('taskJob_') ? taskActive(job) : scanActive(job));
+}
 $('backup').onclick = async () => {
-  const data = B.make(await store.get(), await db.allPosts(), await db.allReplies(), Date.now(), await db.allSent());
+  if (busy || await hasPendingWork()) return say(T('请先结束当前任务。'), true);
+  const data = B.make(await store.get(), await db.allPosts(), await db.allReplies(), Date.now(), await db.allSent(), $('backupReading').checked);
   if (!Object.keys(data.accounts).length) return say(T('还没有数据可以备份，先扫描一次'), true);
   download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `${T('往来簿')}-${T('备份')}-${R.dayOf(Date.now())}.json`);
   say(T('备份已下载'));
@@ -1425,10 +1719,16 @@ $('file').onchange = async () => {
   const d = B.read(await f.text());
   if (!d) return say(T('这不是往来簿的备份文件，或者文件坏了'), true);
   const who = Object.keys(d.accounts).length;
-  if (!(await confirmBox(T('从备份恢复？'), T('备份时间 {t}，有 {n} 个账号的记录。这些账号现在的名单、来往记录、备注和备份中包含的足迹会被替换，刷到的帖子会合并。', { t: when(d.at), n: who }), T('恢复'))) || busy) return;
+  if (!(await confirmBox(T('从备份恢复？'), T('备份时间 {t}，有 {n} 个账号的记录。这些账号现在的名单、来往记录、备注和备份中包含的足迹、阅读设置与灵感夹会被替换，刷到的帖子会合并。', { t: when(d.at), n: who }), T('恢复'))) || busy) return;
+  const jobs = Object.keys(d.accounts).flatMap(id => ['scanJob_' + id, 'taskJob_' + id]);
+  if (await hasPendingWork(jobs)) return say(T('请先结束当前任务。'), true);
+  const readings = Object.fromEntries(Object.entries(d.readings).map(([id, data]) => ['reading_' + id, data]));
+  reading.reset();
   const trails = Object.fromEntries(Object.entries(d.trails).map(([id, data]) => ['wlbTrail:' + id, data]));
-  await store.set({ ...trails, ...d.settings, ...Object.fromEntries(Object.entries(d.accounts).map(([id, s]) => ['state_' + id, s])) });
+  await store.set({ ...readings, ...trails, ...d.settings, ...Object.fromEntries(Object.entries(d.accounts).map(([id, s]) => ['state_' + id, s])) });
   await db.restore(d.posts, d.replies, d.sent);
+  for (const id of Object.keys(d.accounts)) await clearCheckpoint(id);
+  await store.remove(jobs);
   if (d.settings.caps) caps = d.settings.caps;
   chosen = null;
   picked.clear();
@@ -1438,7 +1738,8 @@ $('file').onchange = async () => {
   say(T('恢复好了'));
 };
 $('wipe').onclick = async () => {
-  if (busy || idle || !(await confirmBox(T('清空本机数据？'), T('名单、来往记录、备注、设置和刷到的帖子都会删除，不能恢复。'), T('清空')))) return;
+  if (busy || !(await confirmBox(T('清空本机数据？'), T('名单、来往记录、备注、设置、刷到的帖子和灵感夹都会删除，不能恢复。'), T('清空')))) return;
+  if (busy || await hasPendingWork()) return say(T('请先结束当前任务。'), true);
   await store.clear();
   await db.clear();
   picked.clear();
@@ -1446,6 +1747,7 @@ $('wipe').onclick = async () => {
   cool = R.COOL_DEFAULT;
   coolUntil = 0;
   scanCool = R.SCAN_COOL_DEFAULT;
+  checkpoint = null;
   lastScan = null;
   chosen = null;
   $('blue').value = $('kind').value = '';
@@ -1460,16 +1762,29 @@ $('wipe').onclick = async () => {
 setInterval(() => { if (view === 'roster' && coolUntil) { if (coolUntil <= Date.now()) coolUntil = 0; renderBatch(); } }, 1000);
 let waiting = false;
 setInterval(() => {
+  if (taskActive(task)) renderTask();
+  else if (tracking && background?.phase === 'waiting') syncJob(background);
   if (view !== 'today' || busy || !me) return;
   const was = waiting;
   waiting = R.scanWait(lastScan, scanCool, true, Date.now()) > 0;
-  if (waiting) renderScan(); else if (was) render(); // 到点了，提醒里的按钮也要恢复
+  if (waiting || checkpoint) renderScan(); else if (was) render(); // 到点了，提醒里的按钮也要恢复
 }, 1000);
 store.onChanged.addListener((c) => {
-  if (c.lang) { useLang(c.lang.newValue); say(''); connect(); render(); }
+  if (me && !c.consent && (c[jobKey()] || c[taskKey()] || (tracking && c[stateKey()]))) {
+    ++jobRevision; // 在途的连接快照可能早于这条任务通知
+    const next = c[jobKey()] ? c[jobKey()].newValue : background;
+    const currentTask = c[taskKey()] ? c[taskKey()].newValue : task;
+    if (c[stateKey()]?.newValue) state = R.withGap({ ...R.emptyState(), ...c[stateKey()].newValue });
+    if (currentTask?.kind === 'batch' && currentTask.taskId !== task?.taskId) picked.clear();
+    if (c[jobKey()] && (next?.phase === 'complete' || !next)) checkpoint = null;
+    syncJob(next, currentTask || null);
+    if (tracking && c[stateKey()]) render();
+    if (!tracking && agreed) connect();
+  }
+  if (c.lang) { useLang(c.lang.newValue); say(''); if (tracking) syncJob(background); connect(); render(); }
   if (c.consent) { // 点了同意，或者清空了数据；别的窗口也跟着变
     agreed = !!c.consent.newValue;
-    if (!agreed) { me = null; state = R.emptyState(); }
+    if (!agreed) { syncJob(null, null); checkpoint = null; stopWork?.(); reading.reset(); $('backupReading').checked = false; me = null; state = R.emptyState(); }
     go('today', true);
     connect();
   }
@@ -1484,13 +1799,13 @@ store.onChanged.addListener((c) => {
   if (c.scanCool) scanCool = c.scanCool.newValue ?? R.SCAN_COOL_DEFAULT;
   if (me && c[scanKey()]) lastScan = c[scanKey()].newValue || null;
   if (view === 'today' && (c.scanCool || (me && c[scanKey()]))) render();
-  if (me && (c[outsideKey()]?.newValue?.length || c[noteEditKey()]?.newValue?.length)) absorb().then(render);
+  if (!tracking && me && (c[outsideKey()]?.newValue?.length || c[noteEditKey()]?.newValue?.length)) absorb().then(render);
   if (me && c[coolKey()]) { coolUntil = c[coolKey()].newValue || 0; if (view === 'roster') renderBatch(); }
 });
 
 // X 站内切换个人主页时不会重新加载标签页。
 chrome.runtime.onMessage.addListener((msg, sender) => {
-  if (sender.origin !== 'https://x.com' || msg?.type !== 'registration' || !agreed || !me || me.viewerId !== msg.id || state.joined) return;
+  if (busy || sender.origin !== 'https://x.com' || msg?.type !== 'registration' || !agreed || !me || me.viewerId !== msg.id || state.joined) return;
   if (!Number.isSafeInteger(msg.createdAt) || msg.createdAt < Date.UTC(2006, 0) || msg.createdAt > Date.now()) return;
   state.joined = msg.createdAt;
   save();
@@ -1518,6 +1833,4 @@ $('mediaSaveAs').value = saved.mediaSaveAs ? '1' : '0';
 renderMediaDir();
 $('idleDays').value = idleDays = saved.idleDays ?? 7;
 go('today');
-const left = (await store.get('idleSum')).idleSum; // 上次挂机时侧边栏被关掉了，这里补上总结
-if (left) { await store.remove('idleSum'); showSummary(left, T('上次挂机在侧边栏关掉或浏览器退出时停了，下面算到最后一轮做完。')); }
 connect();

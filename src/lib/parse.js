@@ -1,5 +1,7 @@
 // 解析 X 网页接口的返回。普通脚本，挂在 globalThis 上：页面脚本和单元测试共用。
 (() => {
+  // 匹配 X 网页原有按钮的标签，和扩展自身的界面语言无关。
+  const isRetryLabel = (label) => /^(重试|重試|重新尝试|再試一次|retry|try again)$/i.test(label.trim());
   const AVATAR = /^https:\/\/pbs\.twimg\.com\//;
   const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
@@ -24,7 +26,7 @@
       following: num(N.following ?? L.friends_count),
       posts: num(L.statuses_count),
       bio: String(r.profile_bio?.description || L.description || '').slice(0, 160),
-      followsMe: !!P.followed_by,
+      followsMe: !!(P.followed_by ?? L.followed_by),
       iFollow: !!P.following,
       requested: !!(r.follow_request_sent ?? L.follow_request_sent),
       locked: !!(r.privacy?.protected ?? L.protected),
@@ -39,19 +41,28 @@
   }
 
   // 关注 / 粉丝列表的一页
-  function parseUserPage(json) {
+  function parseUserPage(json, op) {
     const users = new Map();
     let cursor = null;
+    let invalid = !json?.data || !!json.errors?.length;
     walk(json, (o) => {
-      if (o.cursorType === 'Bottom' && o.value) cursor = o.value;
+      if (o.cursorType === 'Bottom') {
+        if (typeof o.value !== 'string' || !o.value.trim() || (cursor && cursor !== o.value)) invalid = true;
+        else cursor = o.value;
+      }
       if (o.user_results?.result) {
-        const u = normUser(o.user_results.result);
+        const result = o.user_results.result;
+        const u = normUser(result);
+        const raw = result.__typename === 'UserWithVisibilityResults' ? result.user : result;
+        // 关注名单缺少关系字段时不能把未知关系当成取关。
+        if (op === 'Following' && u && typeof (raw.relationship_perspectives?.followed_by ?? raw.legacy?.followed_by) !== 'boolean') invalid = true;
         if (u) users.set(u.id, u);
         return false;
       }
     });
-    // 列表到底时 X 仍会给游标，但以 "0|" 开头，或者这一页没有人
-    const end = !!json?.data && (users.size === 0 || !cursor || cursor.startsWith('0|'));
+    // 只有明确的结束游标才算到底。异常空页或没有游标时，不能据此判定取关。
+    if (invalid) cursor = null;
+    const end = !!cursor?.startsWith('0|');
     return { users: [...users.values()], cursor, end };
   }
 
@@ -67,12 +78,18 @@
     return [...users.values()];
   }
 
-  // X 写在网页里的初始数据，带着登录账号自己的关注数和粉丝数。字符串里的引号都有转义，不会误中简介
+  // 限定到登录用户的资料，避免自己的计数缺失时误读下一个账号。
   function parseInitialCounts(text, id) {
-    const at = text.indexOf(`"${id}":{`);
-    const pick = (k) => num(at < 0 ? null : text.slice(at).match(new RegExp(`"${k}":(\\d+)`))?.[1]);
-    const followers = pick('followers_count');
-    return followers == null ? null : { followers, following: pick('friends_count') };
+    if (!/^\d+$/.test(id)) return null;
+    const data = text.match(/^window\.__INITIAL_STATE__\s*=\s*(\{.*?\})\s*;?\s*(?:window\.|$)/s)?.[1];
+    if (!data) return null;
+    try {
+      const user = JSON.parse(data).entities?.users?.entities?.[id];
+      if (!user || (user.id_str && user.id_str !== id)) return null;
+      const pick = (v) => Number.isSafeInteger(v) && v >= 0 ? v : null;
+      const followers = pick(user.followers_count);
+      return followers == null ? null : { followers, following: pick(user.friends_count) };
+    } catch { return null; }
   }
 
   function normPost(t) {
@@ -83,9 +100,17 @@
     const author = normUser(t?.core?.user_results?.result);
     const postedAt = Date.parse(L?.created_at);
     if (!t?.rest_id || !L || !author || !postedAt) return null;
+    const note = t.note_tweet?.note_tweet_results?.result;
+    const text = String(note?.text || L.full_text || '');
+    const urls = note?.entity_set?.urls || L.entities?.urls;
+    const links = (Array.isArray(urls) ? urls : []).map((item) => item?.expanded_url)
+      .filter((url) => typeof url === 'string' && /^https?:\/\//i.test(url) && url.length <= 2048).slice(0, 8);
     return {
       id: String(t.rest_id),
-      text: String(t.note_tweet?.note_tweet_results?.result?.text || L.full_text || '').slice(0, 600),
+      text: text.slice(0, 600), truncated: text.length > 600 || (!note?.text && !!L.truncated),
+      quoted: !!(L.is_quote_status || L.quoted_status_id_str || t.quoted_status_result),
+      hasMedia: !!(L.extended_entities?.media?.length || L.entities?.media?.length || note?.media?.inline_media?.length),
+      links,
       postedAt,
       replyTo: L.in_reply_to_user_id_str || '',
       replyToPost: L.in_reply_to_status_id_str || '',
@@ -271,5 +296,5 @@
     return `${h}_${tid}${suffix}.${e}`;
   }
 
-  globalThis.__wanglaibuParse = { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions, parseUsers, parseMedia, ytdlpCmd, mediaFilename };
+  globalThis.__wanglaibuParse = { isRetryLabel, normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions, parseUsers, parseMedia, ytdlpCmd, mediaFilename };
 })();

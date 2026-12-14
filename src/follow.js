@@ -8,19 +8,19 @@
       full: '15 分钟内满 15 次了，约 {n} 分钟后再点', failed: '没关注上：{e}',
       tipFollow: '往来簿：你们还没互相关注，点一下关注', tipBack: '往来簿：TA 关注了你，点一下回关', tipFollowing: '往来簿：你关注了 TA，TA 还没回关', tipMutual: '往来簿：你们互相关注', tipRequested: '往来簿：TA 锁了账号，关注申请已发出',
       ratio: '粉丝 {a} / 关注 {b}', unfollowed: '曾取关你 {n} 次', unfollowedTag: '曾取关过你', unfollowedMany: '曾取关 {n} 次',
-      renamed: '曾用名：{old}', noteLabel: '备注：{text}', notePlaceholder: '写句只有你看得到的备注，回车保存', noteTitle: '点击修改往来簿备注',
+      renamed: '曾用名：{old}', noteLabel: '备注：{text}', notePlaceholder: '写备注，回车保存', noteTitle: '点击修改往来簿备注',
     },
     en: {
       follow: 'Follow', back: 'Follow back', following: 'Following', mutual: 'Mutual', requested: 'Requested', busy: '…',
       full: '15 follows in 15 minutes reached. Try again in about {n} min', failed: 'Couldn’t follow: {e}',
       tipFollow: 'Wanglaibu: you don’t follow each other. Click to follow', tipBack: 'Wanglaibu: they follow you. Click to follow back', tipFollowing: 'Wanglaibu: you follow them, they don’t follow back', tipMutual: 'Wanglaibu: you follow each other', tipRequested: 'Wanglaibu: protected account, follow request sent',
       ratio: 'Followers {a} / Following {b}', unfollowed: 'Unfollowed you {n}×', unfollowedTag: 'Unfollowed you before', unfollowedMany: 'Unfollowed {n}×',
-      renamed: 'Formerly: {old}', noteLabel: 'Note: {text}', notePlaceholder: 'Private note, Enter to save', noteTitle: 'Click to edit Wanglaibu note',
+      renamed: 'Formerly: {old}', noteLabel: 'Note: {text}', notePlaceholder: 'Note, Enter to save', noteTitle: 'Click to edit Wanglaibu note',
     },
   };
   const MARK = 'data-wlb-follow';
+  const PROFILE_MARK = 'data-wlb-profile-tag';
   const TAG_MARK = 'data-wlb-tag';
-  const WINDOW = 15 * 60e3, LIMIT = 15;
   const rels = new Map(); // 用户名（小写）→ 作者资料和关系
   const locals = new Map(); // 用户 id → { note, outs, prev }
   let on = false, ready = false, lang = 'zh', queued = false;
@@ -29,6 +29,7 @@
   let early = []; // 首次读设置前收到的关系消息先暂存，避免刷新页面首屏竞态丢失
 
   const me = () => decodeURIComponent(document.cookie.match(/(?:^|; )twid=([^;]+)/)?.[1] || '').match(/u=(\d+)/)?.[1] || null;
+  const listPage = () => /^\/i\/lists\/\d+\/?$/.test(location.pathname);
   const here = () => location.pathname === '/home' || /^\/\w{1,15}\/status\/\d+\/?$/.test(location.pathname);
   const T = (k, p = {}) => TEXT[lang][k].replace(/\{(\w+)\}/g, (m, x) => p[x] ?? m);
   const dark = () => { const m = getComputedStyle(document.body).backgroundColor.match(/\d+/g); return m ? +m[0] + +m[1] + +m[2] < 200 : false; };
@@ -47,34 +48,40 @@
       if (e.type === 'out' && !(st.lost[e.id]?.at === e.at && !st.lost[e.id].confirmed)) outs.set(e.id, (outs.get(e.id) || 0) + 1);
       if (e.type === 'in' || e.type === 'follow') since.set(e.id, e.at);
     }
-    const ids = new Set([...Object.keys(st.users), ...Object.keys(st.notes), ...Object.keys(st.renames || {}), ...outs.keys()]);
+    const ids = new Set([...Object.keys(st.users), ...Object.keys(st.notes || {}), ...Object.keys(st.tags || {}), ...Object.keys(st.renames || {}), ...outs.keys()]);
     for (const id of ids) {
       const u = st.users[id];
       if (u) handles.set(u.handle.toLowerCase(), id);
-      const note = settings.followBtn ? String(st.notes?.[id] || '').trim() : '';
+      const note = (settings.followBtn || settings.showTags) ? String(st.notes?.[id] || '').trim() : '';
       const outN = settings.followBtn ? outs.get(id) || 0 : 0;
       const ren = settings.followBtn && st.renames?.[id]?.at(-1);
       const prev = ren ? (ren.fromHandle.toLowerCase() !== ren.toHandle.toLowerCase() ? '@' + ren.fromHandle : ren.fromName) : '';
       const labels = [];
+      const groups = settings.showTags ? st.tags?.[id] || [] : [];
       if (settings.showTags) {
         if (st.starred?.[id]) labels.push(lang === 'zh' ? '★ 特别关注' : '★ Starred');
-        labels.push(...(st.tags?.[id] || []));
+        labels.push(...groups);
       }
       const start = since.get(id) || st.met[id];
       if (settings.showDays && u?.iFollow && st.known[id] && start) {
         const days = Math.floor((Date.now() - start) / 864e5);
         if (days > 0) labels.push(lang === 'zh' ? '互关至少 ' + days + ' 天' : 'Mutual ≥ ' + days + ' d');
       }
-      if (note || outN || prev || labels.length) locals.set(id, { note, outs: outN, prev, labels });
+      if (note || outN || prev || labels.length) locals.set(id, { note, outs: outN, prev, labels, groups });
     }
   }
 
   function showProfile(self) {
     const old = document.querySelector('[data-wlb-bond]');
-    const handle = location.pathname.match(/^\/(\w{1,15})\/?$/)?.[1]?.toLowerCase();
-    const anchor = settings.profileBond && handle && document.querySelector('[data-testid="UserName"]');
+    const handle = location.pathname.match(/^\/(\w{1,15})(?:\/(?:with_replies|media|highlights|articles|likes))?\/?$/)?.[1]?.toLowerCase();
+    const name = handle && (settings.profileBond || settings.showTags) && document.querySelector('[data-testid="UserName"]');
     const id = rels.get(handle)?.id || handles.get(handle);
-    if (!anchor || !id || id === self) { old?.remove(); return; }
+    const tag = document.querySelector(`[${PROFILE_MARK}]`);
+    if (!name || !id || id === self) { tag?.remove(); old?.remove(); return; }
+    if (settings.showTags) paintTag(document, { id, handle }, true, name);
+    else tag?.remove();
+    if (!settings.profileBond) { old?.remove(); return; }
+    const anchor = name.nextElementSibling?.hasAttribute(PROFILE_MARK) ? name.nextElementSibling : name;
     if (old?.dataset.wlbBond === id && old.previousElementSibling === anchor) return;
     old?.remove();
     const box = document.createElement('div');
@@ -131,24 +138,30 @@
   }
 
   // 在帖子正文上方渲染轻标签行（绝不碰右上角关注按钮所在的 slot 兄弟顺序）
-  function paintTag(art, u) {
-    const replies = settings.showReplies && counts[u.id];
-    const loc = locals.get(u.id) || (replies && { labels: [] });
-    let bar = art.querySelector(`[${TAG_MARK}]`);
-    if (!loc) { bar?.remove(); return; }
+  function paintTag(art, u, personalOnly, profileName = null) {
+    const replies = !personalOnly && settings.showReplies && counts[u.id];
+    const local = locals.get(u.id);
+    const loc = personalOnly ? { labels: local?.groups || [], note: local?.note }
+      : { ...local, labels: local?.labels || [], note: (settings.followBtn || feedPath === '/home') ? local?.note : '' };
+    const mark = profileName ? PROFILE_MARK : TAG_MARK;
+    let bar = art.querySelector(`[${mark}]`);
+    if (bar && profileName && bar.previousElementSibling !== profileName) profileName.after(bar);
+    if (!(loc.note || loc.outs || loc.prev || loc.labels.length || replies)) { bar?.remove(); return; }
     const d = dark();
-    const sig = `${u.id}|${lang}|${d}|${loc.outs}|${loc.prev}|${loc.note}|${loc.labels.join(",")}|${replies}`;
-    if (bar && bar.dataset.sig === sig && !bar.querySelector('input')) return;
-    if (bar?.querySelector('input')) return;
-    const anchor = art.querySelector('[data-testid="tweetText"]');
-    const fallback = !anchor && art.querySelector('[data-testid="User-Name"]')?.parentElement;
-    if (!anchor?.parentElement && !fallback?.parentElement) { bar?.remove(); return; }
+    const sig = JSON.stringify([u.id, lang, d, loc.outs, loc.prev, loc.note, loc.labels, replies]);
+    if (bar && bar.dataset.sig === sig) return;
+    if (bar?.querySelector('input') && bar.dataset.author === u.id) return;
+    // 找到包含名字和右侧菜单的标题行，纯图片帖和引用帖也放在外层作者下方。
+    let row = profileName || art.querySelector('[data-testid="User-Name"]');
+    const menu = !profileName && art.querySelector('[data-testid="caret"]');
+    if (!row) { bar?.remove(); return; }
+    while (menu && row.parentElement !== art && !row.contains(menu)) row = row.parentElement;
     if (!bar) {
       bar = document.createElement('div');
-      bar.setAttribute(TAG_MARK, '');
-      if (anchor?.parentElement) anchor.parentElement.insertBefore(bar, anchor);
-      else fallback.parentElement.insertBefore(bar, fallback.nextSibling);
+      bar.setAttribute(mark, '');
     }
+    row.after(bar);
+    bar.dataset.author = u.id;
     bar.dataset.sig = sig;
     bar.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 4px;font:500 12px/1.3 -apple-system,"PingFang SC","Segoe UI",sans-serif';
     bar.replaceChildren();
@@ -182,7 +195,7 @@
     e.stopPropagation();
     const self = me();
     const btn = e.currentTarget;
-    if (!self || !chrome.runtime?.id || !btn?.parentElement) return;
+    if (!self || self !== account || !chrome.runtime?.id || !btn?.parentElement) return;
     const d = dark();
     const cur = locals.get(u.id)?.note || '';
     const inp = document.createElement('input');
@@ -198,10 +211,10 @@
       saved = true;
       if (inp.parentElement) delete inp.parentElement.dataset.sig;
       inp.remove();
-      if (!commit) { later(); return; }
+      if (!commit || self !== me() || self !== account || !on) { later(); return; }
       const clean = inp.value.trim().slice(0, 500);
       const prev = locals.get(u.id) || { note: '', outs: 0, prev: '' };
-      if (clean || prev.outs || prev.prev) locals.set(u.id, { ...prev, note: clean });
+      if (clean || prev.outs || prev.prev || prev.labels?.length) locals.set(u.id, { ...prev, note: clean });
       else locals.delete(u.id);
       later();
       if (clean === cur) return;
@@ -236,15 +249,76 @@
     return href.match(/^\/(\w{1,15})$/)?.[1]?.toLowerCase() || null;
   }
 
+  let feedPath = '', replyAnchor;
+  const composing = () => /^\/compose\/(?:post|tweet)\/?$/.test(location.pathname);
+  const postLink = art => art.querySelector('a[href*="/status/"] time')?.closest('a')?.pathname;
+  document.addEventListener('click', e => {
+    if (!on || !(location.pathname === '/home' || listPage())) return;
+    const art = e.target.closest?.('[data-testid="reply"]')?.closest('article[data-testid="tweet"]');
+    const link = art && postLink(art);
+    if (!link || art.closest('[role="dialog"]')) return;
+    replyAnchor = { link, art, path: location.pathname, top: art.getBoundingClientRect().top, start: performance.now() };
+  }, true);
+  // 用户开始操作时间线时立即放弃校正，评论框内的输入和滚动不影响底层帖子。
+  for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+    window.addEventListener(type, e => {
+      if (replyAnchor && !composing() && !e.target.closest?.('[role="dialog"]')) replyAnchor = null;
+    }, { capture: true, passive: true });
+  }
+
+  function restoreReplyPosition() {
+    const a = replyAnchor;
+    if (!a?.opened || a.restoring) return;
+    a.restoring = true;
+    const end = performance.now() + 450;
+    function check() {
+      if (replyAnchor !== a) return;
+      if (location.pathname !== a.path || me() !== account || document.hidden || performance.now() > end) {
+        replyAnchor = null;
+        return;
+      }
+      if (!a.art?.isConnected || postLink(a.art) !== a.link) {
+        a.art = [...document.querySelectorAll('article[data-testid="tweet"]')].find(n => !n.closest('[role="dialog"]') && postLink(n) === a.link);
+      }
+      const art = a.art;
+      if (art && !document.querySelector('[role="dialog"]')) {
+        const dy = art.getBoundingClientRect().top - a.top;
+        if (Math.abs(dy) >= 1 && Math.abs(dy) <= 120) {
+          window.scrollBy({ top: dy, behavior: 'instant' });
+          replyAnchor = null;
+          return;
+        }
+      }
+      requestAnimationFrame(check);
+    }
+    check();
+  }
+
   function scan() {
     queued = false;
     if (!on || !chrome.runtime?.id) return;
     const self = me();
     if (self !== account) { clear(); rels.clear(); sync(); return; }
     if (!self) return;
-    showProfile(self);
-    if (!here()) return;
+    // 回复框打开时 X 仍会回收、重建底层帖子。沿用原页面的显示规则，跳过弹窗本身。
+    const overlay = composing() || !!(replyAnchor && document.querySelector('[role="dialog"] [data-testid^="tweetTextarea_"]'));
+    if (replyAnchor && !replyAnchor.opened) {
+      if (performance.now() - replyAnchor.start > 3000) replyAnchor = null;
+      else if (overlay) replyAnchor.opened = true;
+    }
+    if (overlay) {
+      if (!feedPath) return;
+    } else {
+      showProfile(self);
+      feedPath = here() || (listPage() && settings.showTags) ? location.pathname : '';
+    }
+    if (!feedPath) {
+      for (const n of document.querySelectorAll(`[${MARK}], [${TAG_MARK}]`)) n.remove();
+      return;
+    }
+    const list = feedPath.startsWith('/i/lists/');
     for (const art of document.querySelectorAll('article[data-testid="tweet"]')) {
+      if (art.closest('[role="dialog"]')) continue;
       const h = handleOf(art);
       const u = h && rels.get(h);
       let b = art.querySelector(`[${MARK}]`);
@@ -254,8 +328,8 @@
         art.querySelector(`[${TAG_MARK}]`)?.remove();
         continue;
       }
-      paintTag(art, u);
-      if (!settings.followBtn) { b?.remove(); continue; }
+      paintTag(art, u, list);
+      if (list || !settings.followBtn) { b?.remove(); continue; }
       // 帖子页主帖 X 自己带了「关注」，同样是关注就不重复显示；回关、已关注、已互关还有额外信息，照常显示
       const dup = !b?.dataset.busy && stateOf(u) === 'follow' && art.querySelector('[data-testid$="-follow"]');
       if (dup) { b?.remove(); continue; }
@@ -272,6 +346,7 @@
       else if (b.previousElementSibling) b.parentElement.prepend(b); // Grok 晚画出来插到了前面，挪回最左
       paint(b, u);
     }
+    if (!overlay) restoreReplyPosition();
   }
   const later = () => { if (!queued) { queued = true; requestAnimationFrame(scan); } };
   const watch = new MutationObserver(later);
@@ -289,12 +364,12 @@
     const u = rels.get(b.dataset.handle);
     const self = me();
     if (!u || !self || b.dataset.busy || !['follow', 'back'].includes(stateOf(u)) || !chrome.runtime?.id) return;
-    const key = 'actions_' + self;
-    const now = Date.now();
-    const recent = ((await chrome.storage.local.get(key))[key] || []).filter((t) => now - t < WINDOW).sort((a, b) => a - b);
-    if (recent.length >= LIMIT) return note(b, T('full', { n: Math.max(1, Math.ceil((recent[0] + WINDOW - now) / 6e4)) }));
-    await chrome.storage.local.set({ [key]: [...recent, now] }); // 先记账再动手，失败也算一次
     b.dataset.busy = '1';
+    const slot = await chrome.runtime.sendMessage({ type: 'reserveAction', viewerId: self }).catch(() => null);
+    if (!slot?.ok || self !== me() || !on) {
+      delete b.dataset.busy;
+      return note(b, slot?.resetAt ? T('full', { n: Math.max(1, Math.ceil((slot.resetAt - Date.now()) / 6e4)) }) : T('failed', { e: 'X' }));
+    }
     later();
     const reqId = 'wlb-follow-' + crypto.randomUUID();
     const r = await new Promise((resolve) => {
@@ -335,6 +410,9 @@
   });
 
   function clear() {
+    feedPath = '';
+    replyAnchor = null;
+    document.querySelector(`[${PROFILE_MARK}]`)?.remove();
     document.querySelector('[data-wlb-bond]')?.remove();
     for (const n of document.querySelectorAll(`[${MARK}], [${TAG_MARK}]`)) n.remove();
   }
@@ -348,6 +426,7 @@
     const latest = consent && self && got.showReplies ? await chrome.runtime.sendMessage({ type: 'wlbRelationship', viewer: self }).catch(() => null) : null;
     if (seq !== syncSeq) return;
     counts = latest || {};
+    if (account && account !== self) rels.clear();
     account = self;
     settings = { followBtn, showDays: got.showDays, showTags: got.showTags, profileBond: got.profileBond, showReplies: got.showReplies };
     clear();

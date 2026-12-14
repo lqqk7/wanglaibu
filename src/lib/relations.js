@@ -17,6 +17,7 @@ export const emptyState = () => ({
   keep: {}, // 批量取关时跳过
   retention: [],
   tags: {}, // 账号编号 -> 分组名称列表
+  tagNames: [], // 取消最后一名成员后，分组仍可再次选择
   starred: {}, // 特别关注的起始时间
   joined: null, // 自己的 X 注册日期
   notes: {}, // id -> 备注
@@ -108,8 +109,8 @@ export function applyFollowers(prev, users, { complete, now }) {
   return prune(s);
 }
 
-// X 给的总数包含已冻结的账号，允许少 3%
-export const isComplete = (end, got, expected) => !!end && expected != null && got >= Math.floor(expected * 0.97);
+// 质量过滤可能只隐藏少量账号，即使只差一人也不能根据缺席推断取关。
+export const isComplete = (end, got, expected) => !!end && Number.isSafeInteger(expected) && got === expected;
 
 // X 显示的总数和扫到的人数本来就差几个（比如被冻结的账号）。完整扫描时记下差多少，快速扫描后再比，多出来的差额就是没认出来的人
 const gapOf = (s) => (s.counts ? s.counts.followers - Object.keys(s.known).length : null);
@@ -221,12 +222,15 @@ export function since(s, id, mine) {
   return s.met[id] ? { at: s.met[id], exact: false } : null;
 }
 
-export function filterUsers(users, { q = '', blue = '', sort = 'default', kind = '', activeIds = null } = {}) {
+export function filterUsers(users, { q = '', blue = '', sort = 'default', kind = '', activeIds = null, followingIds = [] } = {}) {
   const k = q.trim().toLowerCase().replace(/^@/, '');
+  const following = kind === 'following' ? new Set(followingIds) : null;
   const out = users.filter((u) =>
     (!k || u.handle.toLowerCase().includes(k) || u.name.toLowerCase().includes(k)) &&
     (!blue || u.blue === (blue === 'yes')) &&
-    (!kind || (kind === 'ghost' ? isGhost(u) : kind === 'active' ? !!activeIds?.has(u.id) : true))
+    (!following || following.has(u.id)) &&
+    (kind !== 'ghost' || isGhost(u)) &&
+    (kind !== 'active' || activeIds?.has(u.id))
   );
   if (sort === 'oldest') out.reverse();
   if (sort === 'most') out.sort((a, b) => (b.followers ?? -1) - (a.followers ?? -1));
@@ -245,9 +249,11 @@ export function cleanCool(v, fallback = COOL_DEFAULT) {
   const n = String(v ?? '').trim() === '' ? NaN : Math.floor(Number(v));
   return n >= 0 ? Math.min(n, COOL_MAX) : fallback;
 }
-// 还要等多久才能扫描。last：{ at, quick } 上次扫描；快速扫描后人数对不上（unseen），可以马上接一次完整扫描，不然认不出谁走了
+// 手动只查互关或增量核对后人数对不上时，允许补完整扫描。X 的限流时间始终有效。
 export function scanWait(last, minutes, quick, now, unseen = 0) {
-  return !last || (last.quick && !quick && unseen) ? 0 : Math.max(0, last.at + minutes * 6e4 - now);
+  if (!last) return 0;
+  const cooldown = last.quick && !quick && (last.followingOnly || unseen) ? 0 : last.at + minutes * 6e4;
+  return Math.max(0, Math.max(cooldown, last.waitUntil || 0) - now);
 }
 export function clock(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -261,11 +267,14 @@ export function quota(times, now) {
   return { recent, left: Math.max(0, WINDOW_LIMIT - recent.length), resetAt: recent.length ? recent[0] + ACTION_WINDOW : now };
 }
 
-// 批量做完大约要几分钟：每个间隔 5 到 8 秒，满 15 个等下一个 15 分钟
+// 手动批量操作的估时和实际调度共用同一间隔。
+export const batchDelay = (fraction) => 4000 + fraction * 2000;
+
+// 批量做完大约要几分钟，满 15 个等下一个 15 分钟。
 export function estimate(n, left) {
   const waits = n > left ? Math.ceil((n - left) / WINDOW_LIMIT) : 0;
   const tail = n > left ? (n - left - 1) % WINDOW_LIMIT + 1 : n;
-  return Math.max(1, Math.ceil(waits * 15 + (tail * 6.5) / 60));
+  return Math.max(1, Math.ceil(waits * 15 + (tail * batchDelay(0.5)) / 60000));
 }
 
 export function toCsv(rows) {
@@ -277,10 +286,32 @@ export function toCsv(rows) {
   return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n');
 }
 
-export function cleanTags(tags) {
+export function cleanTagNames(tags) {
   if (!Array.isArray(tags)) return [];
   const names = tags.filter((tag) => typeof tag === 'string').map((tag) => tag.trim().slice(0, 24));
-  return [...new Set(names.filter(Boolean))].slice(0, 12);
+  return [...new Set(names.filter(Boolean))];
+}
+
+export function cleanTags(tags) {
+  return cleanTagNames(tags).slice(0, 12);
+}
+
+// 旧版只保存成员关系。合并目录，兼容尚未编辑过的名册和旧备份。
+export function groupNames(s) {
+  return [...new Set([...(s.tagNames || []), ...Object.values(s.tags).flat()])];
+}
+
+// 每个草稿项保留打开时的原名，避免改名或删除后复用旧名时串组。
+export function groupChanges(s, id, groups, selected) {
+  const renamed = new Map(groups.filter(g => g.original).map(g => [g.original, g.name]));
+  const tags = {};
+  for (const [uid, names] of Object.entries(s.tags)) {
+    const next = names.map(name => renamed.get(name)).filter(Boolean);
+    if (next.length) tags[uid] = next;
+  }
+  if (selected.size) tags[id] = [...selected];
+  else delete tags[id];
+  return { tags, tagNames: groups.map(g => g.name) };
 }
 
 // 不把第一次缺席和手动取消关注当作对方取消互关。

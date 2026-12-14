@@ -7,12 +7,16 @@
   <link rel="stylesheet" href="panel.css">
   <link rel="stylesheet" href="social.css">
   <link rel="stylesheet" href="trail.css">
+  <link rel="stylesheet" href="reading.css">
   <script type="module" src="panel.js"></script>
 </head>
 <body hidden>
   <div id="status">
-    <div id="progress" hidden><progress id="bar" aria-label="进度"></progress><span id="progressText"></span><button type="button" id="stop">停止</button><p id="hold" hidden>扫描时让这个 X 页面一直露在屏幕上：别切标签页，别最小化窗口，也别关侧边栏。</p></div>
-    <div id="idle" hidden><span id="idleText" role="status"></span><button type="button" id="idleStop">停止挂机</button></div>
+    <div id="progress" hidden><progress id="bar" aria-label="进度"></progress><span id="progressText"></span><button type="button" id="pauseScan" hidden>暂停并保存</button><button type="button" id="stop">停止</button><p id="hold" hidden>翻列表时请保持 X 页面和侧栏打开，切走会暂停。</p></div>
+    <div id="idle" hidden>
+      <span id="idleText" role="status"></span>
+      <div class="btns"><button type="button" id="taskResume" class="solid" hidden>确认继续</button><button type="button" id="idleStop">停止挂机</button></div>
+    </div>
     <p id="message" role="status"></p>
   </div>
 
@@ -27,6 +31,7 @@
         <p><strong>每日数据：</strong>你每天的发帖、回复、曝光、涨粉和有效曝光。在「统计」里点「更新数据」才读。</p>
         <p><strong>刷到的帖子和收到的回复：</strong>默认关闭。开启记录后用于热度和互动分析。足迹需另外开启，会保存浏览时间、正文摘录和阅读位置。</p>
       </div>
+      <div class="block"><p>「值得读」在本机筛选帖子，记录来源类型。主题、反馈和灵感笔记按账号保存。打开主题搜索时，搜索词会提交给 X。</p></div>
       <h2 class="band">数据用途</h2>
       <div class="block"><p>用于名册分组、往来与留存分析、周年提醒、每日数据、帖子热度、足迹、回复上下文和关系标签。显示推友头像、制作截图或复制原图时会从 X 图片服务器读取图片。扫描、更新数据、翻列表、关注和取关（包括你开启的睡眠挂机），以及在通知页补回复上下文时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。</p></div>
       <h2 class="band">数据存放</h2>
@@ -36,17 +41,32 @@
       <div class="block"><button type="button" id="agree" class="solid">同意并开始使用</button><p class="dim">不同意就关掉侧边栏，往来簿不会读取你的 X 数据。</p></div>
     </section>
 
-    <div id="subviews" hidden>
+    <div id="subviews" role="group" aria-label="切换视图" hidden>
       <button data-target="stats">统计</button><button data-target="social">推友</button>
-      <button data-target="hot">在火</button><button data-target="trail">足迹</button>
+      <button data-target="read">值得读</button><button data-target="hot">在火</button><button data-target="ideas">灵感夹</button><button data-target="trail">足迹</button>
     </div>
     <section id="view-social" hidden><div id="social"></div></section>
     <section id="view-trail" hidden><div id="trail"></div></section>
     <section id="view-today">
       <header class="top">
-        <div><h1 tabindex="-1">往来簿</h1><p id="account" class="dim">正在连接 X…</p></div>
+        <div class="identity"><h1 tabindex="-1"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15"/></svg>往来簿</h1><p id="account" class="dim">正在连接 X…</p></div>
+        <p id="lastScan" class="dim"></p>
         <div class="btns"><button type="button" id="scanFull" hidden>完整扫描</button><button type="button" id="scan" class="solid" disabled>开始扫描</button></div>
+        <p id="scanHint" class="dim" hidden>关闭侧栏后，扫描会在后台继续。遇到 X 限速时，往来簿会自动等待并续扫。</p>
+        <label class="scan-notify"><input type="checkbox" id="scanNotify"> 扫描或后台任务结束、需要处理时通知我</label>
       </header>
+      <div id="scanNotice" class="card" role="status" hidden>
+        <p id="scanNoticeText"></p>
+        <div class="btns"><button type="button" id="openFilters" hidden>打开 X 过滤设置</button><button type="button" id="retryBackground" hidden>后台重试</button><button type="button" id="dismissScan">知道了</button></div>
+      </div>
+      <div id="scanCheckpoint" class="card" aria-labelledby="checkpointTitle" hidden>
+        <h2 id="checkpointTitle">扫描已暂停</h2>
+        <p id="checkpointText"></p>
+        <progress id="checkpointBar" aria-label="进度"></progress>
+        <p class="note" id="checkpointNote"></p>
+        <div class="btns"><button type="button" id="resumeScan" class="solid">继续扫描</button><button type="button" id="discardScan">放弃进度</button></div>
+      </div>
+      <button type="button" id="todayRead"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15"/></svg><span>从最近的帖子里找灵感</span><span>值得读</span></button>
       <div id="days"></div>
       <button type="button" id="moreDays" class="wide" hidden>看更早的</button>
     </section>
@@ -57,7 +77,7 @@
       <div class="filters">
         <input type="search" id="q" placeholder="搜昵称或用户名" aria-label="搜昵称或用户名">
         <select id="blue" aria-label="蓝 V 筛选"><option value="">全部</option><option value="yes">蓝 V</option><option value="no">非蓝 V</option></select>
-        <select id="kind" aria-label="账号状态"><option value="">全部状态</option><option value="active">常来往</option><option value="ghost">僵尸或异常号</option></select>
+        <select id="kind" aria-label="账号状态"><option value="">全部状态</option><option id="stillFollowing" value="following" hidden>我还关注着</option><option value="active">常来往</option><option value="ghost">僵尸或异常号</option></select>
         <select id="tagFilter" aria-label="按分组筛选" hidden></select>
         <select id="age" aria-label="关注多久" hidden><option value="">不限时长</option><option value="3">满 3 天</option><option value="7">满 7 天</option><option value="14">满 14 天</option><option value="30">满 30 天</option></select>
         <select id="sort" aria-label="排序"><option value="default">最近的在前</option><option value="oldest">最近的在后</option><option value="most">粉丝多的在前</option><option value="least">粉丝少的在前</option></select>
@@ -80,9 +100,24 @@
       <h2 class="band">来往经过</h2>
       <div id="bond"></div>
       <div class="block tag-editor">
-        <label for="pTags">分组</label>
-        <input type="text" id="pTags" maxlength="310" placeholder="例如 同行、朋友、客户" aria-describedby="tagHelp">
-        <small id="tagHelp" class="dim">用逗号或顿号分隔，最多 12 组，每组 24 个字。</small>
+        <label for="pTags" id="tagLabel">分组</label>
+        <button type="button" id="pTags" aria-expanded="false" aria-controls="tagMenu" aria-labelledby="tagLabel tagSummary"><span id="tagSummary"></span></button>
+        <div id="tagMenu" hidden role="group" aria-labelledby="tagLabel">
+          <div id="tagList"></div>
+          <button type="button" id="tagNew">＋ 新建分组</button>
+          <form id="tagForm" hidden>
+            <label for="tagName" id="tagFormLabel"></label>
+            <input type="text" id="tagName" maxlength="24" autocomplete="off" placeholder="分组名称" aria-describedby="tagError">
+            <button type="button" id="tagDismiss">取消</button>
+            <button type="submit" id="tagApply" class="solid">确定</button>
+          </form>
+          <p id="tagError" role="alert"></p>
+          <div id="tagFooter">
+            <small class="dim" id="tagCount"></small>
+            <button type="button" id="tagCancel">取消</button>
+            <button type="button" id="tagDone" class="solid">完成</button>
+          </div>
+        </div>
         <label class="check"><input id="pStar" type="checkbox"> 特别关注，改名或取消互关时单独提醒</label>
       </div>
       <ol id="pLog" class="sheet"></ol>
@@ -144,11 +179,11 @@
     <section id="view-hot" hidden>
       <header class="top"><div><h1 tabindex="-1">在火</h1><p id="hotNote" class="dim"></p></div></header>
       <label class="check"><input type="checkbox" id="capture"> 刷 X 时记下看到的帖子，只存本机，保留 30 天</label>
-      <div class="block" id="hListBox">
-        <label for="hListUrl">盯一个列表</label>
-        <div class="pair"><input type="url" id="hListUrl" placeholder="x.com/i/lists/…" aria-describedby="hListNote"><button type="button" id="hListGo">翻一遍</button></div>
+      <details id="hListBox">
+        <summary id="hListLabel">盯一个列表</summary>
+        <div class="pair"><input type="url" id="hListUrl" aria-labelledby="hListLabel" placeholder="x.com/i/lists/…" aria-describedby="hListNote"><button type="button" id="hListGo">翻一遍</button></div>
         <p id="hListNote" class="dim">在 X 上建一个列表，放进你想盯的号，把链接贴在这里。点「翻一遍」会打开这个列表往下翻，最多十几屏，翻到一周前就停，读完回到原来的页面。</p>
-      </div>
+      </details>
       <div class="filters">
         <select id="hTag" aria-label="按分组筛选" hidden></select>
         <select id="hSize" aria-label="作者粉丝数"><option value="0">所有账号</option><option value="like">和我差不多大的号</option></select>
@@ -159,107 +194,189 @@
       <ul id="hotList" class="sheet"></ul>
     </section>
 
-    <section id="view-settings" hidden>
-      <header class="top"><h1 tabindex="-1">设置</h1></header>
-      <div class="card">
-        <h2><span class="ico" aria-hidden="true">🌐</span>语言（Language）</h2>
-        <select id="lang" aria-label="界面语言"><option value="auto">跟随浏览器</option><option value="zh">简体中文</option><option value="en">English</option></select>
-      </div>
-      <div class="card">
-        <h2><span class="ico" aria-hidden="true">📊</span>X 分析页</h2>
-        <label class="check"><input type="checkbox" id="analyticsZh" aria-describedby="analyticsNote"> 把 X 自带的分析页显示成中文</label>
-        <p id="analyticsNote" class="note">只换页面上的文字，不改数字。X 改版后可能有漏翻。</p>
-      </div>
-      <div class="card">
-        <h2><span class="ico" aria-hidden="true">🔔</span>通知页</h2>
-        <label class="check"><input type="checkbox" id="replyCtx" aria-describedby="replyCtxNote"> 在通知页显示每条回复回的是哪条帖子</label>
-        <ul id="replyCtxNote" class="pts note"><li>别人隔了很久回你一句、看不出在接哪句话时打开。</li><li>会向 X 读取被回复的帖子，往上找两层，只在当前页面临时记着，不保存。</li></ul>
-      </div>
-      <div class="card">
-        <h2><span class="ico" aria-hidden="true">🏠</span>主页和帖子页</h2>
-        <label class="check"><input type="checkbox" id="followBtn" aria-describedby="followBtnNote"> 在主页时间线、帖子页和评论右上角显示关注按钮</label>
-        <label class="check"><input type="checkbox" id="showDays"> 显示互关天数</label>
-        <label class="check"><input type="checkbox" id="showReplies"> 显示对方回复次数</label>
-        <label class="check"><input type="checkbox" id="showTags"> 显示分组和特别关注</label>
-        <label class="check"><input type="checkbox" id="profileBond"> 在 X 个人主页显示缘分记录</label>
-        <ul id="followBtnNote" class="pts note"><li>没关注显示「关注」，对方关注了你显示「回关」，点一下就关注。</li><li>你关注了对方：没回关显示「已关注」，互相关注显示「已互关」，只显示不能点。</li><li>你写过备注、曾取关过你或改过名的人，会在帖子上方顺手标出来，点备注能直接修改。</li><li>关系来自 X 页面自己加载的数据，不额外请求。关注计入每 15 分钟 15 次的限速，会记进名册。</li><li>打开后新加载的帖子才有按钮，往下刷一刷就出来。</li></ul>
-      </div>
-      <div class="card">
-        <h2>帖子截图</h2>
-        <label class="check"><input type="checkbox" id="postcardBtn"> 美化截图和复制原图</label>
-        <p class="note">开启时申请访问 pbs.twimg.com，用于读取头像和原图。图片在本机处理。</p>
-      </div>
-      <div class="card">
-        <h2>账号生日</h2>
-        <label class="field">X 注册日期 <input type="date" id="joined"></label>
-        <p class="note">打开自己的 X 主页可自动识别，也可以手动填写。周年当天在「今日」提醒。</p>
-      </div>
-      <div class="card">
-        <h2><span class="ico" aria-hidden="true">📥</span>帖子媒体保存</h2>
-        <label class="check"><input type="checkbox" id="mediaBtn" aria-describedby="mediaBtnNote"> 在图片和视频右上角显示保存按钮，外链视频显示复制命令</label>
-        <label class="field">保存方式 <select id="mediaSaveAs" aria-label="保存方式"><option value="0">默认保存到指定路径</option><option value="1">每次保存时询问位置</option></select></label>
-        <div id="mediaDirRow" class="media-dir">
-          <p id="mediaDirText" class="note"></p>
-          <div class="btns">
-            <button type="button" id="mediaDirPick">选择文件夹</button>
-            <button type="button" id="mediaDirAuth" class="solid" hidden>重新授权</button>
-            <button type="button" id="mediaDirReset" hidden>恢复默认</button>
+    <section id="view-read" class="reading" hidden>
+      <header class="top">
+        <div><h1 tabindex="-1" id="readHeading"></h1><p class="dim" id="readStatus" role="status"></p></div>
+        <button type="button" id="readRefresh"></button>
+      </header>
+      <div id="readControls" hidden>
+        <div id="readConsent" class="block sheet" hidden>
+          <p id="readConsentNote"></p><button type="button" id="readEnable" class="solid"></button>
+        </div>
+        <div class="block" id="readFilters">
+          <div class="pair"><select id="readTopic"></select><select id="readHours"></select></div>
+          <form id="readCustomForm" class="pair" hidden>
+            <input id="readCustom" type="text" maxlength="60" required><button id="readApply"></button>
+          </form>
+          <div class="readTools">
+            <p class="dim" id="readCounts" role="status"></p>
+            <button type="button" id="readSourcesTitle" aria-expanded="false" aria-controls="readSources"></button>
+          </div>
+          <div id="readSources" hidden>
+            <p class="dim" id="readSourcesNote"></p>
+            <form id="readSearchForm" class="pair">
+              <input type="search" id="readQuery" required maxlength="100"><button id="readSearch"></button>
+            </form>
+            <form id="readListForm" class="pair">
+              <input id="readListUrl" type="text" required maxlength="300"><button id="readListSave"></button>
+            </form>
+            <ul id="readLists"></ul>
           </div>
         </div>
-        <ul id="mediaBtnNote" class="pts note"><li>每张原图、GIF 和视频右上角各自带保存按钮，点哪个下哪个；多图或多视频帖子支持一键打包为 ZIP 下载，不占额外空间。</li><li>帖子里贴的 YouTube、B 站等外部视频链接，提供「复制 yt-dlp 命令」和「复制链接」，不访问其他网站。</li><li>选「默认保存到指定路径」可直接选普通文件夹（不建子文件夹）；Chrome 不允许直接选桌面、下载、文稿等顶层目录，可在弹框里点「新建文件夹」后再选。重启浏览器后若需恢复写入，点上面「重新授权」即可。</li><li>选「每次保存时询问位置」不设默认路径，每次点击保存直接弹出系统保存框。</li><li>首次开启时才会向浏览器申请「下载」权限，未开启时不会弹出权限提示。</li></ul>
+        <ul id="readList" class="sheet"></ul>
+        <details id="readHidden">
+          <summary id="readHiddenToggle"></summary>
+          <ul id="readHiddenList" class="sheet"></ul>
+        </details>
+        <div class="block" id="readFeedback"><button type="button" id="readReset"></button></div>
       </div>
-      <div class="card">
-        <h2><span class="ico" aria-hidden="true">🙈</span>批量取关时跳过</h2>
-        <p class="note">这里的人，批量取关和睡眠挂机都不会取关。</p>
-        <ul id="kept" class="sheet"></ul>
+    </section>
+
+    <section id="view-ideas" class="reading" hidden>
+      <header class="top">
+        <div><h1 tabindex="-1" id="ideaHeading"></h1><p id="ideaStatus" role="status" class="dim"></p></div>
+        <button type="button" id="ideaRead"></button>
+      </header>
+      <div id="ideaControls" hidden>
+        <div class="block" id="ideaFilters">
+          <div class="pair"><input id="ideaSearch" type="search" maxlength="200"><select id="ideaFilter"></select></div>
+        </div>
+        <ul id="ideaList" class="sheet"></ul>
       </div>
-      <div class="card">
-        <h2><span class="ico" aria-hidden="true">🔍</span>扫描</h2>
-        <label class="field">扫描冷却时间 <input type="number" id="scanCool" min="0" max="1440" step="1" inputmode="numeric" aria-describedby="scanCoolNote"> 分钟</label>
-        <p id="scanCoolNote" class="tip">💡 默认 15 分钟，改得太低容易触发 X 限速。</p>
-        <ul class="pts"><li>扫完开始倒计时，结束前不能再扫。</li><li>快速扫描后人数对不上，可以马上接一次完整扫描。</li><li>填 0 就不冷却，改了马上生效。</li><li>X 每 15 分钟只让读一定页数，扫得太勤会中途停下来等，往来簿会自动接着扫。</li></ul>
-      </div>
-      <div class="card">
-        <h2><span class="ico" aria-hidden="true">⚡</span>批量操作</h2>
-        <label class="field">冷却时间 <input type="number" id="cool" min="0" max="1440" step="1" inputmode="numeric" aria-describedby="coolNote"> 分钟</label>
-        <p id="coolNote" class="tip">💡 默认 30 分钟，改得太低容易触发 X 限速。</p>
-        <ul class="pts"><li>每批做完开始倒计时，结束前不能再批量回关或取关。填 0 就不冷却，改动从下一批起算。</li><li>单次上限在名册底部改，回关和取关分开记，最多 200 个。</li><li>每个间隔 5 到 8 秒，每 15 分钟最多 15 个，满了自动等。X 一报错就停。</li></ul>
-        <p class="warn">⚠️ X 的规则不允许批量或自动关注、取关，做多了账号可能被限制或封禁。限速只能降低风险，使用风险由你自己承担，与开发者无关。</p>
-      </div>
-      <div class="card">
-        <h2><span class="ico" aria-hidden="true">🌙</span>睡眠挂机</h2>
-        <p>侧边栏开着时，每隔 30 到 60 分钟（随机）自动跑一轮：</p>
-        <ol class="steps"><li><strong>扫描</strong>平时快速扫描；人数对不上，或距上次完整扫描超过 4 小时，才完整扫描。</li><li><strong>回关</strong>先回关「我没回关」里的蓝 V。</li><li><strong>取关</strong>蓝 V 这一轮能回关完，剩下的名额取关「没回关我」的人，不分是不是蓝 V，最早关注的先取关。</li></ol>
-        <p class="tip">🔢 一轮共 15 个。限速和批量冷却照旧，X 一报错就停。</p>
-        <ul class="pts"><li>你取关过的人不会被关回来。</li><li>跳过名单里的人和近 30 天回复过你的常来往账号不会被取关。</li></ul>
-        <label class="field">取关门槛 <select id="idleDays" aria-describedby="idleNote"><option value="3">关注满 3 天还没回关</option><option value="5">关注满 5 天还没回关</option><option value="7">关注满 7 天还没回关</option><option value="0">只要没回关就取关</option></select></label>
-        <p id="idleNote" class="tip">💻 挂机期间：电脑保持唤醒，浏览器别关，X 页面别动，侧边栏也别关。关掉侧边栏挂机就停。</p>
-        <p class="warn">⚠️ X 的规则不允许自动关注、取关，做多了账号可能被限制或封禁。使用风险由你自己承担，与开发者无关。</p>
-        <button type="button" id="idleGo" class="solid">开始挂机</button>
-      </div>
-      <div class="card">
-        <h2><span class="ico" aria-hidden="true">💾</span>数据</h2>
-        <ul class="pts"><li>名单、记录和备注只存在你的本地浏览器，删除扩展会一起删掉。</li><li>换电脑或重装前，先导出一份备份。备份没有加密，里面有你的名单和备注，自己收好。</li></ul>
-        <div class="btns"><button type="button" id="backup">导出备份</button><button type="button" id="restore">从备份恢复</button></div><input type="file" id="file" accept=".json,application/json" hidden>
-        <div class="zone"><button type="button" id="wipe" class="danger">清空本机数据</button><p class="note">清空后要重新同意使用条款才能用。</p></div>
-      </div>
-      <div class="card" id="reward" hidden>
-        <h2><span class="ico" aria-hidden="true">🐱</span>赞赏（工具永久免费使用，赞赏随缘）</h2>
-        <p>赏口猫粮，随缘就好</p><img id="rewardImg" src="reward.png" alt="作者的赞赏码，用手机扫码">
-      </div>
-      <div class="card">
-        <h2><span class="ico" aria-hidden="true">✉️</span>反馈与建议</h2>
-        <p>用着有问题，或者想要什么功能，发邮件给我：<br><a href="mailto:mail@liqq.me">mail@liqq.me</a></p>
-      </div>
-      <div class="card">
-        <h2><span class="ico" aria-hidden="true">⭐</span>开源</h2>
-        <p>代码全部公开，怎么读数据、存了什么，都能自己查。用着顺手，欢迎点个 Star。<br><a href="https://github.com/lqqk7/wanglaibu" target="_blank" rel="noopener">github.com/lqqk7/wanglaibu</a></p>
-      </div>
+    </section>
+
+    <dialog id="ideaEditor" class="reading" aria-labelledby="ideaEditorHeading">
+      <form id="ideaForm">
+        <header><h2 id="ideaEditorHeading"></h2><button type="button" id="ideaCancel"></button></header>
+        <div id="ideaSource"></div>
+        <div id="ideaAngles" class="btns"></div>
+        <label for="ideaTitle" id="ideaTitleLabel"></label>
+        <textarea id="ideaTitle" rows="2" maxlength="200" required></textarea>
+        <label for="ideaNote" id="ideaNoteLabel"></label>
+        <textarea id="ideaNote" rows="5" maxlength="4000"></textarea>
+        <label class="check"><input id="ideaDone" type="checkbox"><span id="ideaDoneLabel"></span></label>
+        <label for="ideaLink" id="ideaLinkLabel"></label>
+        <input id="ideaLink" type="text" maxlength="300" autocomplete="off">
+        <p role="alert" class="dim" id="ideaError"></p>
+        <div class="btns"><button type="button" id="ideaCopy"></button><button id="ideaSave" class="solid"></button></div>
+      </form>
+    </dialog>
+
+    <section id="view-settings" hidden>
+      <header class="top"><h1 tabindex="-1">设置</h1><select id="lang" title="语言（Language）" aria-label="界面语言"><option value="auto">跟随浏览器</option><option value="zh">简体中文</option><option value="en">English</option></select></header>
+      <details class="settingGroup" id="options-pages">
+        <summary><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3ZM3 9h18m-13 0v11"/></svg><span>X 页面<small>时间线、通知、截图和媒体保存</small></span></summary>
+        <div class="card">
+          <h2>主页、列表和帖子页</h2>
+          <label class="check"><input type="checkbox" id="followBtn" aria-describedby="followBtnNote"> 在主页时间线、帖子页和评论右上角显示关注按钮</label>
+          <label class="check"><input type="checkbox" id="showDays"> 显示互关天数</label>
+          <label class="check"><input type="checkbox" id="showReplies"> 显示对方回复次数</label>
+          <label class="check"><input type="checkbox" id="showTags"> 显示分组、备注和特别关注</label>
+          <p class="note">个人主页、首页时间线和列表会在用户名下显示分组和备注，截图或共享屏幕时也能看到。</p>
+          <label class="check"><input type="checkbox" id="profileBond"> 在 X 个人主页显示缘分记录</label>
+          <ul id="followBtnNote" class="pts note"><li>没关注显示「关注」，对方关注了你显示「回关」，点一下就关注。</li><li>你关注了对方：没回关显示「已关注」，互相关注显示「已互关」，只显示不能点。</li><li>你写过备注、曾取关过你或改过名的人，会在帖子上方顺手标出来，点备注能直接修改。</li><li>关系来自 X 页面自己加载的数据，不额外请求。关注计入每 15 分钟 15 次的限速，会记进名册。</li><li>打开后新加载的帖子才有按钮，往下刷一刷就出来。</li></ul>
+        </div>
+        <div class="card">
+          <h2>通知页</h2>
+          <label class="check"><input type="checkbox" id="replyCtx" aria-describedby="replyCtxNote"> 在通知页显示每条回复回的是哪条帖子</label>
+          <ul id="replyCtxNote" class="pts note"><li>别人隔了很久回你一句、看不出在接哪句话时打开。</li><li>会向 X 读取被回复的帖子，往上找两层，只在当前页面临时记着，不保存。</li></ul>
+        </div>
+        <div class="card">
+          <h2>X 分析页</h2>
+          <label class="check"><input type="checkbox" id="analyticsZh" aria-describedby="analyticsNote"> 把 X 自带的分析页显示成中文</label>
+          <p id="analyticsNote" class="note">只换页面上的文字，不改数字。X 改版后可能有漏翻。</p>
+        </div>
+        <div class="card">
+          <h2>帖子截图</h2>
+          <label class="check"><input type="checkbox" id="postcardBtn"> 美化截图和复制原图</label>
+          <p class="note">开启时申请访问 pbs.twimg.com，用于读取头像和原图。图片在本机处理。</p>
+        </div>
+        <div class="card">
+          <h2>帖子媒体保存</h2>
+          <label class="check"><input type="checkbox" id="mediaBtn" aria-describedby="mediaBtnNote"> 在图片和视频右上角显示保存按钮，外链视频显示复制命令</label>
+          <label class="field">保存方式 <select id="mediaSaveAs" aria-label="保存方式"><option value="0">默认保存到指定路径</option><option value="1">每次保存时询问位置</option></select></label>
+          <div id="mediaDirRow" class="media-dir">
+            <p id="mediaDirText" class="note"></p>
+            <div class="btns">
+              <button type="button" id="mediaDirPick">选择文件夹</button>
+              <button type="button" id="mediaDirAuth" class="solid" hidden>重新授权</button>
+              <button type="button" id="mediaDirReset" hidden>恢复默认</button>
+            </div>
+          </div>
+          <ul id="mediaBtnNote" class="pts note"><li>每张原图、GIF 和视频右上角各自带保存按钮，点哪个下哪个；多图或多视频帖子支持一键打包为 ZIP 下载，不占额外空间。</li><li>帖子里贴的 YouTube、B 站等外部视频链接，提供「复制 yt-dlp 命令」和「复制链接」，不访问其他网站。</li><li>选「默认保存到指定路径」可直接选普通文件夹（不建子文件夹）；Chrome 不允许直接选桌面、下载、文稿等顶层目录，可在弹框里点「新建文件夹」后再选。重启浏览器后若需恢复写入，点上面「重新授权」即可。</li><li>选「每次保存时询问位置」不设默认路径，每次点击保存直接弹出系统保存框。</li><li>首次开启时才会向浏览器申请「下载」权限，未开启时不会弹出权限提示。</li></ul>
+        </div>
+      </details>
+      <details class="settingGroup" id="options-relations">
+        <summary><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2H2ZM13 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM17 3a4 4 0 0 1 0 7m1 4q4 1 4 7h-3"/></svg><span>关系与扫描<small>扫描、批量操作、跳过名单和挂机</small></span></summary>
+        <div class="card">
+          <h2>扫描</h2>
+          <label class="field">扫描冷却时间 <input type="number" id="scanCool" min="0" max="1440" step="1" inputmode="numeric" aria-describedby="scanCoolNote"> 分钟</label>
+          <p id="scanCoolNote" class="tip">💡 默认 15 分钟，改得太低容易触发 X 限速。</p>
+          <ul class="pts"><li>扫完开始倒计时，通常要等倒计时结束才能再扫。</li><li>手动快速扫描后可以直接进行完整扫描，仍须等 X 限流结束。</li><li>填 0 就不冷却，改了马上生效。</li><li>快速和完整扫描使用临时 X 标签页，关闭侧栏后仍可扫描。遇到限流会自动等待。</li><li>工具栏上的蓝色 ↻ 表示扫描中，橙色 Ⅱ 表示暂停或等待，红色 ! 表示出错，绿色 ✓ 表示完成。</li><li>退出 Chrome 会中断扫描，重开后会自动尝试续扫。手动暂停后，需在「今日」点「继续扫描」。</li></ul>
+        </div>
+        <div class="card">
+          <h2>批量操作</h2>
+          <label class="field">冷却时间 <input type="number" id="cool" min="0" max="1440" step="1" inputmode="numeric" aria-describedby="coolNote"> 分钟</label>
+          <p id="coolNote" class="tip">💡 默认 30 分钟，改得太低容易触发 X 限速。</p>
+          <ul class="pts"><li>确认后可关闭侧栏。请保持 Chrome 运行并登录当前 X 账号，重启后需再次确认才能继续批量操作。</li><li>每批做完开始倒计时，结束前不能再批量回关或取关。填 0 就不冷却，改动从下一批起算。</li><li>单次上限在名册底部改，回关和取关分开记，最多 200 个。</li><li>批量操作每次间隔 4 到 6 秒，每 15 分钟最多 15 个，满了自动等。X 一报错就停。</li></ul>
+          <p class="warn">⚠️ X 的规则不允许批量或自动关注、取关，做多了账号可能被限制或封禁。限速只能降低风险，使用风险由你自己承担，与开发者无关。</p>
+        </div>
+        <div class="card">
+          <h2>批量取关时跳过</h2>
+          <p class="note">这里的人，批量取关和睡眠挂机都不会取关。</p>
+          <ul id="kept" class="sheet"></ul>
+        </div>
+        <div class="card">
+          <h2>睡眠挂机</h2>
+          <p>每隔 30 到 60 分钟在后台自动跑一轮。</p>
+          <ol class="steps"><li><strong>扫描</strong>每轮先完整扫描，确认名单后再操作。请先关闭 X 质量过滤，以免漏掉粉丝。</li><li><strong>回关</strong>先回关「我没回关」里的蓝 V。</li><li><strong>取关</strong>蓝 V 这一轮能回关完，剩下的名额取关「没回关我」的人，不分是不是蓝 V，最早关注的先取关。</li></ol>
+          <p class="tip">🔢 一轮共 15 个。限速和批量冷却照旧，X 一报错就停。</p>
+          <ul class="pts"><li>你取关过的人不会被关回来。</li><li>跳过名单里的人和近 30 天回复过你的常来往账号不会被取关。</li></ul>
+          <label class="field">取关门槛 <select id="idleDays" aria-describedby="idleNote"><option value="3">关注满 3 天还没回关</option><option value="5">关注满 5 天还没回关</option><option value="7">关注满 7 天还没回关</option><option value="0">只要没回关就取关</option></select></label>
+          <p id="idleNote" class="tip">挂机时可关闭侧栏。请保持电脑唤醒、Chrome 运行和当前 X 账号登录。重启后需再次确认才能继续。</p>
+          <p class="warn">⚠️ X 的规则不允许自动关注、取关，做多了账号可能被限制或封禁。使用风险由你自己承担，与开发者无关。</p>
+          <button type="button" id="idleGo" class="solid">开始挂机</button>
+        </div>
+        <div class="card">
+          <h2>账号生日</h2>
+          <label class="field">X 注册日期 <input type="date" id="joined"></label>
+          <p class="note">打开自己的 X 主页可自动识别，也可以手动填写。周年当天在「今日」提醒。</p>
+        </div>
+      </details>
+      <details class="settingGroup" id="options-backup">
+        <summary><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6a9 3.5 0 1 0 18 0 9 3.5 0 1 0-18 0v12a9 3.5 0 1 0 18 0V6M3 12a9 3.5 0 1 0 18 0"/></svg><span>数据与备份<small>导出、恢复和清空本机数据</small></span></summary>
+        <div class="card">
+          <h2>数据</h2>
+          <ul class="pts"><li>名单、记录和备注只存在你的本地浏览器，删除扩展会一起删掉。</li><li>换电脑或重装前，先导出一份备份。备份没有加密，里面有你的名单和备注，自己收好。</li></ul>
+          <label class="check"><input type="checkbox" id="backupReading"> 备份包含主题、反馈和灵感夹笔记</label>
+          <div class="btns"><button type="button" id="backup">导出备份</button><button type="button" id="restore">从备份恢复</button></div><input type="file" id="file" accept=".json,application/json" hidden>
+          <div class="zone"><button type="button" id="wipe" class="danger">清空本机数据</button><p class="note">清空后要重新同意使用条款才能用。</p></div>
+        </div>
+      </details>
+      <details class="settingGroup" id="options-about">
+        <summary><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12A10 10 0 1 1 2 12a10 10 0 0 1 20 0ZM12 11v6m0-10v.2"/></svg><span>关于<small>反馈、赞赏与源代码</small></span></summary>
+        <div class="card">
+          <h2>反馈与建议</h2>
+          <p>用着有问题，或者想要什么功能，发邮件给我：<br><a href="mailto:mail@liqq.me">mail@liqq.me</a></p>
+        </div>
+        <div class="card" id="reward" hidden>
+          <h2>赞赏（工具永久免费使用，赞赏随缘）</h2>
+          <p>赏口猫粮，随缘就好</p><img id="rewardImg" src="reward.png" alt="作者的赞赏码，用手机扫码">
+        </div>
+        <div class="card">
+          <h2>开源</h2>
+          <p>代码全部公开，怎么读数据、存了什么，都能自己查。用着顺手，欢迎点个 Star。<br><a href="https://github.com/lqqk7/wanglaibu" target="_blank" rel="noopener">github.com/lqqk7/wanglaibu</a></p>
+        </div>
+      </details>
     </section>
   </main>
 
   <nav id="nav" aria-label="主导航">
-    <button type="button" data-go="today">今日</button><button type="button" data-go="roster">名册</button><button type="button" data-go="stats">统计</button><button type="button" data-go="hot">在火</button><button type="button" data-go="settings">设置</button>
+    <button type="button" data-go="today"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10L12 2l9 8v11h-7v-7h-4v7H3Z"/></svg>今日</button>
+    <button type="button" data-go="roster"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2H2ZM13 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM17 3a4 4 0 0 1 0 7m1 4q4 1 4 7h-3"/></svg>名册</button>
+    <button type="button" data-go="read"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12A10 10 0 1 1 2 12a10 10 0 0 1 20 0ZM16.5 7.5l-3 6-6 3 3-6Z"/></svg>发现</button>
+    <button type="button" data-go="stats"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 21v-7m5 7V7m6 14V11m5 10V3"/></svg>统计</button>
+    <button type="button" data-go="settings"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l.7 2.5 2.4 1.4 2.5-.5 2 3.5-1.8 1.9v2.5l1.8 1.9-2 3.5-2.5-.5-2.4 1.4L14 22h-4l-.7-2.4-2.4-1.4-2.5.5-2-3.5 1.8-1.9v-2.5L2.4 8.9l2-3.5 2.5.5 2.4-1.4ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg>设置</button>
   </nav>
 
   <dialog id="idleSum" aria-labelledby="idleSumTitle">

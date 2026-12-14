@@ -18,6 +18,11 @@ test('解析名单页：关系、游标、到底标志', () => {
   assert.deepEqual(p.users.map((u) => [u.id, u.followsMe, u.iFollow]), [['1', true, true], ['2', false, false]]);
   assert.equal(p.end, false);
   assert.equal(parseUserPage(userPage([user(1)], '0|9')).end, true);
+  const unknown = user(3, { iFollow: true });
+  delete unknown.relationship_perspectives.followed_by;
+  assert.equal(parseUserPage(userPage([unknown], '0|1'), 'Following').cursor, null, '关系不明不能当作未回关');
+  unknown.legacy = { followed_by: true };
+  assert.equal(parseUserPage(userPage([unknown], '0|1'), 'Following').users[0].followsMe, true);
   assert.equal(parseUserPage({ errors: [{ message: 'x' }] }).end, false, '报错不能当成到底');
 });
 
@@ -109,7 +114,7 @@ test('15 分钟 15 次，预计用时', () => {
   const log = Array.from({ length: 15 }, (_, i) => now - i * 1000);
   assert.equal(R.quota(log, now).left, 0);
   assert.equal(R.quota(log, now + R.ACTION_WINDOW - 14000).left, 1);
-  assert.deepEqual([R.estimate(1, 15), R.estimate(15, 15), R.estimate(30, 15), R.estimate(5, 0)], [1, 2, 17, 16]);
+  assert.deepEqual([R.estimate(1, 15), R.estimate(10, 15), R.estimate(15, 15), R.estimate(30, 15), R.estimate(5, 0)], [1, 1, 2, 17, 16]);
 });
 
 test('CSV 防公式注入', () => assert.equal(R.toCsv([['=1+1', 'a"b']]), '﻿"\'=1+1","a""b"'));
@@ -149,6 +154,23 @@ test('在火：比作者平时火、只看没回复的', () => {
   assert.ok(hotPosts(posts, { now, me: 'me' }).find((p) => p.id === 'b3').replied);
   const left = ids(hotPosts(posts, { now, me: 'me', unreplied: true }));
   assert.ok(!left.includes('b3') && !left.includes('m1') && left.includes('a3'), '回复过的和自己的都去掉');
+});
+
+test('取关了我里的「我还关注着」按当前关注名单筛选，保留受保护账号，支持组合筛选', () => {
+  const s = R.emptyState();
+  s.users = { 1: U(1, { blue: true }), 2: U(2, { iFollow: true }), 3: U(3), 4: U(4) };
+  s.followingIds = ['1', '3', '4'];
+  s.lost = { 1: { at: 1, confirmed: true }, 2: { at: 2, confirmed: true }, 3: { at: 3, confirmed: true } };
+  s.keep['1'] = true;
+  const filtered = (state, extra = {}) => ids(R.filterUsers(R.lists(state).lost, {
+    kind: 'following', followingIds: state.followingIds, ...extra,
+  }));
+  assert.deepEqual(filtered(s), ['3', '1']);
+  assert.deepEqual(filtered(s, { blue: 'yes', q: '@user1' }), ['1']);
+  assert.deepEqual(filtered(s, { sort: 'oldest' }), ['1', '3']);
+  assert.equal(R.actionFor(s, 'lost', '1'), null);
+  assert.deepEqual(filtered(R.afterAction(s, '3', 'unfollow', 4)), ['1']);
+  assert.deepEqual(filtered(s, { kind: '' }), ['3', '2', '1']);
 });
 
 test('仅蓝 V、仅非蓝 V、都不勾', () => {
@@ -193,7 +215,7 @@ test('英文：界面里每一句中文都有英文，占位符对得上', async
   const read = (f) => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
   const han = /[\u4e00-\u9fff]/;
   const used = new Set();
-  for (const f of ['panel.js', 'page.js', 'lib/print.js', 'lib/reports.js']) {
+  for (const f of ['panel.js', 'page.js', 'lib/x-port.js', 'lib/print.js', 'lib/reports.js']) {
     const code = read(f).replace(/\/\*.*?\*\//g, '').replace(/(^|\s)\/\/ .*$/gm, '');
     for (const m of code.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) if (han.test(m[1])) used.add(m[1]);
     assert.doesNotMatch(code.replace(/'(?:[^'\\\n]|\\.)*'/g, ''), han, f + ' 有没走词典的中文');
@@ -342,6 +364,11 @@ test('战报：7 天合计只算连着的 7 天；不是当天的粉丝总数和
 
 test('扫描冷却：扫完两种都要等；快速扫描后人数对不上，能马上完整扫描；填 0 不等', () => {
   const min = 6e4;
+  assert.equal(R.scanWait({ at: 0, quick: true, waitUntil: 20 * min }, 0, false, 5 * min, -1), 15 * min, '取消断点、关闭冷却也不能提前重试');
+  const mutual = { at: 0, quick: true, followingOnly: true };
+  assert.equal(R.scanWait(mutual, 15, false, 5 * min), 0);
+  assert.equal(R.scanWait(mutual, 15, true, 5 * min), 10 * min);
+  assert.equal(R.scanWait({ ...mutual, waitUntil: 20 * min }, 15, false, 5 * min), 15 * min);
   assert.equal(R.scanWait(null, 15, true, 0), 0);
   assert.deepEqual([true, false].map((q) => R.scanWait({ at: 0, quick: false }, 15, q, 5 * min)), [10 * min, 10 * min]);
   assert.deepEqual([true, false].map((q) => R.scanWait({ at: 0, quick: true }, 15, q, 5 * min)), [10 * min, 10 * min]);
@@ -615,9 +642,12 @@ test('后台批量下载：超过 10 张图支持 ZIP 打包成单个文件，�
   let failOn = null;
   const prevChrome = globalThis.chrome;
   globalThis.chrome = {
+    alarms: { onAlarm: { addListener() {} } },
+    tabs: { onRemoved: { addListener() {} } },
     sidePanel: { setPanelBehavior: async () => {} },
     runtime: {
       id: 'ext-test',
+      onInstalled: { addListener: () => {} },
       onStartup: { addListener: () => {} },
       onMessage: { addListener: (fn) => { listener = fn; } },
       getContexts: async () => (offscreenOpen ? [{ contextType: 'OFFSCREEN_DOCUMENT' }] : []),
@@ -637,7 +667,7 @@ test('后台批量下载：超过 10 张图支持 ZIP 打包成单个文件，�
       createDocument: async () => { offscreenOpen = true; },
       closeDocument: async () => { offscreenOpen = false; },
     },
-    storage: { local: { get: async (keys) => Object.fromEntries(keys.map((k) => [k, store[k]])) } },
+    storage: { local: { onChanged: { addListener() {} }, get: async (keys) => Object.fromEntries(keys.map((k) => [k, store[k]])) } },
     permissions: { contains: async () => true },
     downloads: {
       onChanged: { addListener: (fn) => { onDlChanged = fn; } },
@@ -766,4 +796,73 @@ test('分组、足迹、双向回复和注册日期在备份中按账号还原�
   assert.equal(restored.posts[0].replyTo, '8');
   assert.equal(restored.posts[0].viewerId, '9');
   assert.deepEqual(B.read('{"app":"wanglaibu","version":1,"accounts":{"9":{}}}').trails, {});
+});
+
+test('扫描确认要求明确到底、有效总数和足够覆盖，小账号不向下舍入', () => {
+  assert.equal(R.isComplete(true, 0, 1), false);
+  assert.equal(R.isComplete(true, 9, 10), false);
+  assert.equal(R.isComplete(true, 0, 0), true);
+  assert.equal(R.isComplete(false, 100, 100), false);
+  assert.equal(R.isComplete(true, 97, 100), false);
+  assert.equal(R.isComplete(true, 2854, 2911), false);
+  assert.equal(R.isComplete(true, 101, 100), false);
+  assert.equal(R.isComplete(true, 100, null), false);
+});
+
+test('值得读保留正文截断、引用、媒体与链接证据，旧备份缺字段也可读', () => {
+  const [row] = parsePosts(feed([post(123, user(8), { text: '复盘'.repeat(350), legacy: {
+    is_quote_status: true, entities: { media: [{}], urls: [{ expanded_url: 'https://example.org/x' }, { expanded_url: 'file:///secret' }] },
+  } })]));
+  assert.deepEqual([row.text.length, row.truncated, row.hasMedia, row.quoted, row.links], [600, true, true, true, ['https://example.org/x']]);
+  const postData = { ...row, viewerId: '999', seenAt: Date.now(), sources: ['home', 'list', 'list', 'invalid'] };
+  const original = B.make({ state_999: R.emptyState() }, [postData], [], 1234);
+  const restored = B.read(JSON.stringify(original)).posts[0];
+  assert.deepEqual(restored.sources, ['home', 'list']);
+  assert.equal(restored.truncated && restored.hasMedia && restored.quoted, true);
+  delete original.posts[0].sources;
+  delete original.readings;
+  assert.deepEqual(B.read(JSON.stringify(original)).posts[0].sources, []);
+  assert.deepEqual(B.read(JSON.stringify(original)).readings, {});
+});
+
+test('阅读偏好与灵感夹备份需勾选，按账号恢复，丢弃不安全链接和无关字段', () => {
+  const saved = { state_9: R.emptyState(), reading_9: {
+    topic: '摄影', hours: 72, lists: [{ id: '12345', topic: '摄影' }], feedback: { 1: 'useful', 2: 'wrong' },
+    ideas: [{ id: '77', at: 88, title: '测试选题', note: '私密笔记', link: 'javascript:alert(1)', body: '其他内容不能进入备份' }],
+  }, reading_10: { ideas: [{ id: '33', at: 55, title: '另一个账号', written: true, link: 'https://x.com/user/status/33' }] } };
+  assert.doesNotMatch(JSON.stringify(B.make(saved, [], [], 10)), /私密笔记|另一个账号|摄影/);
+  const data = B.make(saved, [], [], 10, [], true);
+  assert.doesNotMatch(JSON.stringify(data), /javascript:|其他内容不能进入备份/);
+  data.readings['11'] = saved.reading_9;
+  const restored = B.read(JSON.stringify(data)).readings;
+  assert.deepEqual(Object.keys(restored), ['9', '10']);
+  assert.deepEqual(restored['9'].feedback, { 1: 'useful' });
+  assert.equal(restored['9'].ideas[0].note, '私密笔记');
+  assert.equal(restored['10'].ideas[0].link, 'https://x.com/i/status/33');
+  assert.equal(restored['10'].ideas[0].written, true);
+});
+
+test('分组目录兼容旧名册，移出最后一个成员后保留空组，备份恢复不受个人 12 组限制', () => {
+  const legacy = { tags: { 8: ['同行'], 9: ['同行', '朋友'] } };
+  assert.deepEqual(R.groupNames(legacy), ['同行', '朋友']);
+  const groups = R.groupNames(legacy).map(name => ({ name, original: name }));
+  const patch = R.groupChanges(legacy, '9', groups, new Set());
+  assert.deepEqual(patch.tags, { 8: ['同行'] });
+  assert.deepEqual(patch.tagNames, ['同行', '朋友']);
+  const extra = Array.from({ length: 12 }, (_, i) => '空组' + i);
+  const state = { ...R.emptyState(), ...patch, tagNames: [...patch.tagNames, ...extra] };
+  const restored = B.read(JSON.stringify(B.make({ state_7: state }, [], [], Date.now())));
+  assert.deepEqual(R.groupNames(restored.accounts['7']), state.tagNames);
+  assert.equal(R.cleanTags(state.tagNames).length, 12);
+});
+
+test('分组改名和删除后复用旧名不串组，特别关注、保护和关注关系不受影响', () => {
+  const s = { ...R.emptyState(), tags: { 1: ['甲'], 2: ['甲', '乙'], 3: ['乙'] }, starred: { 2: 42 }, keep: { 3: true }, followingIds: ['2'] };
+  const original = structuredClone(s);
+  const groups = [{ original: '甲', name: '乙' }, { name: '甲' }];
+  const next = { ...s, ...R.groupChanges(s, '1', groups, new Set(['甲'])) };
+  assert.deepEqual(next.tags, { 1: ['甲'], 2: ['乙'] });
+  assert.deepEqual(next.tagNames, ['乙', '甲']);
+  assert.deepEqual(s, original);
+  for (const key of ['starred', 'keep', 'followingIds']) assert.deepEqual(next[key], s[key]);
 });

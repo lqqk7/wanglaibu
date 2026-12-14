@@ -1,0 +1,469 @@
+// 快扫和完整扫描由 MV3 后台持有。侧栏只订阅状态，名单和游标留在同一笔 IndexedDB 事务内。
+import { ask, call } from './x-port.js';
+import { saveCheckpoint, loadCheckpoint, clearCheckpoint } from './scan-checkpoint.js';
+import { alignHead, finishScan } from './scan-merge.js';
+import { emptyState, scanWait, applyFollowing } from './relations.js';
+import { pickLang } from './i18n.js';
+import { scanBadgeState, setScanBadge } from './scan-badge.js';
+
+const store = chrome.storage.local;
+const running = new Map();
+const key = id => 'scanJob_' + id;
+const settings = 'https://x.com/settings/notifications/filters';
+const active = job => ['checking', 'running', 'waiting'].includes(job?.phase);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const fail = phase => { throw new Error(phase); };
+
+async function closeOwned({ tabId, url }, restored = false) {
+  if (!tabId || !url) return;
+  // Chrome 重启后可能给同一专用页分配新编号。仅清理带有本次随机标记的原地址。
+  const tabs = restored && chrome.tabs.query
+    ? await chrome.tabs.query({ url: 'https://x.com/*' })
+    : [await chrome.tabs.get(tabId).catch(() => null)];
+  for (const t of tabs) {
+    if (t && (t.pendingUrl || t.url) === url) await chrome.tabs.remove(t.id).catch(() => {});
+  }
+}
+
+async function notify(job) {
+  if (job.taskId) return;
+  const done = job.phase === 'complete';
+  if (!await chrome.permissions.contains({ permissions: ['notifications'] })) return;
+  const en = pickLang((await store.get('lang')).lang, chrome.i18n.getUILanguage()) === 'en';
+  await chrome.notifications.create(key(job.viewerId), {
+    type: 'basic', iconUrl: chrome.runtime.getURL('icons/128.png'), title: en ? 'Wanglaibu' : '往来簿',
+    message: done && job.quick ? (en ? 'Quick scan complete. Open the roster for results.' : '快速扫描已完成，打开往来簿查看结果。')
+      : done ? (en ? 'Full scan complete. Open the roster for results.' : '完整扫描已完成，打开往来簿查看结果。')
+      : (en ? 'Scan paused. Open the side panel to continue.' : '扫描已暂停，请打开侧栏查看原因。'),
+  });
+}
+
+async function run(job, control, cp) {
+  const { viewerId: id, handle, runId, startedAt } = job;
+  const k = key(id), last = 'scan_' + id, account = 'state_' + id;
+  const initialGot = cp?.got || 0;
+  const check = () => { if (control.stop) fail(control.stop); };
+  async function authorized() {
+    const data = await store.get(['consent', 'wlbViewerId', ...(job.taskId ? ['taskJob_' + id] : [])]);
+    if (!data.consent || (job.taskId && data['taskJob_' + id]?.taskId !== job.taskId)) fail('cancelled');
+    if (data.wlbViewerId !== id) fail('account');
+    check();
+  }
+  async function update(patch) {
+    if (job.recovering && (patch.got > initialGot || (patch.op && patch.op !== job.op))) job.recovering = false;
+    if (patch.got != null && cp?.at) job.savedAt = cp.at;
+    Object.assign(job, patch);
+    if (!job.checkOnly) await store.set({ [k]: { ...job } });
+  }
+  let previousDocument;
+  async function open(base, focus = false, cursor = '') {
+    const reuse = job.tabId && job.url?.startsWith(base + '#wlb-') && base !== settings;
+    if (!reuse) await closeOwned(job);
+    await authorized();
+    const url = reuse ? job.url : base + '#wlb-' + crypto.randomUUID();
+    let tab;
+    if (reuse) {
+      tab = await chrome.tabs.get(job.tabId);
+      if ((tab.pendingUrl || tab.url) !== url) fail('page');
+      control.seed = cursor ? { url, cursor, viewerId: id, tabId: tab.id } : null;
+      await chrome.tabs.reload(tab.id);
+    } else {
+      tab = await chrome.tabs.create({ active: focus, url });
+      control.tabId = tab.id;
+      await update({ url, tabId: tab.id });
+    }
+    for (let n = 0; n < 24; n++) {
+      await sleep(500);
+      check();
+      const current = await chrome.tabs.get(tab.id);
+      if ((current.pendingUrl || current.url) !== url) fail('page');
+      const hi = await ask(tab.id, { type: 'hello' }, 1500);
+      if (!hi?.ok || !hi.viewerId || !hi.handle || (reuse && hi.documentId === previousDocument)) continue;
+      previousDocument = hi.documentId;
+      if (hi.viewerId !== id || hi.handle.toLowerCase() !== handle.toLowerCase()) fail('account');
+      return tab.id;
+    }
+    fail('page');
+  }
+  async function quality() {
+    const tabId = await open(settings);
+    const result = await Promise.race([
+      chrome.tabs.sendMessage(tabId, { type: 'qualityFilter', handle }, { frameId: 0 }).catch(() => null),
+      sleep(11000).then(() => null),
+    ]);
+    check();
+    if (result?.ok && result.handle && result.handle !== handle.toLowerCase() && job.quick) fail('account');
+    if (!result?.ok || result.handle !== handle.toLowerCase() || typeof result.enabled !== 'boolean') fail('unknown');
+    if (result.enabled) fail('filter');
+  }
+  // 单独检查不持有扫描任务。
+  if (job.checkOnly) {
+    try { await quality(); return 'off'; }
+    catch (e) { return e.message === 'filter' ? 'filter' : 'unknown'; }
+    finally { await closeOwned(job); }
+  }
+  async function wait(until) {
+    if (!Number.isSafeInteger(until) || until <= Date.now()) fail('page');
+    await store.set({ [last]: { at: 0, quick: job.quick, waitUntil: until } });
+    await update({ phase: 'waiting', waitUntil: until, focus: false });
+    await chrome.alarms.create(k, { when: until });
+  }
+  // 每页只写新增用户，暂停时等最后一笔写入后再关闭专用页。
+  async function read(op, users, resume) {
+    const direct = op === 'Following';
+    const tabId = job.tabId;
+    let writes = Promise.resolve(), failed = false;
+    const onCheckpoint = m => {
+      if (!Array.isArray(m.users) || failed || control.stop) return;
+      const rows = [];
+      for (const u of m.users) if (!users.has(u.id)) { users.set(u.id, u); rows.push(u); }
+      const meta = { runId, startedAt, op, direct, quick: job.quick, tabId, documentId: m.documentId, got: users.size,
+        cursor: m.cursor || '', total: m.total, at: Date.now(), waitUntil: m.waitUntil || 0 };
+      writes = writes.then(async () => {
+        if (failed || control.stop === 'cancelled') return;
+        if (!await saveCheckpoint(id, meta, rows)) fail('save');
+        cp = meta;
+        await update({ op, got: meta.got, total: meta.total, waitUntil: meta.waitUntil });
+      }).catch(() => { failed = true; control.cancel?.(); });
+    };
+    const req = call(tabId, { type: direct ? 'following' : 'scroll', op, viewerId: id,
+      checkpoint: true, compact: !direct, background: !job.focus, resume }, { onCheckpoint, timeout: job.focus && !direct ? 45000 : 25000 });
+    control.cancel = req.stop;
+    const r = await req.done;
+    control.cancel = null;
+    await writes;
+    if (failed) fail('save');
+    check();
+    if (r.stale) fail('stale');
+    if (!r.ok || r.stopped) fail(r.lost && !direct ? 'foreground' : 'page');
+    if (r.waiting) { await wait(r.waitUntil); return r; }
+    if (r.foreground && (!cp?.cursor || !users.size || job.focus)) fail('foreground');
+    if (r.end) for (const u of r.users) users.set(u.id, u);
+    return r;
+  }
+
+  try {
+    await chrome.alarms.create(k, { periodInMinutes: 1 });
+    try {
+      await quality();
+      job.quality = 'off';
+    } catch (e) {
+      // 快扫只使用正在关注中明确返回的双向关系，不按粉丝名单缺失推断取关。
+      if (!job.quick || !['filter', 'unknown'].includes(e.message)) throw e;
+      job.quality = e.message;
+    }
+    await authorized();
+    if (job.quick && cp?.op === 'Followers') fail('stale');
+    await update({ phase: 'running', waitUntil: 0 });
+    let following = cp?.following;
+    if (cp?.op !== 'Followers') {
+      if (cp && !cp.direct) fail('stale');
+      const list = new Map(cp?.users.map(u => [u.id, u]));
+      const r = await read('Following', list, cp && { got: cp.got, cursor: cp.cursor });
+      if (r.waiting) return;
+      if (!r.end) fail('page');
+      following = [...list.values()];
+      if (job.quick) {
+        const total = r.counts?.following ?? cp?.total;
+        if (total != null && following.length !== total) {
+          await update({ got: following.length, total });
+          fail('stale');
+        }
+        await authorized();
+        const data = await store.get(account);
+        const now = Date.now();
+        const next = applyFollowing({ ...emptyState(), ...data[account] }, following.map(u => ({ ...u, iFollow: true })), { complete: true, now });
+        await authorized();
+        Object.assign(job, { got: following.length, total: following.length });
+        await store.set({ [account]: next, [last]: { at: now, quick: true, followingOnly: true }, [k]: { ...job, phase: 'complete' } });
+        job.phase = 'complete';
+        await clearCheckpoint(id, runId);
+        return;
+      }
+      cp = { runId, startedAt, op: 'Followers', got: 0, cursor: '', at: Date.now(), total: r.counts?.followers, users: [] };
+      if (!await saveCheckpoint(id, cp, [], { following })) fail('save');
+      await update({ op: cp.op, got: 0, total: cp.total });
+    }
+    if (!following) fail('stale');
+    let users = new Map(cp.users.map(u => [u.id, u]));
+    let paged = false, retried = false;
+    const cursors = new Set();
+    while (true) {
+      const pageStart = Date.now();
+      const cursor = paged ? cp.cursor : '';
+      const tabId = await open('https://x.com/' + handle + '/followers', job.focus, cursor);
+      const prior = users.size;
+      let resume, r;
+      if (prior || cp.terminal) {
+        const position = () => ask(tabId, { type: 'scanPosition', head: true, op: 'Followers', viewerId: id }, 15000);
+        let h = await position();
+        // 先等原请求，避免超时后直接重发。在此期间不推进游标。
+        if (h.pending && h.viewerId === id && !control.stop) h = await position();
+        check();
+        if (h.viewerId !== id) fail('account');
+        if (h.waitUntil > Date.now() && !h.terminal && (!paged || !h.ok)) return await wait(h.waitUntil);
+        if (cp.terminal) {
+          // 末页已入断点。复核时只比对当前首页和总数，不用末页游标再次翻页。
+          if (!h.ok) fail('page');
+          if (h.counts?.followers !== prior) fail('incomplete');
+          if (!Array.isArray(h.users) || (prior && !h.users.length) ||
+              h.users.some((u, i) => u.id !== cp.users[i]?.id) || (h.terminal && h.users.length !== prior)) fail('stale');
+          r = { end: true, terminal: true, counts: h.counts };
+        } else if (paged) {
+          // 文档有时先于扩展发出首页请求。仅在确认为同一名单、没有限流时，允许重试一次。
+          if (!retried && (h.pending || (h.ok && !h.seed && alignHead([...users.values()], h.users)))) {
+            retried = true;
+            await sleep(3500);
+            continue;
+          }
+          if (!h.ok || h.seed !== cursor || cursors.has(h.cursor) || !h.cursor || h.cursor === cursor) fail('foreground');
+          retried = false;
+          cursors.add(cursor);
+          const rows = h.users.filter(u => !users.has(u.id));
+          if (!rows.length && !h.terminal) fail('stale');
+          for (const u of rows) users.set(u.id, u);
+          if (!h.terminal) {
+            cp = { runId, startedAt, op: 'Followers', tabId, documentId: h.documentId, got: users.size,
+              cursor: h.cursor, total: h.total ?? cp.total, at: Date.now(), waitUntil: h.waitUntil || 0 };
+            if (!await saveCheckpoint(id, cp, rows)) fail('save');
+            await update({ got: cp.got, total: cp.total });
+            if (h.waitUntil > Date.now()) return await wait(h.waitUntil);
+            // 正常页从发起加载时计时，保留最短休息。额度不足或重试时仍用原间隔。
+            const delay = h.remaining != null && h.remaining <= 5 ? 3500 : Math.max(900, 3500 - (Date.now() - pageStart));
+            await sleep(delay);
+            continue;
+          }
+          r = { end: true, terminal: true, counts: h.counts, rows };
+        } else {
+          if (!h.ok) fail('page');
+          const saved = [...users.values()];
+          const aligned = alignHead(saved, h.users);
+          if (!aligned || (h.terminal && aligned.length > h.users.length)) fail('stale');
+          if (aligned.length !== prior || h.users.some((u, i) => u.id !== saved[i]?.id)) {
+            users = new Map(aligned.map(u => [u.id, u]));
+            cp = { ...cp, got: users.size, total: h.total, at: Date.now(), cursor: users.size === h.users.length ? h.cursor : cp.cursor };
+            if (!await saveCheckpoint(id, cp, aligned, { aligned: true })) fail('save');
+          }
+          if (users.size > h.users.length) {
+            if (job.paged && !job.focus) { paged = true; continue; }
+            resume = { from: h.cursor, size: h.users.length, cursor: cp.cursor, got: users.size, total: h.total };
+          }
+        }
+      }
+      const before = users.size;
+      r ||= await read('Followers', users, resume);
+      if (r.foreground) { paged = true; await update({ paged: true }); continue; }
+      if (r.waiting) return;
+      if (r.segment && users.size > before) continue;
+      if (!r.end || !r.terminal) fail('stale');
+      if (users.size !== r.counts?.followers) {
+        await update({ got: users.size, total: r.counts?.followers });
+        fail('incomplete');
+      }
+      if (!cp.terminal) {
+        // X 的设置页也可能暂时不可用。先保存最后一批，复核成功之前不更新名册。
+        const rows = r.rows ?? (cp.got === users.size ? [] : [...users.values()].slice(cp.got));
+        cp = { ...cp, got: users.size, total: users.size, terminal: true, at: Date.now(), waitUntil: 0 };
+        if (!await saveCheckpoint(id, cp, rows)) fail('save');
+        await update({ got: cp.got, total: cp.total, verifying: true });
+        await quality();
+      }
+      await authorized();
+      const data = await store.get(account);
+      const now = Date.now();
+      const next = finishScan({ ...emptyState(), ...data[account] }, following, [...users.values()], r.counts, now);
+      if (!next) fail('incomplete');
+      check();
+      await store.set({ [account]: next, [last]: { at: now, quick: false }, [k]: { ...job, phase: 'complete' } });
+      job.phase = 'complete';
+      await clearCheckpoint(id, runId);
+      break;
+    }
+  } catch (e) {
+    if (job.phase !== 'complete') {
+      // 退出时标签断开可能比后台停止更早，不能把正在运行的任务永久改为页面失败。
+      if (!control.stop && job.tabId && !['stale','save','account','filter','incomplete'].includes(e.message)) {
+        const tab = await chrome.tabs.get(job.tabId).catch(() => null);
+        if (!tab && control.closing) job.resumeOnStartup = true;
+      }
+      const phase = control.stop || e.message;
+      job.phase = ['paused','cancelled','account','unknown','filter','save','stale','foreground','incomplete'].includes(phase) ? phase : 'page';
+      const retry = job.verifyRetries || 0;
+      const minutes = [1, 5, 10][retry];
+      if (cp?.terminal && phase === 'unknown' && minutes && !job.resumeOnStartup) {
+        const verifyAt = Date.now() + minutes * 60000;
+        await update({ phase: 'waiting', verifyAt, verifyRetries: retry + 1, focus: false });
+        await chrome.alarms.create(k, { when: verifyAt });
+      }
+    }
+  } finally {
+    await closeOwned(job);
+    if (control.stop && job.phase === 'waiting') job.phase = control.stop;
+    if (job.phase !== 'waiting') await chrome.alarms.clear(k);
+    if (job.phase === 'cancelled') {
+      await clearCheckpoint(id, runId);
+      await store.remove(k);
+    } else if ((await store.get('consent')).consent) {
+      await update({ tabId: null, url: null });
+      if (!job.resumeOnStartup && !['waiting','paused'].includes(job.phase)) await notify(job).catch(() => {});
+    }
+  }
+}
+
+async function stopSavedScan(id, action) {
+  const k = key(id), job = (await store.get(k))[k];
+  if (!active(job) || job.taskId) return false;
+  await chrome.alarms.clear(k);
+  await closeOwned(job);
+  if (action === 'cancelled') { await clearCheckpoint(id, job.runId); await store.remove(k); }
+  else await store.set({ [k]: { ...job, phase: 'paused' } });
+  return true;
+}
+
+async function launch(id, request, reply, startup = false) {
+  if (running.has(id)) return reply(false);
+  const control = { taskId: request?.taskId };
+  running.set(id, control);
+  try {
+    await navigator.locks.request('scan_' + id, { ifAvailable: true }, async lock => {
+      if (!lock) return reply(false);
+      const k = key(id), last = 'scan_' + id;
+      const taskKey = 'taskJob_' + id;
+      const data = await store.get([k, last, 'consent', 'wlbViewerId', 'scanCool', taskKey]);
+      const old = data[k];
+      if (!data.consent || (request && data.wlbViewerId !== id)) return reply(false);
+      if (!request && !active(old) && !(startup && old?.resumeOnStartup)) { await chrome.alarms.clear(k); return; }
+      if (request && active(old)) return reply(false);
+      const task = data[taskKey];
+      const taskId = request ? request.taskId : old.taskId;
+      if (taskId) {
+        if (startup || task?.taskId !== taskId || task.phase !== 'scanning' || (await chrome.storage.session.get(taskKey))[taskKey] !== taskId) return reply(false);
+      } else if (task && !['complete', 'error'].includes(task.phase)) return reply(false);
+      control.taskId = taskId;
+      if (!request) await closeOwned(old, startup);
+      let cp = await loadCheckpoint(id, { withUsers: true });
+      const until = Math.max(cp?.waitUntil || 0, data[last]?.waitUntil || 0, old?.waitUntil || 0,
+        !request && old?.verifyAt || 0);
+      if (until > Date.now()) {
+        if (!request) {
+          await store.set({ [k]: { ...old, phase: 'waiting', waitUntil: old.verifyAt === until ? 0 : until, tabId: null, url: null, resumeOnStartup: false } });
+          await chrome.alarms.create(k, { when: until });
+        }
+        return reply(false);
+      }
+      if (!request) {
+        if (((old.got || old.op === 'Followers') && !cp) || (cp && old.runId !== cp.runId)) {
+          const expired = !cp && old.savedAt && Date.now() >= old.savedAt + 86400e3;
+          const stopped = { ...old, phase: expired ? 'expired' : 'stale', resumeOnStartup: false, tabId: null, url: null };
+          await store.set({ [k]: stopped });
+          await notify(stopped).catch(() => {});
+          await chrome.alarms.clear(k);
+          return;
+        }
+      } else {
+        if ((cp && !request.restart && !!cp.quick !== !!request.quick) || (cp?.runId || null) !== request.resume || !/^[a-zA-Z0-9_]{1,15}$/.test(request.handle)) return reply(false);
+        if (!cp && scanWait(data[last], data.scanCool ?? 15, !!request.quick, Date.now())) return reply(false);
+        if (request.restart && cp) { await clearCheckpoint(id, cp.runId); cp = null; }
+      }
+      const job = { viewerId: id, quick: !!(cp?.quick ?? (request || old).quick),
+        ...(taskId && { taskId }), handle: request?.handle ?? old.handle, runId: cp?.runId || crypto.randomUUID(),
+        startedAt: cp?.startedAt || Date.now(), phase: 'checking', focus: !!request?.focus,
+        recovering: !request && !!cp, paged: !!cp && cp.runId === old?.runId && !!old?.paged,
+        verifying: !!cp?.terminal, verifyRetries: !request && cp?.terminal ? old.verifyRetries || 0 : 0,
+        savedAt: cp?.at || 0, op: cp?.op || 'Following', got: cp?.got || 0, total: cp?.total ?? null };
+      await store.set({ [k]: job });
+      reply(true);
+      await run(job, control, cp);
+      // 等待状态落盘期间也可能收到暂停。释放扫描锁前兑现这次请求。
+      control.finished = true;
+      if (job.phase === 'waiting' && control.stop && !control.taskId) await stopSavedScan(id, control.stop);
+    });
+  } finally { running.delete(id); }
+}
+
+export function installBackgroundScan() {
+  // 只在状态变化时更新角标。按当前账号读取，避免其他账号的定时任务覆盖它。
+  let revision = 0;
+  async function refreshBadge() {
+    const current = ++revision;
+    const { wlbViewerId: id, consent, lang } = await store.get(['wlbViewerId', 'consent', 'lang']);
+    const taskKey = 'taskJob_' + id;
+    const data = consent && id ? await store.get([key(id), taskKey]) : {};
+    const scan = data[key(id)], task = data[taskKey];
+    const child = scan?.taskId && scan.taskId === task?.taskId;
+    const terminal = ['complete', 'error'].includes(task?.phase);
+    const newer = !scan || scan.taskId || task?.startedAt >= scan.startedAt;
+    const showTask = task && (terminal ? newer : !(child && active(scan) && task.phase === 'scanning'));
+    const job = showTask ? task : (child || !scan?.taskId) && scan;
+    const paused = consent && id && !job && await loadCheckpoint(id);
+    if (current === revision) await setScanBadge(paused ? 'paused' : scanBadgeState(job), pickLang(lang, chrome.i18n.getUILanguage()) === 'en', showTask && task.kind);
+  }
+  const wake = (id, startup = false) => launch(id, null, () => {}, startup).catch(console.error);
+  chrome.tabs.onRemoved?.addListener((tabId, info) => {
+    if (info.isWindowClosing) for (const c of running.values()) if (c.tabId === tabId) c.closing = true;
+  });
+  chrome.alarms.onAlarm.addListener(({ name }) => { if (/^scanJob_\d+$/.test(name)) wake(name.slice(8)); });
+  chrome.runtime.onInstalled.addListener(() => refreshBadge().catch(console.error));
+  chrome.runtime.onStartup.addListener(async () => {
+    refreshBadge().catch(console.error);
+    for (const k of await store.getKeys?.() ?? Object.keys(await store.get(null))) if (/^scanJob_\d+$/.test(k)) wake(k.slice(8), true);
+  });
+  store.onChanged.addListener(c => {
+    if (c.consent || c.wlbViewerId || c.lang || Object.entries(c).some(([k, change]) =>
+      /^(scan|task)Job_\d+$/.test(k) && scanBadgeState(change.oldValue) !== scanBadgeState(change.newValue))) {
+      refreshBadge().catch(console.error);
+    }
+    if (c.consent && !c.consent.newValue) for (const control of running.values()) {
+      control.stop = 'cancelled';
+      control.cancel?.();
+    }
+  });
+  chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+    if (msg?.type === 'scanSeed' && sender.id === chrome.runtime.id && sender.frameId === 0 && sender.origin === 'https://x.com') {
+      for (const c of running.values()) if (!c.stop && c.seed && c.seed.url === sender.url && c.seed.tabId === sender.tab?.id) {
+        const { url, cursor, viewerId } = c.seed;
+        reply({ url, cursor, viewerId });
+        c.seed = null;
+        break;
+      }
+      return;
+    }
+    if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('src/panel.html') ||
+        msg?.type !== 'fullScan' || !/^\d{1,25}$/.test(msg.viewerId)) return;
+    const id = msg.viewerId;
+    if (msg.action === 'check' && /^[a-zA-Z0-9_]{1,15}$/.test(msg.handle)) {
+      run({ viewerId: id, handle: msg.handle, checkOnly: true }, {}).then(reply, () => reply('unknown'));
+    } else if (msg.action === 'start' && !msg.taskId) launch(id, msg, reply).catch(() => reply(false));
+    else if (['paused','cancelled'].includes(msg.action)) {
+      const control = running.get(id);
+      if (control?.taskId) return;
+      if (control && !control.finished) { control.stop = msg.action; control.cancel?.(); reply(true); }
+      else stopSavedScan(id, msg.action).then(reply, () => reply(false));
+    } else return;
+    return true;
+  });
+
+  function startScan({ viewerId, handle, taskId }) {
+    return new Promise(resolve => {
+      if (!taskId) return resolve(false);
+      launch(viewerId, { handle, taskId, resume: null }, resolve).catch(() => resolve(false));
+    });
+  }
+  async function stopScan(id, taskId) {
+    if (!taskId) return;
+    const control = running.get(id);
+    if (control?.taskId === taskId) {
+      control.stop = 'cancelled';
+      control.cancel?.();
+    }
+    await navigator.locks.request('scan_' + id, {}, async () => {
+      const k = key(id), job = (await store.get(k))[k];
+      if (job?.taskId !== taskId) return;
+      await chrome.alarms.clear(k);
+      await closeOwned(job, true);
+      await clearCheckpoint(id, job.runId);
+      await store.remove(k);
+    });
+  }
+  return { startScan, stopScan };
+}

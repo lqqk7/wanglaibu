@@ -42,7 +42,10 @@ export async function savePosts(posts, now = Date.now()) {
     }
     if (now - p.postedAt > KEEP) continue;
     const old = store.get([p.viewerId, p.id]);
-    old.onsuccess = () => store.put({ ...p, seenAt: now, snaps: addSnap(old.result?.snaps, now, p.views) });
+    old.onsuccess = () => {
+      const sources = [...new Set([...(old.result?.sources || []), ...(p.sources || [])])];
+      store.put({ ...p, sources, seenAt: now, snaps: addSnap(old.result?.snaps, now, p.views) });
+    };
   }
   await finished(tx);
 }
@@ -53,10 +56,11 @@ export async function prune(now = Date.now()) {
   await finished(tx);
 }
 const all = async (name) => result((await open()).transaction(name).objectStore(name).getAll());
-export async function allPosts(viewerId) {
+export async function allPosts(viewerId, { includeLegacy = true } = {}) {
   if (viewerId === undefined) return all('posts');
   const store = (await open()).transaction('posts').objectStore('posts');
   const read = (id) => result(store.getAll(IDBKeyRange.bound([id], [id, []])));
+  if (!includeLegacy) return read(viewerId);
   const [rows, legacy] = await Promise.all([read(viewerId), read('')]);
   const selected = new Map(legacy.map((p) => [p.id, p]));
   for (const p of rows) selected.set(p.id, p);
@@ -75,6 +79,36 @@ export async function setKV(key, val) {
   if (val == null) tx.objectStore('kv').delete(key);
   else tx.objectStore('kv').put(val, key);
   await finished(tx);
+}
+// 同一账号的断点元数据和分页增量共用事务，避免侧栏关闭时只写入其中一项。
+// 数组键按页号排序，与媒体目录等字符串键相互独立。
+export async function scanRecord(viewerId, action) {
+  const key = ['scan', viewerId];
+  const range = IDBKeyRange.bound(key, [...key, []]);
+  const tx = (await open()).transaction('kv', 'readwrite');
+  const kv = tx.objectStore('kv');
+  const done = finished(tx);
+  try {
+    const old = await result(kv.get(key));
+    let page = old?.page || 0;
+    const value = await action(old?.meta, {
+      clear() { kv.delete(range); page = 0; },
+      resetPages() { kv.delete(IDBKeyRange.bound([...key, 1], [...key, []])); page = 0; },
+      stage(users) { kv.put(users, [...key, 0]); },
+      following: () => result(kv.get([...key, 0])),
+      put(meta, users) {
+        if (users.length) kv.put(users, [...key, ++page]);
+        kv.put({ meta, page }, key);
+      },
+      pages: () => result(kv.getAll(IDBKeyRange.bound([...key, 1], [...key, []]))),
+    });
+    await done;
+    return value;
+  } catch (e) {
+    try { tx.abort(); } catch { /* 事务已结束 */ }
+    await done.catch(() => {});
+    throw e;
+  }
 }
 // 从备份恢复：并进来，本机更新的帖子不覆盖
 export async function restore(posts, replies, sent = [], now = Date.now()) {

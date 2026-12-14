@@ -1,0 +1,464 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { user, userPage } from './fixtures.mjs';
+
+const src = ['lib/parse.js', 'page.js'].map((f) => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8')).join('\n');
+const initial = (count) => 'window.__INITIAL_STATE__=' + JSON.stringify({
+  entities: { users: { entities: { 999: { id_str: '999', followers_count: count, friends_count: 4 }, 1000: { followers_count: 777 } } } },
+}) + ';window.app={}';
+
+// 页面脚本按真实消息协议运行。名单仅由模拟网页加载，计时器使用虚拟时间。
+function fixture(count, { hidden = false, fetch } = {}) {
+  let clock = 1000;
+  let receive;
+  const messages = [];
+  const location = { origin: 'https://x.com', pathname: '/me/followers' };
+  class XHR {
+    open(method, url) { this.url = url; }
+    setRequestHeader() {}
+    addEventListener(_, f) { this.loaded = f; }
+    getResponseHeader(key) { return this.headers[key] ?? null; }
+  }
+  const document = {
+    cookie: 'twid=u%3D999', scripts: [{ textContent: initial(count) }], hidden, documentElement: { scrollHeight: 3000 },
+    querySelectorAll: (selector) => selector.includes('client-web') ? [{ src: '/client-web/main.js' }] : [],
+  };
+  const window = {
+    addEventListener: (type, f) => { if (type === 'message') receive = f; },
+    postMessage: (msg) => messages.push(msg),
+    scrollTo() {}, scrollBy() {},
+    fetch: async (url, options) => url === '/client-web/main.js' ? { text: async () => 'queryId:"QF",operationName:"Following"' } : fetch(url, options),
+  };
+  const send = (data) => receive({ source: window, data: { from: 'wanglaibu-content', reqId: 'scan', ...data } });
+  const setTimeout = (f, ms) => { clock += ms; if (clock > 1e6) throw Error('扫描未在预期时间内结束'); f(); };
+  vm.runInNewContext(src, { XMLHttpRequest: XHR, window, location, document, URL, URLSearchParams, AbortController, Date: class extends Date { static now() { return clock; } }, setTimeout });
+  send({ type: 'allow', agreed: true });
+  function load(data, cursor, status = 200, userId = '999', headers = {}) {
+    const x = new XHR();
+    x.open('GET', '/i/api/graphql/Q/Followers?variables=' + encodeURIComponent(JSON.stringify({ userId, cursor })));
+    x.status = status;
+    x.headers = headers;
+    x.response = data;
+    x.responseType = 'json';
+    x.loaded();
+    return JSON.parse(new URL(x.url, location.origin).searchParams.get('variables')).cursor;
+  }
+  async function scan(opts) {
+    await send({ type: 'scroll', op: 'Followers', viewerId: '999', ...opts });
+    return messages.findLast((m) => m.type === 'done').result;
+  }
+  return { window, document, location, messages, load, scan, send, time: () => clock };
+}
+
+test('扫描由前台名单页翻页，只有明确的终点和本账号计数才可核对完整性', async () => {
+  const x = fixture(3);
+  x.load(userPage([user(87)], '0|1'), undefined, 200, '1000');
+  x.load(userPage([user(1), user(2)], 'c|2'));
+  x.window.scrollTo = () => x.load(userPage([user(2), user(3)], '0|4'), 'c|2');
+  const r = await x.scan();
+  assert.ok(r.ok && r.end && r.terminal);
+  assert.equal(r.users.map((u) => u.id).join(), '1,2,3');
+  assert.equal(r.counts.followers, 3);
+  assert.ok(x.messages.some((m) => m.type === 'progress' && m.total === 3 && !m.hidden));
+
+  const missing = fixture(undefined);
+  missing.load(userPage([user(1)], '0|1'));
+  const noCount = await missing.scan();
+  assert.equal(noCount.counts, null, '不使用下一个用户的计数');
+  assert.ok(noCount.ok && noCount.terminal && !noCount.end);
+  const empty = fixture(0);
+  empty.load(userPage([], '0|0'));
+  assert.equal((await empty.scan()).end, true);
+});
+
+test('名单页隐藏时不滚动，即使旧设置请求后台扫描也要等用户切回', async () => {
+  const x = fixture(2, { hidden: true });
+  x.load(userPage([user(1)], 'c|1'));
+  let n = 0;
+  const post = x.window.postMessage;
+  x.window.postMessage = (msg) => {
+    post(msg);
+    if (msg.hidden && ++n === 80) x.document.hidden = false;
+  };
+  x.window.scrollTo = () => {
+    assert.equal(x.document.hidden, false);
+    x.load(userPage([user(2)], '0|2'), 'c|1');
+  };
+  const r = await x.scan({ background: true });
+  assert.equal(n, 80);
+  assert.ok(r.ok && r.end && r.users.length === 2);
+});
+
+test('快速扫描遇到连续 40 位旧粉丝即停，不标记完整', async () => {
+  const x = fixture(100);
+  const known = Array.from({ length: 40 }, (_, i) => String(10 + i));
+  x.load(userPage([user(2), ...known.slice(0, 39).map((id) => user(id))], 'c|40'));
+  let scrolls = 0;
+  x.window.scrollTo = () => { scrolls++; x.load(userPage([user(known.at(-1))], 'c|41'), 'c|40'); };
+  const r = await x.scan({ known });
+  assert.ok(r.ok && r.caught && !r.end);
+  assert.equal(r.users.length, 41);
+  assert.equal(scrolls, 1);
+});
+
+test('前台名单长时间无新数据时明确中止，不把缺失的粉丝视为取关', async () => {
+  const x = fixture(3);
+  x.load(userPage([user(1)], 'c|1'));
+  const r = await x.scan();
+  assert.equal(r.ok, false);
+  assert.match(r.error, /名单不完整/);
+  assert.ok(!r.end && !r.users);
+  assert.ok(x.time() >= 36000 && x.time() < 41000);
+});
+
+test('429 限流遵循重置时间，等待期间不误判停滞', async () => {
+  const x = fixture(2);
+  x.load(userPage([user(1)], 'c|1'));
+  x.load({}, 'c|1', 429, '999', { 'x-rate-limit-reset': '21' });
+  x.window.scrollTo = () => x.load(userPage([user(2)], '0|2'), 'c|1');
+  const r = await x.scan();
+  assert.ok(r.ok && r.end);
+  assert.ok(x.time() >= 23000);
+  assert.ok(x.messages.some((m) => m.waitUntil === 23000));
+});
+
+test('限流期间切走，回到前台后才重试一次，即使重置时间已过', async () => {
+  for (const startHidden of [true, false]) {
+    const x = fixture(2, { hidden: startHidden });
+    x.load(userPage([user(1)], 'c|1'));
+    x.load({}, 'c|1', 429, '999', { 'x-rate-limit-reset': '21' });
+    const post = x.window.postMessage;
+    x.window.postMessage = (msg) => {
+      post(msg);
+      if (msg.waitUntil) x.document.hidden = true;
+      if (msg.hidden && x.time() > 25000) x.document.hidden = false;
+    };
+    let clicks = 0;
+    x.document.querySelectorAll = () => [{ textContent: '重试', checkVisibility: () => true, getAttribute: () => null, closest: () => null, click() {
+      assert.equal(x.document.hidden, false);
+      assert.ok(x.time() >= 23000);
+      clicks++;
+      x.load(userPage([user(2)], '0|2'), 'c|1');
+    } }];
+    const r = await x.scan();
+    assert.equal(clicks, 1);
+    assert.ok(r.ok && r.end && r.users.length === 2);
+  }
+});
+
+test('扫描拒绝错误、缺失和循环游标，点击停止不会宣告扫全', async () => {
+  for (const bad of [{ data: {} }, userPage([user(2)], ''), userPage([], 'c|2'), userPage([user(2)], 'c|1'), { ...userPage([user(2)], '0|2'), errors: [{ message: '限制' }] }]) {
+    const x = fixture(2);
+    x.load(userPage([user(1)], 'c|1'));
+    x.window.scrollTo = () => x.load(bad, 'c|1');
+    const r = await x.scan();
+    assert.ok(!r.ok && !r.end);
+  }
+  const x = fixture(2);
+  x.window.scrollTo = () => { x.send({ type: 'stop' }); x.load(userPage([user(1), user(2)], '0|2')); };
+  const r = await x.scan();
+  assert.ok(r.stopped && !r.end);
+});
+
+test('切换账号、离开名单或撤回同意时丢弃结果', async () => {
+  for (const interrupt of [(x) => { x.document.cookie = 'twid=u%3D1000'; }, (x) => { x.location.pathname = '/home'; }, (x) => x.send({ type: 'allow', agreed: false })]) {
+    const x = fixture(2);
+    x.load(userPage([user(1)], 'c|1'));
+    x.window.scrollTo = () => interrupt(x);
+    const r = await x.scan();
+    assert.ok(!r.ok && !r.users?.length);
+  }
+});
+
+test('正在关注的直接读取遇到游标循环停止，避免无休止分页', async () => {
+  let n = 0;
+  const x = fixture(3, { fetch: async () => ({ ok: true, json: async () => userPage([user(++n)], n % 2 ? 'A' : 'B') }) });
+  const r = await x.scan({ type: 'following' });
+  assert.ok(!r.ok && /重复/.test(r.error));
+  assert.equal(n, 3);
+});
+
+function retryControl(label, click, overrides = {}) {
+  return { textContent: label, checkVisibility: () => true, getAttribute: () => null, closest: () => null, click, ...overrides };
+}
+
+test('额度耗尽时保留进度，在发起下一页之前等到重置，忽略剩余额度为正的窗口', async () => {
+  for (const remaining of ['0', '1']) {
+    const x = fixture(2);
+    x.load(userPage([user(1)], 'c|1'), undefined, 200, '999', { 'x-rate-limit-remaining': remaining, 'x-rate-limit-reset': '81' });
+    const at = [];
+    x.window.scrollTo = () => {
+      at.push(x.time());
+      x.load(userPage([user(2)], '0|2'), 'c|1');
+    };
+    assert.ok((await x.scan()).end);
+    assert.deepEqual(at, [remaining === '0' ? 83000 : 1000]);
+    if (remaining === '0') assert.ok(x.messages.some((m) => m.got === 1 && m.total === 2 && m.waitUntil === 83000));
+  }
+});
+
+test('按 Retry-After 和重置时间的较晚者续扫；HTTP 200 内的限流错误也要等待', async () => {
+  for (const [status, after] of [[429, '80'], [200, new Date(81000).toUTCString()]]) {
+    const x = fixture(2);
+    x.load(userPage([user(1)], 'c|1'));
+    x.load({ errors: [{ code: 88 }] }, 'c|1', status, '999', { 'x-rate-limit-reset': '21', 'retry-after': after });
+    const at = [];
+    x.document.querySelectorAll = () => [retryControl('Retry', () => {
+      at.push(x.time());
+      x.load(userPage([user(2)], '0|2'), 'c|1');
+    })];
+    assert.ok((await x.scan()).end);
+    assert.deepEqual(at, [83000]);
+  }
+});
+
+test('加载报错只有网页提示时，识别明确的重试按钮，避开用户行、其他按钮和隐藏按钮', async () => {
+  const x = fixture(2);
+  x.load(userPage([user(1)], 'c|1'));
+  let retry = 0, wrong = 0;
+  const bad = () => wrong++;
+  x.document.querySelectorAll = () => [
+    retryControl('重试', bad, { closest: () => ({}) }), retryControl('重试', bad, { hidden: true }),
+    retryControl('重试', () => { retry++; x.load(userPage([user(2)], '0|2'), 'c|1'); }), retryControl('正在关注', bad),
+  ];
+  const r = await x.scan();
+  assert.ok(r.ok && r.end);
+  assert.equal(retry, 1);
+  assert.equal(wrong, 0);
+  assert.ok(x.messages.some((m) => m.temporary && m.waitUntil === 4000));
+});
+
+test('同一页连续 503 只自动重试三次，手动成功后从这一页接着读，超时不提交残缺结果', async () => {
+  for (const recover of [true, false]) {
+    const x = fixture(3);
+    x.load(userPage([user(1)], 'c|1'));
+    const error = () => x.load({}, 'c|1', 503);
+    error();
+    const attempts = [];
+    let manual = false;
+    x.document.querySelectorAll = () => manual ? [] : [retryControl('重试', () => { attempts.push(x.time()); error(); })];
+    const post = x.window.postMessage;
+    x.window.postMessage = (m) => {
+      post(m);
+      if (m.manual && recover && !manual) {
+        manual = true;
+        x.load(userPage([user(2)], 'c|2'), 'c|1');
+      }
+    };
+    x.window.scrollTo = () => { if (manual) x.load(userPage([user(3)], '0|3'), 'c|2'); };
+    const r = await x.scan();
+    assert.deepEqual(attempts, [4000, 13000, 40000]);
+    assert.equal(r.ok, recover);
+    if (recover) assert.equal(r.users.map((u) => u.id).join(), '1,2,3');
+    else assert.ok(!r.end && !r.users && /未扫完/.test(r.error));
+  }
+});
+
+test('等待时停止或账号变化，不能点击重试或宣告完成', async () => {
+  for (const stop of [true, false]) {
+    const x = fixture(2);
+    x.load(userPage([user(1)], 'c|1'));
+    x.load({}, 'c|1', 429);
+    let clicked = false;
+    x.document.querySelectorAll = () => [retryControl('重试', () => { clicked = true; })];
+    const post = x.window.postMessage;
+    x.window.postMessage = (m) => {
+      post(m);
+      if (m.waitUntil) {
+        if (stop) x.send({ type: 'stop' });
+        else x.document.cookie = 'twid=u%3D1000';
+      }
+    };
+    const r = await x.scan();
+    assert.equal(clicked, false);
+    assert.ok(!r.end && (stop ? r.stopped : !r.ok));
+  }
+});
+
+test('正在关注的读取也要等到重置时间，遇到临时错误遵守 Retry-After，只重试当前页', async () => {
+  const calls = [];
+  const x = fixture(2, { fetch: async (url) => {
+    const { cursor } = JSON.parse(new URL(url, 'https://x.com').searchParams.get('variables'));
+    calls.push([cursor, x.time()]);
+    const respond = (status, headers, body) => ({ status, ok: status === 200, headers: { get: (k) => headers[k] ?? null }, json: async () => body });
+    if (calls.length === 1) return respond(200, { 'x-rate-limit-remaining': '0', 'x-rate-limit-reset': '40' }, userPage([user(1)], 'c|1'));
+    if (calls.length === 2) return respond(429, { 'retry-after': '9' });
+    if (calls.length === 3) return respond(503, { 'retry-after': '5' });
+    return respond(200, {}, userPage([user(2)], '0|2'));
+  } });
+  const r = await x.scan({ type: 'following' });
+  assert.deepEqual(calls.map(([c]) => c), [undefined, 'c|1', 'c|1', 'c|1']);
+  assert.ok(calls[1][1] >= 42000 && calls[2][1] - calls[1][1] >= 11000 && calls[3][1] - calls[2][1] >= 7000);
+  assert.ok(r.ok && r.end && r.users.length === 2);
+});
+
+test('429 无重置时间时逐次延长等待，恢复成功后下一页重新计数', async () => {
+  const x = fixture(3);
+  x.load(userPage([user(1)], 'c|1'));
+  const hits = [];
+  x.load({}, 'c|1', 429);
+  x.document.querySelectorAll = () => [retryControl('重試', () => {
+    hits.push(x.time());
+    if (hits.length < 3) x.load({}, 'c|1', 429);
+    else if (hits.length === 3) {
+      x.load(userPage([user(2)], 'c|2'), 'c|1');
+      x.load({}, 'c|2', 429);
+    } else x.load(userPage([user(3)], '0|3'), 'c|2');
+  })];
+  const r = await x.scan();
+  assert.deepEqual(hits, [61000,181000,421000,481000]);
+  assert.ok(r.ok && r.end && r.users.length === 3);
+});
+
+test('断点只传新增的一页和等待时间，原页需同时匹配账号、已读人数和游标', async () => {
+  const x = fixture(3);
+  x.load(userPage([user(1)], 'c|1'));
+  let n = 0;
+  x.window.scrollTo = () => {
+    if (++n === 1) x.load(userPage([user(2)], 'c|2'), 'c|1');
+    else x.load({}, 'c|2', 429, '999', { 'retry-after': '70' });
+  };
+  const post = x.window.postMessage;
+  x.window.postMessage = (m) => {
+    post(m);
+    if (m.type === 'checkpoint' && m.waitUntil) x.send({ type: 'stop' });
+  };
+  const r = await x.scan({ checkpoint: true });
+  assert.ok(r.stopped && !r.end);
+  const parts = x.messages.filter((m) => m.type === 'checkpoint');
+  assert.deepEqual(parts.map((m) => [m.got, m.cursor, m.users.map((u) => u.id).join()]), [[1, 'c|1', '1'], [2, 'c|2', '2'], [2, 'c|2', '']]);
+  assert.ok(parts[2].waitUntil > x.time() + 60000);
+  for (const [cursor, got, ok] of [['c|2', 2, true], ['c|3', 2, false], ['c|2', 3, false]]) {
+    const position = await x.scan({ type: 'scanPosition', cursor, got });
+    assert.equal(position.ok, ok);
+    assert.equal(position.viewerId, '999');
+  }
+  x.document.cookie = 'twid=u%3D1000';
+  assert.equal((await x.scan({ type: 'scanPosition', cursor: 'c|2', got: 2 })).ok, false);
+});
+
+test('正在关注续扫从已保存的下一页开始，只传回续读部分', async () => {
+  const cursors = [];
+  const x = fixture(3, { fetch: async (url) => {
+    const { cursor } = JSON.parse(new URL(url, 'https://x.com').searchParams.get('variables'));
+    cursors.push(cursor);
+    return { ok: true, json: async () => userPage([user(3)], '0|3') };
+  } });
+  const r = await x.scan({ type: 'following', checkpoint: true, resume: { cursor: 'c|2', got: 2 } });
+  assert.deepEqual(cursors, ['c|2']);
+  assert.ok(r.ok && r.end);
+  assert.equal(r.users.map((u) => u.id).join(), '3');
+  assert.equal(x.messages.find((m) => m.type === 'progress').got, 3);
+});
+
+const saved = { checkpoint: true, resume: { from: 'c|1', size: 1, cursor: 'c|2', got: 2, total: 4 } };
+
+test('重开后只接管本人名单的第一次翻页，后续翻页和原标签重连使用新位置', async () => {
+  const x = fixture(4);
+  x.load(userPage([user(1)], 'c|1'));
+  const head = await x.scan({ type: 'scanPosition', head: true });
+  assert.equal(head.ids.join(), '1');
+  assert.equal(head.cursor, 'c|1');
+  let hits = 0;
+  x.window.scrollTo = () => {
+    if (++hits === 1) {
+      assert.equal(x.load({}, 'c|1', 200, '1000'), 'c|1');
+      assert.equal(x.load(userPage([user(3)], 'c|3'), 'c|1'), 'c|2');
+    } else {
+      assert.equal(x.load(userPage([user(4)], '0|4'), 'c|3'), 'c|3');
+    }
+  };
+  const r = await x.scan(saved);
+  assert.ok(r.ok && r.resumed && r.end);
+  assert.equal(r.users.map((u) => u.id).join(), '1,3,4');
+  assert.equal(x.messages.findLast((m) => m.type === 'progress').got, 4);
+  assert.ok((await x.scan({ type: 'scanPosition', got: 3, cursor: 'c|3' })).ok);
+});
+
+test('新页面再次限流时保留断点游标，按重置时间重试原页', async () => {
+  const x = fixture(4);
+  x.load(userPage([user(1)], 'c|1'));
+  const hits = [];
+  x.window.scrollTo = () => {
+    hits.push(x.time());
+    const cursor = hits.length === 1 ? x.load({}, 'c|1', 429, '999', { 'retry-after': '5' })
+      : x.load(userPage([user(3), user(4)], '0|4'), 'c|1');
+    assert.equal(cursor, 'c|2');
+  };
+  assert.ok((await x.scan(saved)).end);
+  assert.ok(hits[1] - hits[0] >= 7000);
+  const cp = x.messages.find((m) => m.type === 'checkpoint' && m.waitUntil);
+  assert.deepEqual([cp.got, cp.cursor, cp.users.length], [2, 'c|2', 0]);
+});
+
+test('新页面人数或首屏位置变化时不翻页，旧游标失效或循环时不采纳结果', async () => {
+  for (const [count, cursor] of [[5, 'c|1'], [4, 'changed']]) {
+    const x = fixture(count);
+    x.load(userPage([user(1)], cursor));
+    x.window.scrollTo = () => assert.fail('不能在已变化的名单上续扫');
+    assert.equal((await x.scan(saved)).stale, true);
+    assert.ok(!x.messages.some((m) => m.type === 'checkpoint'));
+  }
+  for (const status of [400, 200, 403]) {
+    const x = fixture(4);
+    x.load(userPage([user(1)], 'c|1'));
+    x.window.scrollTo = () => x.load(userPage([user(1)], 'c|1'), 'c|1', status);
+    const r = await x.scan(saved);
+    assert.equal(r.ok, false);
+    assert.equal(r.stale, status !== 403);
+  }
+});
+
+test('fetch 续扫只替换同源名单的游标，不修改其他参数和请求选项', async () => {
+  const calls = [];
+  const x = fixture(4, { fetch: async (url, options) => {
+    calls.push([new URL(url, 'https://x.com'), options]);
+    return { status: 200, headers: { get: () => null }, clone: () => ({ json: async () => userPage([user(3), user(4)], '0|4') }) };
+  } });
+  const options = { method: 'GET', credentials: 'include' };
+  x.load(userPage([user(1)], 'c|1'));
+  x.window.scrollTo = () => x.window.fetch('/i/api/graphql/Q/Followers?features=abc&variables=' +
+    encodeURIComponent(JSON.stringify({ userId: '999', count: 20, cursor: 'c|1' })), options);
+  const r = await x.scan(saved);
+  assert.ok(r.ok && r.end);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(JSON.parse(calls[0][0].searchParams.get('variables')), { userId: '999', count: 20, cursor: 'c|2' });
+  assert.equal(calls[0][0].searchParams.get('features'), 'abc');
+  assert.equal(calls[0][1], options);
+});
+
+test('正在关注续扫的旧游标失效可以重新核对，拒绝访问时停止', async () => {
+  for (const status of [400, 403]) {
+    const x = fixture(3, { fetch: async () => ({ ok: false, status }) });
+    const r = await x.scan({ type: 'following', checkpoint: true, resume: { cursor: 'c|2', got: 2 } });
+    assert.equal(r.ok, false);
+    assert.equal(r.stale, status === 400);
+  }
+});
+
+test('批量关系核对匹配后方可写一次，关系变化、响应不全和账号不符均禁止写入', async () => {
+  for (const mode of ['match', 'changed', 'missing', 'account']) {
+    let writes = 0;
+    const f = fixture(1, { fetch: async (url, options) => {
+      if (options.method === 'POST') {
+        writes++;
+        return { ok: true, json: async () => ({ id_str: '123' }) };
+      }
+      return { ok: true, json: async () => ({ relationship: {
+        source: { id_str: mode === 'account' ? '777' : '999', following: false, followed_by: mode === 'missing' ? null : mode !== 'changed' },
+        target: { id_str: '123' },
+      } }) };
+    } });
+    const params = { id: '123', expected: { iFollow: false, followsMe: true } };
+    const write = () => f.scan({ type: 'relation', ...params, action: 'follow' });
+    assert.equal((await write()).halt, true);
+    const r = await f.scan({ type: 'checkRelation', ...params });
+    assert.equal(r.ok, mode === 'match');
+    if (mode === 'changed') assert.equal(r.skipped, true);
+    await write();
+    assert.equal((await write()).halt, true);
+    assert.equal(writes, mode === 'match' ? 1 : 0);
+  }
+});

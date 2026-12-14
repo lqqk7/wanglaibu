@@ -56,8 +56,20 @@ Store updates go through review and may arrive a few days after a GitHub release
 | People | Four lists: unfollowed me, don’t follow me, I don’t follow, mutual. Click a name to open their X profile directly, with inline Unfollow, Protect, Follow back and Details buttons on every row; plus search, verification filter, active/inactive status filter, time-since-follow filter, sorting, batch actions (auto-skipping recently active contacts) and CSV export |
 | Person | Your history with one person, previous names, a private note, follow or unfollow, skip in batch unfollows, and mutual connection card |
 | Stats | Daily posts, replies, views, net follows, qualified views, rate and 500K ETA countdown, with a summary as text or an image. Follower count chart and 16-week activity heatmap (shareable as an image), with who came and left on any day you pick. 7-day summary and monthly ledger images, plus a combined Share Image builder where you choose sections and privacy masks to export one image. People who left and came back, and how often |
-| Hot | Tracks posts you have seen and estimates whether they are still rising. Can read an X list you choose, rank posts above their author’s usual views (“Above usual”), and show only posts you have not replied to. Off by default, and not a ranking of all of X |
-| Settings | Display language, Chinese text for X Analytics, a follow button on home timeline posts, post pages and replies (Follow, Follow back, Following or Mutual, plus local notes, past unfollows and previous names, off by default), Save post media (per-media Save buttons for X original photos/GIFs/videos, one-click ZIP batch download for multi-media posts via optional downloads permission, plus yt-dlp copy for external video links, off by default), Sleep mode, reply context on Notifications (shows which post each reply answers, off by default), skip list, scan and batch cooldowns, backup and restore, clear local data |
+| Discover | Opens Picks. Switch to Hot, Ideas or History from this tab. Hot tracks posts you have seen and estimates whether they are still rising. Can read an X list you choose, rank posts above their author’s usual views (“Above usual”), and show only posts you have not replied to. Off by default, and not a ranking of all of X |
+| Settings | Change language at the top. Expand X pages, Connections and scans, Data and backups or About to manage features including Chinese text for X Analytics, a follow button on home timeline posts, post pages and replies (Follow, Follow back, Following or Mutual, plus local notes, past unfollows and previous names, off by default), Save post media (per-media Save buttons for X original photos/GIFs/videos, one-click ZIP batch download for multi-media posts via optional downloads permission, plus yt-dlp copy for external video links, off by default), Sleep mode, reply context on Notifications (shows which post each reply answers, off by default), skip list, scan and batch cooldowns, backup and restore, clear local data |
+
+### 0.3.0 · Background scans, People and Discover
+
+- Quick and full scans continue after you close the side panel. When X limits requests, the extension saves progress and retries after the reset. You can enable desktop alerts below the scan buttons. Full scans check X’s Quality filter and follower count before updating the roster.
+- If you quit Chrome during a manual scan, the extension tries to resume it when Chrome reopens. A scan you paused stays paused until you resume it. Batch actions and Sleep mode can run in the background and require fresh confirmation after a browser restart.
+- Filter accounts that unfollowed you to see whom you still follow. The individual Unfollow button is on the right in People and Details. The confirmation shows the display name and username.
+- Select multiple groups in Details, or create, rename and delete groups. Enable group labels to see groups and notes under names on X profiles, Home and Lists.
+- Choose Discover to open Picks, or use the shortcut in Today. With Hot recording on, Picks selects up to ten posts loaded for your current account from Home, Search, lists, profiles and post pages. Choose 24 hours, 3 days or 7 days and a topic or your own keywords. Under “Find more posts”, review a search before opening X or save multiple X lists by topic. Refresh after browsing.
+- Local rules look for firsthand experiences, practical steps, observations and specific questions. Similar posts are grouped. Engagement requests can be found under Hidden and restored. Mark posts useful, choose to see less or reset your feedback. Short posts, media and irony may be misread. Your X timeline and Hot rankings stay unchanged.
+- Select “Find ideas” for editable prompts to test something, tell a story or consider another angle. Follow the links to the original posts and any related questions. Search Ideas, copy an outline, mark it written, add a published post link or delete it. Prompts use local templates.
+- Topics, lists, feedback and ideas are saved separately per account. To migrate them, select “Include topics, feedback and idea notes in the backup” in Settings before exporting. Keep backups private.
+- Choose “Draft reply” in Picks to quote a sentence, add a question, edit and copy. The questions use local templates. Closing the editor or switching accounts clears the draft. The extension never fills in the X reply box or posts a reply.
 
 ### GIF saving fix in 0.2.7
 
@@ -82,9 +94,9 @@ These screenshots use sample accounts, posts and numbers. Select an image to vie
 - **Share images**. [Daily report](store/en/reports/daily.png), [Heatmap](store/en/reports/heatmap.png), [Weekly summary](store/en/reports/week.png), [Monthly ledger](store/en/reports/month.png), [Combined report](store/en/reports/combined.png), [Mutual card](store/en/reports/mutual.png), [Connection radar](store/en/reports/radar.png), [Contact ranking](store/en/reports/ranking.png), [Monthly replies](store/en/reports/replies.png) and [Year in review](store/en/reports/year.png). Weekly bars show daily follows and departures. The reply chart groups observed views by the date each reply was posted. Masking options apply only to the monthly ledger or combined report where selected. Check the image before sharing.
 - **Stats → Connections** shows your closest contacts, an interactive radar, people you lost touch with and repeat departures and returns. Scores use replies, exchanges, active days and mutual follow duration. Radar settings are saved per account. The radar and shared image include all eligible contacts by default. Enter a positive number to show the top contacts or clear the field to show everyone. Scroll to explore larger radars. Choose all history or the last 1–365 days including today. With a date filter, only contacts with replies in that period qualify and mutual duration points are capped to that window. Copy or download a PNG with the period, avatars and handles. Open a contact to see the first recorded reply and follow order when known.
 - **Followers, Replies and Year** show audience composition, departures within 24 hours, retention and reply views. The first conclusive full scan at least seven days after a new follow checks continuous retention. Pending cases are excluded. Share the ranking, monthly reply card or year in review. Reports cover local history, including up to 5,000 relationship events. Views use the latest local observation of posts published in the past 30 days.
-- **People → Details** accepts comma-separated groups. Filter by group, protect a whole group or review its posts recorded over the past week. The Peers tag counts toward the audience breakdown. Star contacts to flag name changes and confirmed lost mutuals in Today for seven days.
-- **Hot → History** requires a per-account opt-in that also enables Hot recording. History records a post after at least 45% of it (or the viewport for tall posts) is visible for about 0.65 seconds. Search excerpts by keyword, author, date or type. Save posts, mark them for later replies, delete entries, dim repeats, highlight keywords and resume reading. Up to 2,000 ordinary entries last 30 days. Saved and Later keep up to 500 entries together until removed. Excerpts contain up to 800 characters. To stop Hot recording too, turn it off in Hot.
-- **Settings** has separate controls for mutual duration, reply counts, groups and profile history. Set your join date for anniversary reminders. Post cards request access to X images. Copy original photos or export PNG cards with optional context, quotes, privacy controls, backgrounds and aspect ratios. Expand long posts first. Videos appear as text labels.
+- **People → Details**. Open Groups to select existing groups or create one at the bottom. Renaming or deleting a group affects all its members. Unchecking a group removes only this person. Select Done to save. Filter by group, protect a whole group or review its posts recorded over the past week. The Peers tag counts toward the audience breakdown. Star contacts to flag name changes and confirmed lost mutuals in Today for seven days.
+- **Discover → History** requires a per-account opt-in that also enables Hot recording. History records a post after at least 45% of it (or the viewport for tall posts) is visible for about 0.65 seconds. Search excerpts by keyword, author, date or type. Save posts, mark them for later replies, delete entries, dim repeats, highlight keywords and resume reading. Up to 2,000 ordinary entries last 30 days. Saved and Later keep up to 500 entries together until removed. Excerpts contain up to 800 characters. To stop Hot recording too, turn it off in Hot.
+- **Settings** has separate controls for mutual duration, reply counts, groups and profile history. Enable groups to see groups and notes under names on profiles, Home and Lists without enabling follow buttons. These labels may appear in screenshots or screen shares. Set your join date for anniversary reminders. Post cards request access to X images. Copy original photos or export PNG cards with optional context, quotes, privacy controls, backgrounds and aspect ratios. Expand long posts first. Videos appear as text labels.
 
 ### Other screenshots
 
@@ -117,16 +129,29 @@ The interface is available in English and Simplified Chinese. It follows Chrome�
 
 ## Before you use it
 
-**Changes appear from the second scan.** The first scan only saves your starting point. It cannot recover earlier follows or unfollows.
+**The first scan records your starting point.** Earlier follows and unfollows can’t be recovered. Your first full scan establishes the Followers list baseline. Later full scans can track changes to it.
 
-**There are two kinds of scan:**
+**There are two kinds of manual scan.**
 
-- **Full scan** reads every account you follow and every follower. It is the most complete, and takes longer on larger accounts. The first scan is always a full scan.
-- **Quick scan** reads every account you follow, but only the top of your follower list. It stops after 40 known followers in a row. If someone you don’t follow unfollows you, a quick scan cannot tell who it was. The extension checks against the follower count X shows and suggests a full scan when the numbers differ. One new follower and one unfollow cancel out and cannot be caught this way, so run a full scan from time to time.
+- **Full scan** reads both your Following and Followers lists. Wanglaibu opens temporary X tabs and collapses rows it has already read so X can load the next page without scrolling. You can switch tabs or close the side panel. Leave the temporary scan tabs open.
+- **Quick scan** reads only your Following list. It checks who follows you back and detects former mutuals on that list who have unfollowed you. Quality filter warnings do not block a quick scan. You can start with a quick scan and close the side panel while it runs. Use a full scan to check the entire Followers list and changes to it.
 
-**Scans have a cooldown.** The default is 15 minutes, adjustable from 0 to 1440 in Settings. Enter 0 to turn it off. Low values are not recommended. X limits how many pages can be read in 15 minutes, so scanning too often makes a scan pause until the limit resets. Neither scan is available during the cooldown, unless a quick scan’s numbers don’t match. You can then run a full scan right away.
+**Check [Quality filter](https://x.com/settings/notifications/filters) before a full scan.** X may hide some followers. Wanglaibu checks this setting before scanning and again before updating your roster. If X settings are unavailable at the last page, the extension saves the full list and retries verification up to three times, waiting 1, 5 and 10 minutes in turn. The scan pauses if the filter is on, the initial check fails or all retries fail. Check that the filter is off before resuming. The extension never changes the setting. To avoid recording false unfollows, it updates your roster only after reaching the last page and matching the number of unique followers to the total shown by X.
 
-Only the X page itself can load the follower list, so the page scrolls on its own during a scan. The extension reads the list data the page receives. It does not take screenshots. Keep that X page visible during a scan. Don’t switch tabs, minimize the window or close the side panel. The scan pauses while the page is hidden and continues when you return. Closing the side panel stops it.
+**Scans have a cooldown.** The default is 15 minutes, adjustable from 0 to 1440 in Settings. Enter 0 to turn it off. Low values are not recommended. This setting affects the gap between scans. X sets its own request limits. After a manual quick scan, you can start a full scan right away once any X rate limit has cleared.
+
+**Background scans and alerts**
+
+- X’s request limits still apply without scrolling. Larger accounts may need to wait through several resets. Both manual scan types save progress when they hit a rate limit and use a Chrome alarm to retry automatically after the reset.
+- If X stops rendering in the background, the same dedicated tab reloads once per page with the saved cursor. If that also fails, the scan pauses. Choose Retry in background or Resume in foreground.
+- A blue “↻” means scanning, orange “Ⅱ” means paused or waiting, red “!” means an error, and green “✓” means complete. Hover over the toolbar icon for details or click to open the side panel. Use the checkbox below the scan buttons to receive optional desktop notifications when a scan or batch finishes, or when a background task needs attention.
+
+**Pause and resume**
+
+- **Quitting Chrome during a scan** interrupts it. Reopen the same Chrome profile and Wanglaibu will automatically check your X account, Quality filter and saved progress before trying to resume. You do not need to reopen the side panel or restore the original tab. If X is still limiting requests, the scan waits until the reset.
+- **Pause and save** keeps the scan paused even after Chrome restarts. Select “Resume scan” in Today when ready. Pause manually if you do not want the scan to resume automatically.
+- When reopening the Followers list, Wanglaibu checks the start of the list before continuing at the saved position. A completed Following stage stays complete. If the lists no longer line up, the position has expired or the totals differ, follow the prompts in the panel to recheck the list.
+- Stop and Discard progress remove the checkpoint and preserve your roster. X rate limits still apply. Checkpoints expire 24 hours after the last update or one hour after the rate limit resets, whichever comes later.
 
 **Follow dates are not always exact.** X does not provide them, so the extension shows:
 
@@ -136,19 +161,20 @@ Only the X page itself can load the follower list, so the page scrolls on its ow
 
 The 7-day, 100-day and anniversary reminders use these dates. If someone followed you before the first scan, the date is unknown and there is no anniversary reminder.
 
-**Batch actions are limited:**
+**Batch follow back and unfollow**
 
 - The batch limit is 1–200, 15 by default, set separately for follow back and unfollow.
-- Actions run 5–8 seconds apart, up to 15 every 15 minutes, then wait automatically.
+- Batch actions run 4–6 seconds apart, up to 15 every 15 minutes, then wait automatically.
 - A cooldown follows each batch. The default is 30 minutes, adjustable from 0 to 1440. Enter 0 to turn it off. Low values are not recommended, as they may trigger X’s rate limits.
-- Any error from X stops the batch. You can also stop it at any time.
+- The extension checks the relationship before each action. It skips accounts whose relationship has changed and stops if it cannot verify a relationship. You can stop the batch at any time.
+- After you confirm, the batch keeps running when you close the side panel. Quitting Chrome pauses the task. Confirm again after reopening Chrome so the extension can verify the lists before continuing.
 
-**Sleep mode (off by default):**
+**Sleep mode (off by default)**
 
-- Select “Start” in Settings and confirm. It scans every 30–60 minutes (random): quick scans normally, and a full scan only when the numbers don’t match or the last full scan was over 4 hours ago.
+- Select “Start” in Settings and confirm. Sleep mode runs a full scan every 30–60 minutes at random. It stops if Quality filter is on or cannot be checked.
 - Each round has 15 actions in total. It first follows back blue-check accounts in “I don’t follow”; if they can all be followed back that round, the remaining actions unfollow people in “Don’t follow me” (blue check or not), oldest follows first. The unfollow threshold can be 3, 5 or 7 days since following, or any time.
 - People you unfollowed won’t be followed again, and people on the skip list won’t be unfollowed. Rate limits and batch cooldown still apply, and any X error stops it.
-- While it runs, keep the computer awake, the browser and side panel open, and the X page in front and untouched. The extension keeps the screen awake; closing the side panel stops it.
+- Keep Chrome running. You can close the side panel or switch tabs. The extension asks the system to stay awake while sleep mode runs, and the display can turn off. Quitting Chrome pauses sleep mode. Confirm again after reopening Chrome to run a fresh scan before continuing.
 
 ## Risk and disclaimer
 
@@ -178,7 +204,7 @@ Plain JavaScript with [gifenc](src/lib/gifenc/LICENSE.md) 1.0.3 bundled. No buil
 
 ```bash
 npm test              # unit tests
-npm run e2e           # end-to-end tests in real Chrome against a mock X
+npm run e2e:release   # end-to-end tests in real Chrome against a mock X
 npm run pack          # creates dist/wanglaibu-<version>.zip
 node tools/store.mjs  # creates store images in both languages
 ```

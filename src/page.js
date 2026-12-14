@@ -2,15 +2,25 @@
 (() => {
   if (window.__wanglaibuLoaded) return;
   window.__wanglaibuLoaded = true;
-  const { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, parseUsers, parseMedia } = globalThis.__wanglaibuParse;
+  const { isRetryLabel, normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, parseUsers, parseMedia } = globalThis.__wanglaibuParse;
 
   // X 网页版对所有访客公开的固定值，不是谁的私钥；抓到页面自己用的就换成那个
   let bearer = 'Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
-  const FEEDS = new Set(['HomeTimeline', 'HomeLatestTimeline', 'SearchTimeline', 'UserTweets', 'UserTweetsAndReplies', 'TweetDetail', 'ListLatestTweetsTimeline']);
+  const source = { HomeTimeline: 'home', HomeLatestTimeline: 'home', SearchTimeline: 'search', UserTweets: 'profile', UserTweetsAndReplies: 'profile', TweetDetail: 'detail', ListLatestTweetsTimeline: 'list' };
+  const FEEDS = new Set(Object.keys(source));
   const seen = { Followers: new Map(), Following: new Map() };
   const meta = { Followers: { version: 0 }, Following: { version: 0 } };
-  let limitedUntil = 0;
+  let seed = null;
   let counts = null;
+  let countOwner = null;
+  const countsFor = (id) => id && id === countOwner ? counts : null;
+  // 名单页未必单独请求本人资料。网页自带的计数只解析一次，后续以新返回的资料为准。
+  const initialCounts = (id) => parseInitialCounts([...document.scripts].find(s => s.textContent.startsWith('window.__INITIAL_STATE__'))?.textContent || '', id);
+  function listCounts(id, initial) {
+    const current = countsFor(id);
+    const followers = current?.followers ?? initial?.followers;
+    return Number.isSafeInteger(followers) && followers >= 0 ? { followers, following: current?.following ?? initial?.following ?? null } : null;
+  }
   let registration = null;
   let overview = null; // X 分析页的每日数据，面板来要才交出去
   let agreed = null; // 用户同意过数据说明没有。null：还没传过来，先压着不读
@@ -34,27 +44,66 @@
   const viewerId = () => decodeURIComponent(cookie('twid')).match(/u=(\d+)/)?.[1] || null;
   const send = (type, data) => window.postMessage({ from: 'wanglaibu-page', type, ...data }, location.origin);
 
-  function noteLimit(reset) {
-    const t = Number(reset) * 1000;
-    limitedUntil = t > Date.now() ? Math.min(t + 2000, Date.now() + 16 * 60e3) : Date.now() + 60e3;
+  // 以本次响应为准。Retry-After 可以是秒数或 HTTP 日期，不能用本地冷却时间截短服务端要求。
+  function resetAt(header, rate = true) {
+    const now = Date.now();
+    const retry = header('retry-after')?.trim();
+    const after = /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry);
+    const reset = rate ? Number(header('x-rate-limit-reset')) * 1000 : 0;
+    const time = Math.max(...[after, reset, 0].filter((n) => Number.isFinite(n) && n <= 8640000000000000));
+    return time > now ? time + 2000 : 0;
   }
+  const exhausted = (header) => header('x-rate-limit-remaining') === '0' ? resetAt(header) || Date.now() + 60000 : 0;
+  const rateError = (json) => Array.isArray(json?.errors) && json.errors.some((e) => Number(e?.code) === 88 || e?.extensions?.code === 'RATE_LIMIT_EXCEEDED');
+  const retryDelay = (m) => [3000, 9000, 27000, 0][Math.min(m.attempts || 0, 3)];
+  const backoff = (attempt) => 60000 * 2 ** Math.min(attempt, 2);
 
-  function onResponse(url, status, reset, body) {
+  function onResponse(url, status, header, body) {
     const op = url.match(/\/graphql\/[^/]+\/(\w+)/)?.[1];
     if (!op) return;
-    if (seen[op]) {
-      if (status === 429) return noteLimit(reset);
-      const owner = JSON.parse(new URL(url, location.origin).searchParams.get('variables') || '{}').userId;
-      const json = owner === viewerId() && body();
-      if (!json?.data) return;
-      const page = parseUserPage(json);
+    if (Object.hasOwn(seen, op)) {
+      const { userId: owner, cursor } = JSON.parse(new URL(url, location.origin).searchParams.get('variables') || '{}');
+      if (!owner || owner !== viewerId()) return;
+      const m = meta[op];
+      if (cursor && (m.owner !== owner || m.cursor !== cursor)) { m.error = 'X 返回的名单不完整'; return; }
+      let json;
+      if (status === 200) try { json = body(); } catch { /* 无法解析时按异常页处理 */ }
+      const rate = status === 429 || rateError(json);
+      const remaining = header('x-rate-limit-remaining');
+      m.remaining = rate ? 0 : /^\d+$/.test(remaining) ? Number(remaining) : null;
+      if (rate || status === 408 || (status >= 500 && status <= 599)) {
+        m.problem = rate ? 'rate' : 'temporary';
+        m.until = rate ? resetAt(header) || Date.now() + backoff(m.attempts || 0)
+          : Math.max(resetAt(header, false), Date.now() + retryDelay(m));
+        if (job?.op === op && live(job)) job.record?.([]);
+        return;
+      }
+      if (status !== 200) { m.error = ['X 返回 {n}', { n: status }]; return; }
+      if (!cursor) {
+        if (m.seed) { m.error = 'X 返回的名单不完整'; return; }
+        if (job?.compact && job.op === op && m.cursor) { m.error = 'X 返回的名单不完整'; return; }
+        seen[op].clear();
+        if (m.resumed && job?.op === op) { m.error = 'X 返回的名单不完整'; return; }
+        Object.assign(m, { owner, cursor: null, end: false, error: null, cursors: new Set(), skipped: 0, jump: null, resumed: false });
+      }
+      const page = parseUserPage(json, op);
+      if (!page.cursor || (!page.end && !page.users.length)) { m.error = 'X 返回的名单不完整'; return; }
+      if (m.cursors.has(page.cursor)) { m.error = 'X 重复返回同一页'; return; }
+      m.cursors.add(page.cursor);
+      m.jump = null;
+      m.cursor = page.cursor;
       for (const u of page.users) if (u.id !== owner) seen[op].set(u.id, u);
-      if (page.end) meta[op].end = true;
-      meta[op].version++;
+      m.end = page.end;
+      m.problem = null;
+      m.attempts = 0;
+      m.until = exhausted(header);
+      m.version++;
+      if (job?.op === op && live(job) && !m.end) job.record?.(page.users.filter((u) => u.id !== owner));
     } else if (op === 'UserByScreenName') {
       const u = normUser(body()?.data?.user?.result);
       if (u && relOn) send('rels', { users: [u] });
       if (u && u.id === viewerId()) {
+        countOwner = u.id;
         counts = { followers: u.followers, following: u.following };
         if (u.createdAt) {
           registration = { id: u.id, createdAt: u.createdAt };
@@ -76,7 +125,7 @@
       if (!capture || !FEEDS.has(op)) return;
       const me = viewerId();
       if (!me) return;
-      const posts = parsePosts(json).map((p) => ({ ...p, viewerId: me, toMe: p.replyTo === me ? me : '' }));
+      const posts = parsePosts(json).map((p) => ({ ...p, sources: [source[op]], viewerId: me, toMe: p.replyTo === me ? me : '' }));
       for (const p of posts) fed.add(p.id);
       if (posts.length) fedNewest = Math.max(...posts.map((p) => p.postedAt));
       if (posts.length) send('posts', { posts });
@@ -86,12 +135,44 @@
   // 没同意就不读；还不知道同没同意，先压着
   const gate = (f) => { if (agreed) safely(f); else if (agreed === null && early.length < 50) early.push(f); };
 
+  // 重启后，名单页仍从首页开始。仅在已核对的扫描中，把这一次向下翻页的位置换成断点。
+  // 仍由网页发起请求。失败重试沿用同一位置，成功后完全交还给网页。
+  function resumeUrl(method, url) {
+    // 后台文档无布局更新时，只给本人的首次粉丝请求接上已核验的下一页位置。
+    if (seed && agreed && method === 'GET' && seed.url === location.href && seed.viewerId === viewerId() &&
+        !meta.Followers.version && !meta.Followers.seed && !job) {
+      try {
+        const u = new URL(url, location.origin);
+        if (u.origin === location.origin && /^\/i\/api\/graphql\/[^/]+\/Followers$/.test(u.pathname)) {
+          const vars = JSON.parse(u.searchParams.get('variables'));
+          if (vars?.userId !== seed.viewerId || vars.cursor) return;
+          u.searchParams.set('variables', JSON.stringify({ ...vars, cursor: seed.cursor }));
+          Object.assign(meta.Followers, { seed: seed.cursor, cursor: seed.cursor, owner: seed.viewerId, cursors: new Set([seed.cursor]) });
+          seed = null;
+          return u.href;
+        }
+      } catch { return; }
+    }
+    const op = job?.op;
+    const m = meta[op];
+    if (!m?.jump || method !== 'GET' || !live(job) || (document.hidden && !job.background) || m.error || Date.now() < m.until) return;
+    try {
+      const u = new URL(url, location.origin);
+      if (u.origin !== location.origin || !/^\/i\/api\/graphql\/[^/]+\/(Followers|Following)$/.test(u.pathname) || !u.pathname.endsWith('/' + op)) return;
+      const vars = JSON.parse(u.searchParams.get('variables'));
+      if (vars?.userId !== job.owner || vars.cursor !== m.jump) return;
+      u.searchParams.set('variables', JSON.stringify({ ...vars, cursor: m.cursor }));
+      return u.href;
+    } catch { /* 其他请求原样交给网页 */ }
+  }
   const { open, setRequestHeader } = XMLHttpRequest.prototype;
   XMLHttpRequest.prototype.open = function (method, url) {
-    const u = String(url);
+    const next = resumeUrl(method, url);
+    if (next) arguments[1] = next;
+    const u = next || String(url);
     if (u.includes('/graphql/'))
       this.addEventListener('load', () =>
-        gate(() => onResponse(u, this.status, this.getResponseHeader('x-rate-limit-reset'), () => (this.responseType === 'json' ? this.response : JSON.parse(this.responseText))))
+        gate(() => onResponse(u, this.status, (key) => this.getResponseHeader(key), () => (this.responseType === 'json' ? this.response : JSON.parse(this.responseText))))
       );
     return open.apply(this, arguments);
   };
@@ -100,11 +181,13 @@
     return setRequestHeader.apply(this, arguments);
   };
   const rawFetch = window.fetch;
-  window.fetch = async function (input) {
+  window.fetch = async function (input, init) {
+    const next = resumeUrl(init?.method || input?.method || 'GET', input?.url || input);
+    if (next) arguments[0] = input?.url ? new Request(next, input) : next;
     const res = await rawFetch.apply(this, arguments);
-    const u = String(input?.url || input);
+    const u = next || String(input?.url || input);
     if (agreed !== false && u.includes('/graphql/'))
-      res.clone().json().catch(() => null).then((j) => gate(() => onResponse(u, res.status, res.headers.get('x-rate-limit-reset'), () => j)));
+      res.clone().json().catch(() => null).then((j) => gate(() => onResponse(u, res.status, (key) => res.headers.get(key), () => j)));
     return res;
   };
 
@@ -115,21 +198,20 @@
     'x-twitter-active-user': 'yes',
   });
 
-  async function waitLimit(me, got) {
-    while (!me.stop && Date.now() < limitedUntil) {
-      send('progress', { reqId: me.reqId, got, waitUntil: limitedUntil });
-      await sleep(1000);
-    }
-  }
-
-  async function queryInfo(op) {
+  const ownFollowers = () => {
+    const profile = document.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href');
+    return /^\/[a-z0-9_]{1,15}$/i.test(profile) && location.pathname.toLowerCase() === profile.toLowerCase() + '/followers';
+  };
+  const live = (me) => !me.stop && agreed && viewerId() === me.owner && (!me.path || location.pathname === me.path) &&
+    (!me.compact || ownFollowers());
+  async function queryInfo(op, signal) {
     for (const s of document.querySelectorAll('script[src*="client-web"]')) {
-      const q = findQuery(await rawFetch(s.src).then((r) => r.text()).catch(() => ''), op);
+      if (signal?.aborted) return null;
+      const q = findQuery(await rawFetch(s.src, { signal }).then((r) => r.text()).catch(() => ''), op);
       if (q) return q;
     }
     return null;
   }
-  const queryId = async (op) => (await queryInfo(op))?.id || null;
 
   // ---------- 回复上下文 ----------
   const slim = (p) => p && { id: p.id, uid: p.uid, handle: p.handle, name: p.name, text: p.text.slice(0, 300), postedAt: p.postedAt, replyToPost: p.replyToPost };
@@ -189,72 +271,234 @@
   }
 
   // 直接翻页读「正在关注」
-  async function readFollowing(me) {
-    const owner = viewerId();
+  async function readFollowing(me, resume) {
+    const owner = me.owner;
+    const initial = initialCounts(owner);
+    const totals = () => listCounts(owner, initial);
     const users = new Map();
-    const fail = (error) => ({ ok: false, error, users: [...users.values()] });
-    const qid = await queryId('Following');
-    if (!qid) return fail('找不到接口编号');
-    let cursor;
-    let errors = 0;
-    while (!me.stop) {
-      await waitLimit(me, users.size);
-      if (me.stop) break;
+    const cursors = new Set();
+    const fail = (error, stale = false) => ({ ok: false, error, stale: stale && !!resume?.cursor, users: [...users.values()] });
+    const signal = me.abort.signal;
+    const qid = (await queryInfo('Following', signal))?.id;
+    if (!qid && live(me)) return fail('找不到接口编号');
+    let cursor = resume?.cursor || undefined;
+    if (cursor) cursors.add(cursor);
+    const offset = resume?.got || 0;
+    const record = (rows) => {
+      if (me.checkpoint) send('checkpoint', { reqId: me.reqId, users: rows, cursor, got: offset + users.size, waitUntil, total: totals()?.following });
+    };
+    let errors = 0, limits = 0, waitUntil = 0, temporary = false;
+    while (live(me)) {
+      if (me.background && !temporary && Date.now() < waitUntil) {
+        return { ok: true, waiting: true, waitUntil, end: false, terminal: false, users: [...users.values()], counts: totals() };
+      }
+      while (live(me) && Date.now() < waitUntil) {
+        send('progress', { reqId: me.reqId, got: offset + users.size, waitUntil, temporary });
+        await sleep(1000);
+      }
+      if (!live(me)) break;
       const vars = { userId: owner, count: 100, includePromotedContent: false, ...(cursor && { cursor }) };
-      const res = await rawFetch(`/i/api/graphql/${qid}/Following?variables=${encodeURIComponent(JSON.stringify(vars))}&features=%7B%7D`, { credentials: 'include', headers: headers() }).catch(() => null);
-      if (res?.status === 429) { noteLimit(res.headers.get('x-rate-limit-reset')); continue; }
+      const res = await rawFetch(`/i/api/graphql/${qid}/Following?variables=${encodeURIComponent(JSON.stringify(vars))}&features=%7B%7D`, { credentials: 'include', headers: headers(), signal }).catch(() => null);
+      if (!live(me)) break;
       const json = res?.ok ? await res.json().catch(() => null) : null;
-      if (!json?.data) {
-        if (++errors >= 3 || (res && res.status >= 400 && res.status < 500)) return fail(res ? ['X 返回 {n}', { n: res.status }] : '网络请求失败');
-        await sleep(1500 * errors);
+      if (!live(me)) break;
+      const header = (key) => res?.headers?.get(key);
+      if (res?.status === 429 || rateError(json)) {
+        if (limits >= 3) return fail('X 持续限流，请稍后再试');
+        temporary = false;
+        waitUntil = resetAt(header) || Date.now() + backoff(limits);
+        limits++;
+        record([]);
         continue;
       }
-      errors = 0;
-      const page = parseUserPage(json);
+      if (!json?.data) {
+        if (++errors >= 3 || (res && res.status >= 400 && res.status < 500)) return fail(res ? ['X 返回 {n}', { n: res.status }] : '网络请求失败', res?.status === 400);
+        temporary = true;
+        waitUntil = Math.max(resetAt(header, false), Date.now() + 1500 * errors);
+        continue;
+      }
+      temporary = false;
+      errors = limits = 0;
+      waitUntil = exhausted(header);
+      const page = parseUserPage(json, 'Following');
+      if (!page.cursor || (!page.end && !page.users.length)) return fail('X 返回的名单不完整', true);
+      if (cursors.has(page.cursor)) return fail('X 重复返回同一页', true);
+      cursors.add(page.cursor);
       for (const u of page.users) if (u.id !== owner) users.set(u.id, u);
-      send('progress', { reqId: me.reqId, got: users.size });
-      if (page.end) return { ok: true, end: true, users: [...users.values()], counts };
-      if (page.cursor === cursor) return fail('X 重复返回同一页');
+      send('progress', { reqId: me.reqId, got: offset + users.size });
+      if (page.end) return { ok: true, end: true, users: [...users.values()], counts: totals() };
       cursor = page.cursor;
+      record(page.users.filter((u) => u.id !== owner));
       await sleep(400 + Math.random() * 500);
     }
-    return { ok: true, end: false, stopped: true, users: [...users.values()], counts };
+    return { ok: true, end: false, stopped: true, users: [...users.values()], counts: totals() };
   }
 
-  // 滚动列表页，数据由 X 自己加载，上面的监听负责读取
+  function retryButton() {
+    // 只认名单区域里明确标为重试的按钮，不能按位置猜，避免操作到用户行。
+    const candidates = [...document.querySelectorAll('[data-testid="primaryColumn"] section :is(button,[role="button"])')].filter((b) => {
+      if (b.disabled || b.hidden || b.getAttribute('aria-disabled') === 'true' || b.closest('[data-testid="UserCell"],article') || !b.checkVisibility()) return false;
+      return isRetryLabel(b.innerText || b.textContent || b.getAttribute('aria-label') || '');
+    });
+    return candidates.length === 1 ? candidates[0] : null;
+  }
+
+  // 只收起本人名单中已收到的单人行。X 的虚拟列表会补绘剩下的行，自行决定何时请求下一页。
+  function foldReadRows(me, list) {
+    if (!me.unfold) {
+      const style = document.createElement('style');
+      style.textContent = '[data-wlb-folded]{height:1px!important;max-height:1px!important;min-height:0!important;overflow:hidden!important;visibility:hidden!important;pointer-events:none!important}';
+      (document.head || document.documentElement).append(style);
+      const leave = () => { me.stop = true; me.abort.abort(); };
+      const clear = () => {
+        style.remove();
+        for (const row of document.querySelectorAll('[data-wlb-folded]')) row.removeAttribute('data-wlb-folded');
+        window.removeEventListener('pagehide', leave);
+        me.unfold = null;
+      };
+      window.addEventListener('pagehide', leave);
+      me.abort.signal.addEventListener('abort', clear, { once: true });
+      me.unfold = clear;
+    }
+    const read = new Set([...list.values()].map(u => '/' + u.handle.toLowerCase()));
+    let folded = false;
+    for (const cell of document.querySelectorAll('[data-testid="primaryColumn"] section [data-testid="UserCell"]')) {
+      const row = cell.closest('[data-testid="cellInnerDiv"]') || cell.closest('[style*="translateY("]');
+      if (!row || row.hasAttribute('data-wlb-folded') || row.querySelectorAll('[data-testid="UserCell"]').length !== 1) continue;
+      if (![...cell.querySelectorAll('a[href^="/"]')].some(a => read.has(a.getAttribute('href')?.toLowerCase()))) continue;
+      row.setAttribute('data-wlb-folded', '');
+      folded = true;
+    }
+    return folded;
+  }
+
+  // 读取名单页，数据由 X 自己加载，上面的监听负责读取
   // known：已知的粉丝。新的排在前面，连着碰到 40 个老粉丝，后面就不用翻了
-  async function scrollList(me, op, known) {
+  async function scrollList(me, op, known, resume) {
     const list = seen[op];
     const m = meta[op];
-    let idle = 0;
-    // 粉丝页不一定单独请求自己的资料，那就用网页自带的
-    counts ||= parseInitialCounts([...document.scripts].find((s) => s.textContent.startsWith('window.__INITIAL_STATE__'))?.textContent || '', viewerId());
+    me.path = location.pathname;
+    if (!me.path.endsWith('/' + op.toLowerCase()) || (me.compact && !ownFollowers())) return { ok: false, error: '名单页已切换，请重新扫描' };
+    if (m.owner && m.owner !== me.owner) return { ok: false, error: 'X 登录账号变了，请重新扫描' };
+    let lastPage = Date.now();
+    const initial = initialCounts(me.owner);
+    const totals = () => listCounts(me.owner, initial);
+    const total = () => totals()?.[op.toLowerCase()];
+    const anchorPages = resume ? m.version : 0;
+    if (resume) {
+      if (!me.checkpoint || !resume.cursor || m.owner !== me.owner || m.cursor !== resume.from || m.end || m.error ||
+          list.size !== resume.size || list.size > resume.got || (resume.total != null && total() !== resume.total)) {
+        return { ok: false, stale: true };
+      }
+      if (list.size < resume.got) {
+        if (m.cursors.has(resume.cursor)) return { ok: false, stale: true };
+        m.resumed = true;
+        m.skipped = resume.got - list.size;
+        m.jump = m.cursor;
+        m.cursor = resume.cursor;
+        m.cursors.add(m.cursor);
+      }
+    }
+    const got = () => list.size + (m.skipped || 0);
+    const progress = (extra = {}) => send('progress', { reqId: me.reqId, got: got(), total: total(), ...extra });
+    if (me.checkpoint) {
+      me.op = op;
+      me.record = (users) => send('checkpoint', {
+        reqId: me.reqId, users, cursor: m.cursor || '', got: got(), total: total(),
+        waitUntil: m.problem === 'temporary' ? 0 : m.until || 0,
+      });
+      // 进入扫描前，X 可能已经载入了首屏；重新连接原文档时补齐暂停期间加载的页。
+      if (!m.error && !m.end && (!m.jump || m.until) && (list.size || m.until)) me.record([...list.values()]);
+    }
     const old = known && new Set(known);
     const caught = () => { const tail = old ? [...list.keys()].slice(-40) : []; return tail.length === 40 && tail.every((id) => old.has(id)); };
-    while (!me.stop && !m.end && idle < 10 && !caught()) {
-      // 页面不在屏幕上时 X 不加载，停下来等，不算翻到底
-      if (document.hidden) {
-        send('progress', { reqId: me.reqId, got: list.size, total: op === 'Followers' ? counts?.followers : counts?.following, hidden: true });
-        idle = 0;
+    let nudge = false, manualUntil = 0, lastVersion = m.version;
+    let foldAt = 0, passes = 0, partial;
+    while (live(me) && !m.error && !m.end && !caught()) {
+      if (lastVersion !== m.version) {
+        lastVersion = m.version;
+        lastPage = Date.now();
+        manualUntil = 0;
+        nudge = false;
+        if (me.compact) { progress(); passes = 0; foldAt = lastPage + 3500; }
+      }
+      if (me.compact) {
+        // 释放标签和页面内存，交给后台按断点重建文档。限流优先于分段。
+        if (m.problem !== 'temporary' && Date.now() < m.until) { partial = { waiting: true, waitUntil: m.until }; break; }
+        if (m.version - anchorPages >= 8) { partial = { segment: true }; break; }
+      }
+      if (document.hidden && !me.background) {
+        progress({ hidden: true });
         await sleep(500);
+        lastPage = Date.now();
         continue;
       }
-      if (Date.now() < limitedUntil) {
-        await waitLimit(me, list.size);
-        // 限流后 X 会停在「重试」按钮上
-        [...document.querySelectorAll('[data-testid="primaryColumn"] section button')].filter((b) => !b.closest('[data-testid="UserCell"]')).at(-1)?.click();
-        idle = 0;
+      if (me.compact) {
+        // 隐藏页可能不触发布局通知。只轮询已经补绘的行，超时交还前台，不滚动、不激活标签。
+        const now = Date.now();
+        if (window.scrollY || now - lastPage >= (document.hidden ? 15000 : 35000)) {
+          if (!document.hidden) return { ok: false, error: 'X 返回的名单不完整' };
+          partial = { foreground: true };
+          break;
+        }
+        if (m.cursor && !m.problem && passes < 4 && now >= foldAt) {
+          if (foldReadRows(me, list)) passes++;
+          foldAt = now + 900;
+        }
+        await sleep(300);
+        continue;
+      }
+      // 同一窗口的额度用完时，成功页也可能已带有下一次可读取的时间。
+      if (Date.now() < m.until) {
+        progress({ waitUntil: m.until, temporary: m.problem === 'temporary' });
+        await sleep(1000);
+        lastPage = Date.now();
+        continue;
+      }
+      const button = retryButton();
+      if (button && !m.problem) {
+        // 网络断开等情况可能没有 HTTP 响应，只能从页面的重试提示发现。
+        m.problem = 'temporary';
+        m.until = Date.now() + retryDelay(m);
+        continue;
+      }
+      if (manualUntil || (m.problem && m.attempts >= 3) || (m.attempts && Date.now() - lastPage >= 35000)) {
+        // 不反复自动点击。保留已读名单，允许用户在同一页面手动恢复。
+        manualUntil ||= Date.now() + 10 * 60e3;
+        if (Date.now() >= manualUntil) return { ok: false, error: '名单加载多次失败，本次未扫完' };
+        progress({ manual: true, manualUntil });
+        await sleep(1000);
+        continue;
       }
       const v = m.version;
-      if (idle) window.scrollBy(0, -800);
-      await sleep(150);
-      window.scrollTo(0, document.documentElement.scrollHeight);
-      for (let i = 0; i < 30 && !me.stop && m.version === v && Date.now() >= limitedUntil; i++) await sleep(100);
-      idle = m.version === v ? idle + 1 : 0;
-      send('progress', { reqId: me.reqId, got: list.size, total: op === 'Followers' ? counts?.followers : counts?.following });
+      if (m.problem) {
+        m.attempts = (m.attempts || 0) + 1;
+        m.problem = null;
+      }
+      if (button) {
+        button.click();
+      } else {
+        if (nudge) { window.scrollBy(0, -800); await sleep(150); }
+        if (!live(me) || m.end || m.error || caught()) break;
+        if (document.hidden || Date.now() < m.until || m.version !== v) continue;
+        window.scrollTo(0, document.documentElement.scrollHeight);
+      }
+      const until = Date.now() + 3000;
+      while (live(me) && !document.hidden && !m.error && m.version === v && !(Date.now() < m.until) && Date.now() < until) await sleep(150);
+      if (!live(me) || m.error) break;
+      nudge = m.version === v;
+      if (!nudge) lastPage = Date.now();
+      if (document.hidden || Date.now() < m.until) continue;
+      progress();
+      if (!m.attempts && Date.now() - lastPage >= 35000) return { ok: false, error: 'X 返回的名单不完整' };
+      if (m.end || caught()) break;
       await sleep(400 + Math.random() * 600);
     }
-    return { ok: true, end: !!m.end, caught: caught(), stopped: me.stop, users: [...list.values()], counts };
+    if (m.error) return { ok: false, error: m.error, stale: !!m.resumed && (!Array.isArray(m.error) || m.error[1].n === 400) };
+    const counts = totals();
+    const terminal = !me.stop && !!m.end;
+    const end = terminal && (op !== 'Followers' || (!!counts && (counts.followers === 0 || list.size > 0)));
+    return { ok: true, end, terminal, caught: caught(), stopped: me.stop, users: [...list.values()], counts, resumed: !!m.resumed, ...partial };
   }
 
   // 往下翻列表页，帖子由上面的监听记下。最多翻 screens 屏；连着 3 屏没新帖，或者新读到的一页全是 hours 小时以前的，就停
@@ -275,12 +519,26 @@
   }
 
   async function runScan(d) {
+    if (job?.stop) await waitFor(() => !job || null, 1200);
     if (job) return { ok: false, error: '已经有一个扫描在跑', users: [] };
-    const me = (job = { reqId: d.reqId, stop: false });
+    const owner = viewerId();
+    const changed = { ok: false, error: 'X 登录账号变了，请重新扫描', users: [] };
+    if (!owner || (d.viewerId && owner !== d.viewerId)) return changed;
+    const me = (job = { reqId: d.reqId, stop: false, owner, checkpoint: !!d.checkpoint, abort: new AbortController() });
     try {
       if (d.type === 'feed') return await scrollFeed(me, Math.min(30, d.screens || 15), d.hours || 168);
-      return d.type === 'following' ? await readFollowing(me) : await scrollList(me, d.op === 'Following' ? 'Following' : 'Followers', d.known);
+      if (d.type === 'following') me.background = me.checkpoint && d.background === true;
+      if (d.type === 'scroll' && d.compact === true) {
+        if (d.op !== 'Followers' || !me.checkpoint) return { ok: false, error: '名单页已切换，请重新扫描' };
+        me.compact = true;
+        me.background = d.background === true;
+      }
+      const r = d.type === 'following' ? await readFollowing(me, d.resume) : await scrollList(me, d.op === 'Following' ? 'Following' : 'Followers', d.known, d.resume);
+      if (!agreed || owner !== viewerId()) return changed;
+      if (me.path && (me.path !== location.pathname || (me.compact && !ownFollowers()))) return { ok: false, error: '名单页已切换，请重新扫描' };
+      return r;
     } finally {
+      me.unfold?.();
       job = null;
     }
   }
@@ -301,8 +559,35 @@
     return null;
   }
 
+  // 批量操作把核验与写入拆成两个指令，等待核验时用户仍可取消。仅保留一次短时有效的核验结果。
+  let checked = null;
+  async function checkRelation(d) {
+    checked = null;
+    const halt = { ok: false, halt: true };
+    if (!d.viewerId || viewerId() !== d.viewerId || !/^\d{1,25}$/.test(d.id) || !d.expected) return halt;
+    const res = await rawFetch(`/i/api/1.1/friendships/show.json?source_id=${d.viewerId}&target_id=${d.id}`, {
+      credentials: 'include', headers: headers(), cache: 'no-store',
+    }).catch(() => null);
+    const json = await res?.json().catch(() => null);
+    if (!agreed || viewerId() !== d.viewerId) return halt;
+    const { source, target } = json?.relationship || {};
+    if (!res?.ok || source?.id_str !== d.viewerId || target?.id_str !== d.id ||
+        typeof source.following !== 'boolean' || typeof source.followed_by !== 'boolean') return halt;
+    if (source.following !== d.expected.iFollow || source.followed_by !== d.expected.followsMe ||
+        source.blocking || source.blocked_by || source.follow_request_sent) return { ok: false, skipped: true };
+    checked = { id: d.id, owner: d.viewerId, at: Date.now(), iFollow: source.following, followsMe: source.followed_by };
+    return { ok: true };
+  }
+
   async function relation(d) {
     if (viewerId() !== d.viewerId) return { ok: false, halt: true, error: 'X 登录账号变了，请重新扫描' };
+    if (d.expected) {
+      const verified = checked;
+      checked = null;
+      if (!verified || verified.id !== d.id || verified.owner !== d.viewerId || Date.now() - verified.at > 15000 ||
+          verified.iFollow !== d.expected.iFollow || verified.followsMe !== d.expected.followsMe ||
+          d.action !== (verified.iFollow ? 'unfollow' : 'follow')) return { ok: false, halt: true };
+    }
     const res = await rawFetch(`/i/api/1.1/friendships/${d.action === 'follow' ? 'create' : 'destroy'}.json`, {
       method: 'POST',
       credentials: 'include',
@@ -318,11 +603,28 @@
   }
 
   const handlers = {
-    hello: () => ({ ok: true, createdAt: registration?.id === viewerId() ? registration.createdAt : null, viewerId: viewerId(), handle: document.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href')?.slice(1) || null, counts }),
+    hello: () => ({ ok: true, createdAt: registration?.id === viewerId() ? registration.createdAt : null, viewerId: viewerId(), handle: document.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href')?.slice(1) || null, counts: countsFor(viewerId()) }),
+    scanPosition: async (d) => {
+      if (job?.stop) await waitFor(() => !job || null, 1200);
+      const op = d.op === 'Following' ? 'Following' : 'Followers';
+      const m = meta[op];
+      if (d.head) {
+        await waitFor(() => m.version || m.error || m.problem || null, 10000);
+        const owner = viewerId();
+        if (!owner || (m.owner && m.owner !== owner) || (d.viewerId && d.viewerId !== owner)) return { ok: false, viewerId: owner };
+        const pending = !m.version && !m.error && !m.problem;
+        return { ok: !pending && !job && !m.error && !m.problem && !!m.cursor && m.owner === viewerId(), pending, viewerId: viewerId(),
+          seed: m.seed || '', counts: listCounts(owner, initialCounts(owner)), ids: [...seen[op].keys()], users: [...seen[op].values()], cursor: m.cursor, terminal: !!m.end,
+          total: listCounts(owner, initialCounts(owner))?.[op.toLowerCase()] ?? null, remaining: m.remaining ?? null,
+          waitUntil: m.until || 0, error: m.error };
+      }
+      return { ok: !job && !m.error && (!m.owner || m.owner === viewerId()) && seen[op].size + (m.skipped || 0) >= d.got &&
+        (!d.cursor || m.cursors?.has(d.cursor)), viewerId: viewerId() };
+    },
     following: runScan,
     scroll: runScan,
     feed: runScan,
-    relation,
+    checkRelation, relation,
     overview: async () => ({ ok: true, days: await waitFor(() => overview, 15000) }),
     earned: async () => ({ ok: true, n: await waitFor(progressOnPage, 10000) }),
   };
@@ -336,14 +638,21 @@
     if (d?.from !== 'wanglaibu-content') return;
     if (d.type === 'allow') {
       agreed = !!d.agreed;
+      if (agreed && d.seed && /^#wlb-[0-9a-f-]{36}$/.test(location.hash) && location.pathname.endsWith('/followers') &&
+          d.seed.url === location.href && typeof d.seed.cursor === 'string' && d.seed.cursor.length <= 2048) seed = d.seed;
+      if (!agreed) { seed = null; checked = null; }
       capture = agreed && !!d.capture;
       ctxOn = agreed && !!d.ctx;
       relOn = agreed && !!d.follow;
       mediaOn = agreed && !!d.media;
       if (!ctxOn) { ctxPosts.clear(); ctxAsked.clear(); ctxWant.clear(); ctxFailed.clear(); }
       for (const f of early.splice(0)) gate(f);
-      if (!agreed) { overview = null; for (const list of Object.values(seen)) list.clear(); }
-    } else if (d.type === 'stop') { if (job?.reqId === d.reqId) job.stop = true; }
+      if (!agreed) {
+        if (job) { job.stop = true; job.abort.abort(); }
+        counts = countOwner = overview = null;
+        for (const op of Object.keys(seen)) { seen[op].clear(); meta[op] = { version: 0 }; }
+      }
+    } else if (d.type === 'stop') { if (job?.reqId === d.reqId) { job.stop = true; job.abort.abort(); } }
     else if (agreed && Object.hasOwn(handlers, d.type)) {
       const r = await Promise.resolve(handlers[d.type](d)).catch((err) => ({ ok: false, halt: true, error: String(err) }));
       send('done', { reqId: d.reqId, result: r });
