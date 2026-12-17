@@ -78,17 +78,23 @@
     return [...users.values()];
   }
 
-  // 限定到登录用户的资料，避免自己的计数缺失时误读下一个账号。
-  function parseInitialCounts(text, id) {
-    if (!/^\d+$/.test(id)) return null;
-    const data = text.match(/^window\.__INITIAL_STATE__\s*=\s*(\{.*?\})\s*;?\s*(?:window\.|$)/s)?.[1];
-    if (!data) return null;
+  // 用登录账号的完整字符串 ID 查找本人，不能把其他用户的资料或计数当成自己的。
+  function parseInitialViewer(state, id) {
+    if (typeof id !== 'string' || !/^\d{1,25}$/.test(id)) return null;
     try {
-      const user = JSON.parse(data).entities?.users?.entities?.[id];
-      if (!user || (user.id_str && user.id_str !== id)) return null;
+      if (typeof state === 'string') {
+        const data = state.match(/^\s*window\.__INITIAL_STATE__\s*=\s*(\{.*?\})\s*;?\s*(?:window\.|$)/s)?.[1];
+        if (!data) return null;
+        state = JSON.parse(data);
+      }
+      const user = state?.entities?.users?.entities?.[id];
+      if (!user) return null;
+      const ids = [state.session?.user_id, state.session?.user_id_str, user.id_str, user.rest_id];
+      if (ids.some(v => v != null && v !== id && !(Number.isSafeInteger(v) && String(v) === id))) return null;
       const pick = (v) => Number.isSafeInteger(v) && v >= 0 ? v : null;
       const followers = pick(user.followers_count);
-      return followers == null ? null : { followers, following: pick(user.friends_count) };
+      const counts = followers == null ? null : { followers, following: pick(user.friends_count) };
+      return { handle: user.screen_name || user.core?.screen_name || user.legacy?.screen_name, counts };
     } catch { return null; }
   }
 
@@ -296,5 +302,5 @@
     return `${h}_${tid}${suffix}.${e}`;
   }
 
-  globalThis.__wanglaibuParse = { isRetryLabel, normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions, parseUsers, parseMedia, ytdlpCmd, mediaFilename };
+  globalThis.__wanglaibuParse = { isRetryLabel, normUser, parseUserPage, parseInitialViewer, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions, parseUsers, parseMedia, ytdlpCmd, mediaFilename };
 })();

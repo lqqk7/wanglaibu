@@ -7,7 +7,7 @@ import { user, userPage } from './fixtures.mjs';
 const src = ['lib/parse.js', 'page.js'].map(f => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8')).join('\n');
 
 // 只模拟名单页面的补绘和计时，不发真实网络请求。任何滚动、抢焦点或点击都会使测试失败。
-function fixture({ count = 9, hidden = true, fetch } = {}) {
+function fixture({ count = 9, hidden = true, fetch, handle } = {}) {
   let now = 1000, style, profile = '/Me', folded = 0;
   const events = {}, messages = [], rows = [];
   const location = { origin: 'https://x.com', pathname: '/me/followers' };
@@ -23,13 +23,13 @@ function fixture({ count = 9, hidden = true, fetch } = {}) {
       setAttribute() { assert.ok(style); folded++; item.fold = true; }, removeAttribute() { item.fold = false; } };
     rows.push(item);
   }
-  const initial = { entities: { users: { entities: { 999: { id_str: '999', followers_count: count, friends_count: 4 } } } } };
+  const initial = { entities: { users: { entities: { 999: { id_str: '999', screen_name: handle, followers_count: count, friends_count: 4 } } } } };
   const document = {
     cookie: 'twid=u%3D999', hidden, scripts: [{ textContent: 'window.__INITIAL_STATE__=' + JSON.stringify(initial) }],
     head: { append: el => { style = el; assert.match(style.textContent, /height:1px!important/); } },
     createElement: () => ({ remove: () => { style = null; } }),
-    querySelector: () => ({ getAttribute: () => profile }),
-    querySelectorAll: selector => selector.includes('client-web') ? [{ src: '/client-web/main.js' }]
+    querySelectorAll: selector => selector.includes('AppTabBar_Profile_Link') ? (profile ? [new URL(profile, location.origin)] : [])
+      : selector.includes('client-web') ? [{ src: '/client-web/main.js' }]
       : selector.includes('UserCell') ? rows.map(r => r.cell) : rows.filter(r => r.fold),
   };
   const window = {
@@ -88,6 +88,23 @@ test('后台收起已读单人行，补绘后再收起；第八页交回断点�
 });
 
 const resume = { from: 'c1', cursor: 'c7', got: 7, size: 1, total: 9 };
+test('无个人主页入口时仅在本人的粉丝页续扫，不能借用他人路径', async () => {
+  for (const path of ['/me/followers', '/other/followers']) {
+    const x = fixture({ handle: 'Me' });
+    x.profile(null);
+    x.location.pathname = path;
+    x.load(userPage([user(1)], 'c1')); x.row(1);
+    x.tick = n => {
+      if (!n) return;
+      x.tick = null;
+      assert.equal(x.load(userPage([user(8), user(9)], '0|9'), 'c1'), 'c7');
+    };
+    const r = await x.run({ resume });
+    if (path === '/me/followers') assert.ok(r.ok && r.resumed && r.terminal && r.end);
+    else assert.ok(!r.ok && !x.folds());
+  }
+});
+
 test('后台从已核对断点接续；限流时交还重置时间，不在页面上自行重试', async () => {
   for (const status of [200, 429]) {
     const x = fixture();

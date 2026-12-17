@@ -7,7 +7,7 @@ import * as B from '../src/lib/backup.js';
 import { addSnap, hotPosts, trend } from '../src/lib/heat.js';
 import { user, userPage, post, feed } from './fixtures.mjs';
 
-const { normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions } = globalThis.__wanglaibuParse;
+const { normUser, parseUserPage, parseInitialViewer, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions } = globalThis.__wanglaibuParse;
 const U = (id, o) => normUser(user(id, o));
 const full = (now) => ({ complete: true, now });
 const types = (s) => s.events.map((e) => e.type + e.id);
@@ -28,9 +28,25 @@ test('解析名单页：关系、游标、到底标志', () => {
 
 test('网页初始数据：只取登录账号自己的关注数和粉丝数', () => {
   const page = 'window.__INITIAL_STATE__=' + JSON.stringify({ entities: { users: { entities: { 9: { id_str: '9', description: '"followers_count":1', followers_count: 1847, friends_count: 1746 } } } } }) + ';window.x={}';
-  assert.deepEqual(parseInitialCounts(page, '9'), { followers: 1847, following: 1746 });
-  assert.equal(parseInitialCounts(page, '8'), null);
-  assert.equal(parseInitialCounts('', null), null);
+  assert.deepEqual(parseInitialViewer(page, '9').counts, { followers: 1847, following: 1746 });
+  assert.equal(parseInitialViewer(page, '8'), null);
+  assert.equal(parseInitialViewer('', null), null);
+});
+
+test('识别本人用户名不依赖粉丝数，按完整字符串 ID 匹配；拒绝冲突的账号和无效脚本', () => {
+  const id = '1000000000000000001', other = '1000000000000000000';
+  const page = (user, session = id) => ' \nwindow.__INITIAL_STATE__ = ' + JSON.stringify({
+    session: { user_id: session },
+    entities: { users: { entities: { [other]: { screen_name: 'someone_else' }, [id]: user } } },
+  }) + ';window.x={}';
+  for (const user of [{ screen_name: 'Me' }, { core: { screen_name: 'Me' } }, { legacy: { screen_name: 'Me' } }]) {
+    assert.deepEqual(parseInitialViewer(page(user), id), { handle: 'Me', counts: null });
+  }
+  assert.equal(parseInitialViewer(page({ id_str: other }), id), null);
+  assert.equal(parseInitialViewer(page({ rest_id: other }), id), null);
+  assert.equal(parseInitialViewer(page({}, other), id), null);
+  assert.equal(parseInitialViewer(page({}), Number(id)), null);
+  assert.equal(parseInitialViewer('window.__INITIAL_STATE__={broken}', id), null);
 });
 
 test('解析帖子：跳过广告，转帖取原帖，带上回复对象', () => {

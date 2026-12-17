@@ -188,6 +188,23 @@ test('质量过滤开启、未知或返回另一账号时，不读取名单，�
   }
 });
 
+test('质量过滤返回关闭后再次核对文档、ID 和用户名，发生变化不读取名单', async () => {
+  for (const [change, phase] of [
+    [(f, tab) => { tab.reloads = 1; }, 'unknown'],
+    [f => { f.viewer = { ...owner, viewerId: '43' }; }, 'account'],
+    [f => { f.viewer = { ...owner, handle: 'another' }; }, 'account'],
+  ]) {
+    const f = fixture();
+    f.quality = tab => { change(f, tab); return off; };
+    assert.equal(await f.send(), true);
+    assert.equal(f.data[job].phase, phase);
+    assert.deepEqual(f.messages.map(m => m.type), ['hello', 'qualityFilter', 'hello']);
+    assert.equal(f.messages[1].viewerId, owner.viewerId);
+    assert.equal(f.messages[1].documentId, f.created[0].id + '-0');
+    assert.equal(f.commits.length + f.records.size + f.tabs.size, 0);
+  }
+});
+
 test('限流时保存两张名单和游标，重启后未到期不读取，到期核对首页并从原账号断点提交一次', async () => {
   const f = fixture();
   assert.equal(await f.send(), true);

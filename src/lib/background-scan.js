@@ -88,13 +88,18 @@ async function run(job, control, cp) {
   async function quality() {
     const tabId = await open(settings);
     const result = await Promise.race([
-      chrome.tabs.sendMessage(tabId, { type: 'qualityFilter', handle }, { frameId: 0 }).catch(() => null),
+      chrome.tabs.sendMessage(tabId, { type: 'qualityFilter', documentId: previousDocument, viewerId: id, handle }, { frameId: 0 }).catch(() => null),
       sleep(11000).then(() => null),
     ]);
     check();
     if (result?.ok && result.handle && result.handle !== handle.toLowerCase() && job.quick) fail('account');
     if (!result?.ok || result.handle !== handle.toLowerCase() || typeof result.enabled !== 'boolean') fail('unknown');
     if (result.enabled) fail('filter');
+    // 设置页不一定显示个人资料链接。接受“关闭”前，再核对同一文档的登录账号和用户名。
+    const hi = await ask(tabId, { type: 'hello' }, 1500);
+    check();
+    if (!hi?.ok || !hi.documentId || hi.documentId !== previousDocument) fail('unknown');
+    if (hi.viewerId !== id || hi.handle?.toLowerCase() !== handle.toLowerCase()) fail('account');
   }
   // 单独检查不持有扫描任务。
   if (job.checkOnly) {

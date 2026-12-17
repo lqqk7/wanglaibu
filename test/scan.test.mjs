@@ -49,8 +49,49 @@ function fixture(count, { hidden = false, fetch } = {}) {
     await send({ type: 'scroll', op: 'Followers', viewerId: '999', ...opts });
     return messages.findLast((m) => m.type === 'done').result;
   }
-  return { window, document, location, messages, load, scan, send, time: () => clock };
+  async function hello() {
+    await send({ type: 'hello' });
+    return messages.findLast(m => m.type === 'done').result;
+  }
+  function loadProfile(person) {
+    const x = new XHR();
+    x.open('GET', '/i/api/graphql/Q/UserByScreenName');
+    Object.assign(x, { status: 200, responseType: 'json', response: { data: { user: { result: person } } } });
+    x.loaded();
+  }
+  return { window, document, location, messages, load, scan, send, hello, loadProfile, time: () => clock };
 }
+
+test('无导航时用本人的 X 页面资料，忽略其他主页，切号后不复用原账号', async () => {
+  const x = fixture(3);
+  x.location.pathname = '/SomeoneElse';
+  x.loadProfile(user(123, { handle: 'SomeoneElse' }));
+  assert.equal((await x.hello()).handle, null);
+  x.loadProfile(user(999, { handle: 'Mine' }));
+  assert.equal((await x.hello()).handle, 'Mine');
+  x.document.cookie = 'twid=u%3D888';
+  assert.equal((await x.hello()).handle, null);
+  x.document.cookie = 'twid=%invalid';
+  assert.equal((await x.hello()).viewerId, null);
+});
+
+test('个人资料入口与本人数据必须一致，不将其他页面或外站链接当作用户名', async () => {
+  const x = fixture(3);
+  x.window.__INITIAL_STATE__ = { entities: { users: { entities: { 999: { screen_name: 'Mine' } } } } };
+  x.document.scripts = [];
+  assert.equal((await x.hello()).handle, 'Mine');
+  for (const href of ['/other', '/mine/followers', 'https://example.org/Mine']) {
+    x.document.querySelectorAll = () => [new URL(href, x.location.origin)];
+    assert.equal((await x.hello()).handle, null);
+  }
+  x.document.querySelectorAll = () => [new URL('https://x.com/mine/?ref=nav')];
+  assert.equal((await x.hello()).handle, 'mine');
+  x.document.querySelectorAll = () => [];
+  for (const invalid of ['@invalid', '1000000000000000000', 'a/b', 'a b', 123]) {
+    x.window.__INITIAL_STATE__.entities.users.entities[999].screen_name = invalid;
+    assert.equal((await x.hello()).handle, null);
+  }
+});
 
 test('扫描由前台名单页翻页，只有明确的终点和本账号计数才可核对完整性', async () => {
   const x = fixture(3);

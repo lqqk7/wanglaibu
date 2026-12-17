@@ -2,7 +2,7 @@
 (() => {
   if (window.__wanglaibuLoaded) return;
   window.__wanglaibuLoaded = true;
-  const { isRetryLabel, normUser, parseUserPage, parseInitialCounts, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, parseUsers, parseMedia } = globalThis.__wanglaibuParse;
+  const { isRetryLabel, normUser, parseUserPage, parseInitialViewer, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, parseUsers, parseMedia } = globalThis.__wanglaibuParse;
 
   // X 网页版对所有访客公开的固定值，不是谁的私钥；抓到页面自己用的就换成那个
   let bearer = 'Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
@@ -11,11 +11,31 @@
   const seen = { Followers: new Map(), Following: new Map() };
   const meta = { Followers: { version: 0 }, Following: { version: 0 } };
   let seed = null;
-  let counts = null;
-  let countOwner = null;
-  const countsFor = (id) => id && id === countOwner ? counts : null;
-  // 名单页未必单独请求本人资料。网页自带的计数只解析一次，后续以新返回的资料为准。
-  const initialCounts = (id) => parseInitialCounts([...document.scripts].find(s => s.textContent.startsWith('window.__INITIAL_STATE__'))?.textContent || '', id);
+  let profile = null, initial = null;
+  const countsFor = (id) => profile?.id === id ? profile.counts : null;
+  // 先用 X 已加载的资料。网页清除初始变量后再读内联数据，只缓存本人的几个字段。
+  function initialViewer(id) {
+    const current = parseInitialViewer(window.__INITIAL_STATE__, id);
+    if (current) return current;
+    if (initial?.id === id) return initial.value;
+    const script = [...document.scripts].find(s => /^\s*window\.__INITIAL_STATE__\s*=/.test(s.textContent));
+    const value = script && parseInitialViewer(script.textContent, id);
+    if (value) initial = { id, value };
+    return value;
+  }
+  const initialCounts = (id) => initialViewer(id)?.counts ?? null;
+  // 个人资料入口可能不在页面上。只认本人资料或专用导航，不从当前主页、帖子或名单猜测。
+  function viewerHandle(id) {
+    if (!id) return null;
+    let name = profile?.id === id ? profile.handle : initialViewer(id)?.handle;
+    if (name != null && (typeof name !== 'string' || !/^[a-z0-9_]{1,15}$/i.test(name))) return null;
+    for (const link of document.querySelectorAll('a[data-testid="AppTabBar_Profile_Link"][href]')) {
+      const nav = link.pathname.match(/^\/([a-z0-9_]{1,15})\/?$/i)?.[1];
+      if (link.origin !== location.origin || !nav || (name && name.toLowerCase() !== nav.toLowerCase())) return null;
+      name = nav;
+    }
+    return name || null;
+  }
   function listCounts(id, initial) {
     const current = countsFor(id);
     const followers = current?.followers ?? initial?.followers;
@@ -41,7 +61,10 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const cookie = (k) => document.cookie.match(new RegExp('(?:^|; )' + k + '=([^;]+)'))?.[1] || '';
-  const viewerId = () => decodeURIComponent(cookie('twid')).match(/u=(\d+)/)?.[1] || null;
+  function viewerId() {
+    try { return decodeURIComponent(cookie('twid')).match(/^"?u=(\d{1,25})"?$/)?.[1] || null; }
+    catch { return null; }
+  }
   const send = (type, data) => window.postMessage({ from: 'wanglaibu-page', type, ...data }, location.origin);
 
   // 以本次响应为准。Retry-After 可以是秒数或 HTTP 日期，不能用本地冷却时间截短服务端要求。
@@ -103,8 +126,7 @@
       const u = normUser(body()?.data?.user?.result);
       if (u && relOn) send('rels', { users: [u] });
       if (u && u.id === viewerId()) {
-        countOwner = u.id;
-        counts = { followers: u.followers, following: u.following };
+        profile = { id: u.id, handle: u.handle, counts: { followers: u.followers, following: u.following } };
         if (u.createdAt) {
           registration = { id: u.id, createdAt: u.createdAt };
           send('registration', registration);
@@ -199,8 +221,8 @@
   });
 
   const ownFollowers = () => {
-    const profile = document.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href');
-    return /^\/[a-z0-9_]{1,15}$/i.test(profile) && location.pathname.toLowerCase() === profile.toLowerCase() + '/followers';
+    const handle = viewerHandle(viewerId());
+    return !!handle && location.pathname.toLowerCase() === '/' + handle.toLowerCase() + '/followers';
   };
   const live = (me) => !me.stop && agreed && viewerId() === me.owner && (!me.path || location.pathname === me.path) &&
     (!me.compact || ownFollowers());
@@ -603,7 +625,10 @@
   }
 
   const handlers = {
-    hello: () => ({ ok: true, createdAt: registration?.id === viewerId() ? registration.createdAt : null, viewerId: viewerId(), handle: document.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href')?.slice(1) || null, counts: countsFor(viewerId()) }),
+    hello: () => {
+      const id = viewerId();
+      return { ok: true, createdAt: registration?.id === id ? registration.createdAt : null, viewerId: id, handle: viewerHandle(id), counts: countsFor(id) };
+    },
     scanPosition: async (d) => {
       if (job?.stop) await waitFor(() => !job || null, 1200);
       const op = d.op === 'Following' ? 'Following' : 'Followers';
@@ -649,7 +674,7 @@
       for (const f of early.splice(0)) gate(f);
       if (!agreed) {
         if (job) { job.stop = true; job.abort.abort(); }
-        counts = countOwner = overview = null;
+        initial = profile = overview = registration = null;
         for (const op of Object.keys(seen)) { seen[op].clear(); meta[op] = { version: 0 }; }
       }
     } else if (d.type === 'stop') { if (job?.reqId === d.reqId) { job.stop = true; job.abort.abort(); } }

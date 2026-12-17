@@ -78,6 +78,7 @@ function say(text, bad = false) {
 }
 
 // ---------- 连接 X 标签页 ----------
+const missingHandle = '未识别到当前账号的用户名。请在 X 打开自己的个人主页，再重试。';
 async function findTab() {
   const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (active?.url?.startsWith('https://x.com/')) return active;
@@ -138,6 +139,7 @@ async function connect() {
   if ((busy && !tracking) || !agreed || seq !== connectSeq) return;
   if (!switched && revision !== jobRevision) return connect();
   me = hi;
+  if (me.handle && $('message').textContent === T(missingHandle)) say('');
   checkpoint = pending;
   const savedJob = data[jobKey()];
   const expired = !pending && savedJob?.phase === 'paused' && savedJob.savedAt && Date.now() >= savedJob.savedAt + 86400e3;
@@ -330,7 +332,7 @@ async function scan(quick = false, resume = false, retry = false) {
   const id = me.viewerId;
   if (!me.handle) await connect();
   if (me?.viewerId !== id) return;
-  if (!me.handle) return say(T('没读到你的用户名，等 X 页面加载完再试'), true);
+  if (!me.handle) return say(T(missingHandle), true);
   const runId = resume ? checkpoint?.runId : null;
   const restart = resume && !!checkpoint && ['incomplete','stale'].includes(background?.phase);
   if (restart && !await confirmBox(T('无法接上原来的位置'), T('名单已变化或翻页位置已失效。要从这份名单的第一页重新核对吗？取消会保留断点。'), T('重新核对'))) return;
@@ -553,6 +555,7 @@ const pendingHint = '请先到「今日」继续扫描或放弃已保存的进�
 async function taskCommand(action, payload = {}) {
   if (!me || !agreed) return;
   const { viewerId, handle } = me;
+  if (!handle && (action === 'start' || action === 'resume')) return say(T(missingHandle), true);
   const result = await chrome.runtime.sendMessage({ type: 'backgroundTask', viewerId, handle, action, ...payload }).catch(() => null);
   if (me?.viewerId !== viewerId || !agreed) return;
   if (!result?.ok && action !== 'dismiss') {
@@ -786,7 +789,7 @@ function renderScan() {
 }
 function renderToday() {
   if (me && !$('scan').dataset.go) {
-    $('account').replaceChildren(el('span', { className: 'handle', textContent: '@' + (me.handle || me.viewerId) }));
+    $('account').replaceChildren(el('span', { className: 'handle', textContent: me.handle ? '@' + me.handle : T('未识别用户名') }));
     if (state.counts?.followers != null) $('account').append(fansOf(state.counts.followers));
   }
   const recentQuick = lastScan?.followingOnly && state.followingAt > state.followersAt;

@@ -59,6 +59,10 @@ Store updates go through review and may arrive a few days after a GitHub release
 | Discover | Opens Picks. Switch to Hot, Ideas or History from this tab. Hot tracks posts you have seen and estimates whether they are still rising. Can read an X list you choose, rank posts above their author’s usual views (“Above usual”), and show only posts you have not replied to. Off by default, and not a ranking of all of X |
 | Settings | Change language at the top. Expand X pages, Connections and scans, Data and backups or About to manage features including Chinese text for X Analytics, a follow button on home timeline posts, post pages and replies (Follow, Follow back, Following or Mutual, plus local notes, past unfollows and previous names, off by default), Save post media (per-media Save buttons for X original photos/GIFs/videos, one-click ZIP batch download for multi-media posts via optional downloads permission, plus yt-dlp copy for external video links, off by default), Sleep mode, reply context on Notifications (shows which post each reply answers, off by default), skip list, scan and batch cooldowns, backup and restore, clear local data |
 
+### 0.3.1 · Username detection fix
+
+When X omitted the profile link, the side panel could show a numeric account ID as a username and block quick and full scans. Wanglaibu now checks the signed-in account’s profile data already loaded by X. If it still can’t identify your username, open your own X profile and try again. No new permissions are required.
+
 ### 0.3.0 · Background scans, People and Discover
 
 - Quick and full scans continue after you close the side panel. When X limits requests, the extension saves progress and retries after the reset. You can enable desktop alerts below the scan buttons. Full scans check X’s Quality filter and follower count before updating the roster.

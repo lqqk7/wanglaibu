@@ -10,6 +10,7 @@ import { user, userPage, post, feed } from './fixtures.mjs';
 const noModels = process.env.NO_MODELS === '1';
 const commentsOnly = noModels ? 'no-models' : process.env.COMMENTS_ONLY;
 const mediaOnly = process.env.MEDIA_ONLY === '1';
+const handleOnly = process.env.HANDLE_ONLY === '1';
 const root = process.env.WLB_UNPACKED || new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const shots = process.env.SHOTS;
@@ -19,7 +20,7 @@ const tmp = mkdtempSync(tmpdir() + '/wanglaibu-');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- 模拟 X ----------
-const ME = '999';
+const ME = handleOnly ? '1000000000000000001' : '999';
 const people = new Map();
 for (let i = 1; i <= 120; i++) people.set(i, { iFollow: i <= 70, followsMe: i > 20, blue: i % 3 === 0, bio: i === 1 ? '<img src=x onerror=alert(1)>' : '简介' });
 people.get(3).name = '徐老师的AI工具铺｜Agent 实战与 AI 落地，名字特别特别长';
@@ -28,10 +29,18 @@ const calls = { following: 0, destroy: [], create: [], direct404: 0, fans: 0, li
 let scanProbe = null;
 let failNext = null;
 let noPremium = false;
-const page = `<!doctype html><title>X</title><body style="margin:0"><a data-testid="AppTabBar_Profile_Link" href="/me_test">我</a>
+const profileLink = handleOnly ? '' : '<a data-testid="AppTabBar_Profile_Link" href="/me_test">我</a>';
+const page = `<!doctype html><title>X</title><body style="margin:0">${profileLink}
 <div data-testid="primaryColumn"><section><div id="list"></div></section></div><script src="/client-web/main.js"></script>`;
 // 真实的 X 把登录账号自己的资料写在网页里，粉丝页不再单独请求
-const initial = () => `<script>window.__INITIAL_STATE__=${JSON.stringify({ entities: { users: { entities: { [ME]: { id_str: ME, followers_count: [...people.values()].filter((p) => p.followsMe).length, friends_count: [...people.values()].filter((p) => p.iFollow).length } } } } })};</script>`;
+let viewerHandle;
+const initial = () => {
+  const entities = {};
+  // 另一个账号排在前面，且两个 ID 转成 Number 会相等。
+  if (handleOnly) entities['1000000000000000000'] = { id_str: '1000000000000000000', screen_name: 'someone_else' };
+  entities[ME] = { id_str: ME, screen_name: viewerHandle, followers_count: [...people.values()].filter((p) => p.followsMe).length, friends_count: [...people.values()].filter((p) => p.iFollow).length };
+  return `<script>window.__INITIAL_STATE__=${JSON.stringify({ entities: { users: { entities } } })};</script>`;
+};
 const main = `/* queryId:"QF",operationName:"Following" queryId:"QR",operationName:"Followers" queryId:"QB",operationName:"TweetResultsByRestIds",operationType:"query",metadata:{featureSwitches:["f_one","f_two"],fieldToggles:[]} */
 const get=(op,v)=>new Promise(r=>{const x=new XMLHttpRequest();x.open('GET','/i/api/graphql/Q/'+op+'?variables='+encodeURIComponent(JSON.stringify(v)));x.setRequestHeader('authorization','Bearer page');x.setRequestHeader('x-client-transaction-id','t');x.onload=()=>r(x.status===200?JSON.parse(x.responseText):null);x.send()});
 const tab=location.pathname.split('/')[2];
@@ -76,6 +85,7 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
     return json(userPage(ids.slice(at, next).map((i) => user(i, people.get(i))), next >= ids.length ? `0|${next}` : `c|${next}`));
   };
   if (u.pathname === '/client-web/main.js') return res.writeHead(200, { 'content-type': 'text/javascript' }).end(main);
+  if (handleOnly && (op === 'Following' || op === 'Followers') && vars.userId !== ME) return json({}, 400);
   if (op === 'Following') calls.following++;
   if (scanProbe && (op === 'Following' || op === 'Followers')) {
     scanProbe[op].push(vars.cursor || 'first');
@@ -93,7 +103,7 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
     if (staleCursor && scanProbe?.retryAt && !scanProbe.rechecking && vars.cursor === 'c|40') return json({ errors: [{ message: 'Invalid cursor' }] }, 400);
     if (vars.cursor && !calls.limited++) return json({}, 429, { 'x-rate-limit-reset': String(Math.ceil(Date.now() / 1000) + 2) });
     if (vars.cursor === 'c|40' && !calls.transient++) return json({}, 503, { 'retry-after': '1' });
-    return list('followsMe', process.env.FULL_ONLY ? 100 : 20);
+    return list('followsMe', process.env.FULL_ONLY || handleOnly ? 100 : 20);
   }
   if (op === 'accountOverviewDailyQuery') {
     if (noPremium) return json({ errors: [{ message: 'no' }] });
@@ -155,7 +165,8 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
   }
   if (u.pathname === '/settings/notifications/filters') {
     const controls = '<main><input type="checkbox" aria-label="质量过滤"></main>';
-    return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page.replace('</section>', controls + '</section>').replace('<body', () => initial() + '<body'));
+    const clear = handleOnly ? '<script>delete window.__INITIAL_STATE__</script>' : '';
+    return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page.replace('</section>', controls + '</section>').replace('<body', () => initial() + clear + '<body'));
   }
   if (/^\/user\d+$/.test(u.pathname)) await sleep(1500); // 别人的主页故意慢一点
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': [`twid=u%3D${ME}; Path=/; Secure`, 'ct0=csrf; Path=/; Secure'] }).end(page.replace('<body', () => initial() + '<body'));
@@ -334,6 +345,18 @@ suite: try {
   assert.equal(await text('#account'), '正在连接 X…');
   await p.run("chrome.storage.local.remove('capture')");
   await click('#agree');
+  if (handleOnly) {
+    await p.until("!document.getElementById('scanFull').hidden && !document.getElementById('nav').hidden", '未识别账号时等待面板连接');
+    assert.match(await text('#account'), /未识别用户名/);
+    assert.doesNotMatch(await text('#account'), /@/);
+    await click('#scanFull');
+    await said(/用户名/, '缺少本人用户名时提示重试', 5000);
+    assert.equal(calls.following + calls.fans, 0);
+    assert.deepEqual(await p.run(`chrome.storage.local.get('scanJob_${ME}')`), {});
+    step('缺少本人用户名，不显示数字 ID、不借用其他账号、不启动扫描');
+    viewerHandle = 'me_test';
+    await x.run('location.reload()');
+  }
   await p.until("/@me_test/.test(document.getElementById('account').textContent)", '连接 X');
   assert.equal(await p.run(hello), 'done');
   assert.equal(await p.run("document.getElementById('nav').hidden"), false);
@@ -345,7 +368,16 @@ suite: try {
   await p.run('chrome.storage.local.set({scanCool: 0})'); // 下面连着扫，先关掉扫描冷却
   step('面板连上 X，识别当前账号');
 
-  if (process.env.FULL_ONLY === '1') {
+  if (handleOnly) {
+    assert.equal(await text('#account .handle'), '@me_test');
+    assert.doesNotMatch(await text('#message'), /未识别到当前账号的用户名/);
+    assert.match(await scan(true), /^快速扫描完成。只核对/);
+    assert.equal(await p.run(`chrome.storage.local.get('scanJob_${ME}').then(o=>o.scanJob_${ME}.quality)`), 'off');
+    assert.equal(calls.following, 2);
+    assert.equal(calls.fans, 0);
+    step('无个人主页入口时按本人 ID 识别用户名并完成后台快速扫描');
+  }
+  if (process.env.FULL_ONLY === '1' || handleOnly) {
     await click('#scanFull');
     await p.until("!document.getElementById('progress').hidden", '开始完整扫描', 6000);
     await p.until("document.getElementById('progress').hidden", '完成完整扫描', 20000);
@@ -353,6 +385,7 @@ suite: try {
     await tab('roster');
     assert.equal(await groups(), '0,20,50,50');
     assert.equal(await x.run("location.pathname"), '/home');
+    assert.deepEqual([...calls.create, ...calls.destroy], []);
     assert.deepEqual(errors, []);
     step('后台完整扫描更新名册，原标签页未跳转');
     break suite;
@@ -593,7 +626,7 @@ suite: try {
 
   if (commentsOnly) {
     if (noModels) {
-      assert.equal(await p.run('chrome.runtime.getManifest().version'), '0.3.0');
+      assert.equal(await p.run('chrome.runtime.getManifest().version'), '0.3.1');
       await tab('settings');
       assert.equal(await p.run("document.querySelector('#options-models, #modelSlot, #modelDialog, [data-model]') !== null"), false);
       assert.doesNotMatch(await text('#view-settings'), /本地模型|Local models/i);
@@ -655,7 +688,7 @@ suite: try {
     assert.equal(await x.run("document.querySelector('#reply').value"), '已有内容');
     if (noModels) {
       assert.deepEqual(modelRequests, []);
-      step('0.3.0 免模型包：无模型设置和检索入口，无模型下载请求，保留原句引用、规则追问和手动评论草稿');
+      step('0.3.1 免模型包：无模型设置和检索入口，无模型下载请求，保留原句引用、规则追问和手动评论草稿');
     }
     assert.deepEqual(writeRequests.slice(before), []);
     assert.deepEqual(errors, []);

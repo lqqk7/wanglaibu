@@ -49,20 +49,24 @@
     } else if (aria === 'true' || aria === 'false') return aria === 'true';
   }
 
-  async function readQualityFilter(handle) {
-    if (typeof handle !== 'string' || !/^[A-Za-z0-9_]{1,15}$/.test(handle)) return { ok: false };
+  async function readQualityFilter({ viewerId, handle, documentId: expected }) {
+    if (expected !== documentId || !viewerId || typeof handle !== 'string' || !/^[A-Za-z0-9_]{1,15}$/.test(handle)) return { ok: false };
     if (!(await chrome.storage.local.get('consent')).consent) return { ok: false };
     handle = handle.toLowerCase();
     const deadline = Date.now() + 6000;
-    let previous;
+    let previous, previousLinks;
     while (Date.now() < deadline) {
       if (location.origin !== 'https://x.com' || !/^\/settings\/notifications\/filters\/?$/.test(location.pathname)) break;
-      const profiles = document.querySelectorAll('a[data-testid="AppTabBar_Profile_Link"]');
-      if ([...profiles].some(a => a.getAttribute('href')?.replace(/\/$/, '').toLowerCase() !== '/' + handle)) break;
-      const enabled = profiles.length ? qualityState() : undefined;
+      // 后台已在此文档中核实用户名。等待开关稳定期间仍要防止切号或导航显示其他账号。
+      const twid = document.cookie.match(/(?:^|;\s*)twid=([^;]+)/)?.[1];
+      if (!twid || decodeURIComponent(twid).replace(/^"|"$/g, '') !== 'u=' + viewerId) break;
+      const profiles = document.querySelectorAll('a[data-testid="AppTabBar_Profile_Link"][href]');
+      if ([...profiles].some(a => a.origin !== location.origin || a.pathname.replace(/\/$/, '').toLowerCase() !== '/' + handle)) break;
+      const enabled = qualityState();
       // 等待账号与开关一起渲染稳定，不能把加载中的默认值当作已关闭。
-      if (typeof enabled === 'boolean' && enabled === previous) return { ok: true, enabled, handle };
+      if (typeof enabled === 'boolean' && enabled === previous && profiles.length === previousLinks) return { ok: true, enabled, handle };
       previous = enabled;
+      previousLinks = profiles.length;
       await new Promise(resolve => setTimeout(resolve, 250));
     }
     return { ok: false };
@@ -70,7 +74,7 @@
 
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg?.type !== 'qualityFilter' || !chrome.runtime.id || sender.id !== chrome.runtime.id) return;
-    readQualityFilter(msg.handle).then(reply, () => reply({ ok: false }));
+    readQualityFilter(msg).then(reply, () => reply({ ok: false }));
     return true;
   });
 
