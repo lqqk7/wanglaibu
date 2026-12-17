@@ -273,6 +273,28 @@ dialog h1 { font-size: 20px; }
 dialog p { margin: 8px 0 20px; white-space: pre-line; }
 dialog form { display: flex; justify-content: flex-end; gap: 8px; }
 
+/* 导出前可检查整份报告，固定说明不随预览文本滚动。 */
+#message:has(+ #diagMessage:not([hidden])) { padding-bottom: 0; border-bottom: 0; }
+#diagMessage, #diagIdle, #diagIdleCheck, #diagOpen { min-height: 34px; padding-inline: 10px; font-size: 13px; color: var(--in); }
+#diagMessage { margin: 6px 20px 10px; }
+#diagIdle { margin-bottom: 12px; }
+#diagOpen { max-width: 100%; white-space: normal; }
+#diagDialog[open], #diagClearDialog[open] { width: min(460px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 16px; border-radius: 14px; }
+#diagDialog .diag-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#diagDialog p { margin: 12px 0; font-size: 13px; line-height: 1.5; color: var(--body); }
+#diagDialog #diagPrivacy { padding: 10px 12px; border-radius: 8px; background: var(--tint); }
+#diagPrivacy strong { color: var(--in); }
+#diagDialog label { font-weight: 700; }
+#diagPreview { display: block; height: clamp(112px, 26dvh, 270px); margin: 6px 0 12px; background: var(--bg); font: 12px/1.55 ui-monospace, monospace; }
+#diagDialog button, #diagClearDialog button { padding: 6px 10px; white-space: normal; }
+#diagDialog .btns button { flex: 1 0 auto; max-width: 100%; }
+#diagDialog #diagStatus { color: var(--in); margin-bottom: 0; }
+#diagDialog #diagStatus.bad, #diagClear { color: var(--out); }
+#diagClose, #diagClear { min-height: 32px; font-size: 13px; }
+#diagClose { flex: none; }
+#diagClear { display: flex; margin: 4px auto 0; border-color: transparent; }
+#diagClearDialog .btns { justify-content: flex-end; }
+
 /* 设置页：一个栏目一张卡片，标题带图标；默认值和建议放黄框，风险放红框 */
 #view-settings { padding: 0 var(--gutter) 20px; }
 #view-settings header { padding-inline: 0; }

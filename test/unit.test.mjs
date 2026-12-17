@@ -231,7 +231,7 @@ test('英文：界面里每一句中文都有英文，占位符对得上', async
   const read = (f) => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
   const han = /[\u4e00-\u9fff]/;
   const used = new Set();
-  for (const f of ['panel.js', 'page.js', 'lib/x-port.js', 'lib/print.js', 'lib/reports.js']) {
+  for (const f of ['panel.js', 'page.js', 'lib/diagnostic-panel.js', 'lib/x-port.js', 'lib/print.js', 'lib/reports.js']) {
     const code = read(f).replace(/\/\*.*?\*\//g, '').replace(/(^|\s)\/\/ .*$/gm, '');
     for (const m of code.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) if (han.test(m[1])) used.add(m[1]);
     assert.doesNotMatch(code.replace(/'(?:[^'\\\n]|\\.)*'/g, ''), han, f + ' 有没走词典的中文');

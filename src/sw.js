@@ -1,9 +1,11 @@
+import { installDiagnostics } from './lib/diagnostics.js';
 import { installBackgroundTasks } from './lib/background-tasks.js';
 import { installBackgroundScan } from './lib/background-scan.js';
 import { installTrail } from './lib/trail.js';
 import { bond } from './lib/social-data.js';
 import { savePosts, prune, getKV, repliesFrom, sentReplies, repliesSince } from './lib/db.js';
 
+installDiagnostics();
 installBackgroundTasks(installBackgroundScan());
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
 chrome.runtime.onStartup.addListener(() => prune().catch(console.error));

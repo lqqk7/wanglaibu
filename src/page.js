@@ -25,13 +25,20 @@
   }
   const initialCounts = (id) => initialViewer(id)?.counts ?? null;
   // 个人资料入口可能不在页面上。只认本人资料或专用导航，不从当前主页、帖子或名单猜测。
-  function viewerHandle(id) {
+  function viewerHandle(id, diagnostic) {
     if (!id) return null;
-    let name = profile?.id === id ? profile.handle : initialViewer(id)?.handle;
+    const current = profile?.id === id;
+    const data = !current || diagnostic ? initialViewer(id) : null;
+    const links = document.querySelectorAll('a[data-testid="AppTabBar_Profile_Link"][href]');
+    if (diagnostic) Object.assign(diagnostic, { nav: !!links.length, initial: !!data?.handle, profile: current });
+    let name = current ? profile.handle : data?.handle;
     if (name != null && (typeof name !== 'string' || !/^[a-z0-9_]{1,15}$/i.test(name))) return null;
-    for (const link of document.querySelectorAll('a[data-testid="AppTabBar_Profile_Link"][href]')) {
+    for (const link of links) {
       const nav = link.pathname.match(/^\/([a-z0-9_]{1,15})\/?$/i)?.[1];
-      if (link.origin !== location.origin || !nav || (name && name.toLowerCase() !== nav.toLowerCase())) return null;
+      if (link.origin !== location.origin || !nav || (name && name.toLowerCase() !== nav.toLowerCase())) {
+        if (diagnostic) diagnostic.conflict = true;
+        return null;
+      }
       name = nav;
     }
     return name || null;
@@ -81,6 +88,11 @@
   const retryDelay = (m) => [3000, 9000, 27000, 0][Math.min(m.attempts || 0, 3)];
   const backoff = (attempt) => 60000 * 2 ** Math.min(attempt, 2);
 
+  // 只在当前扩展请求的连接上报告失败类别和状态码，不传入请求或响应对象。
+  function reportHttp(reqId, op, status, limited = false) {
+    if (reqId && (limited || !status || status >= 400)) send('httpIssue', { reqId, op, status, limited });
+  }
+
   function onResponse(url, status, header, body) {
     const op = url.match(/\/graphql\/[^/]+\/(\w+)/)?.[1];
     if (!op) return;
@@ -92,6 +104,8 @@
       let json;
       if (status === 200) try { json = body(); } catch { /* 无法解析时按异常页处理 */ }
       const rate = status === 429 || rateError(json);
+      m.httpStatus = status;
+      if (job?.op === op) reportHttp(job.reqId, op, status, rate);
       const remaining = header('x-rate-limit-remaining');
       m.remaining = rate ? 0 : /^\d+$/.test(remaining) ? Number(remaining) : null;
       if (rate || status === 408 || (status >= 500 && status <= 599)) {
@@ -324,6 +338,7 @@
       if (!live(me)) break;
       const json = res?.ok ? await res.json().catch(() => null) : null;
       if (!live(me)) break;
+      reportHttp(me.reqId, 'Following', res?.status, res?.status === 429 || rateError(json));
       const header = (key) => res?.headers?.get(key);
       if (res?.status === 429 || rateError(json)) {
         if (limits >= 3) return fail('X 持续限流，请稍后再试');
@@ -590,6 +605,7 @@
     const res = await rawFetch(`/i/api/1.1/friendships/show.json?source_id=${d.viewerId}&target_id=${d.id}`, {
       credentials: 'include', headers: headers(), cache: 'no-store',
     }).catch(() => null);
+    reportHttp(d.reqId, 'checkRelation', res?.status, res?.status === 429);
     const json = await res?.json().catch(() => null);
     if (!agreed || viewerId() !== d.viewerId) return halt;
     const { source, target } = json?.relationship || {};
@@ -616,6 +632,7 @@
       headers: { ...headers(), 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ user_id: d.id }),
     }).catch(() => null);
+    reportHttp(d.reqId, d.action, res?.status, res?.status === 429);
     if (!res) return { ok: false, error: '网络请求失败' };
     const json = await res.json().catch(() => null);
     if (res.ok && json?.id_str === d.id) return { ok: true };
@@ -627,7 +644,9 @@
   const handlers = {
     hello: () => {
       const id = viewerId();
-      return { ok: true, createdAt: registration?.id === id ? registration.createdAt : null, viewerId: id, handle: viewerHandle(id), counts: countsFor(id) };
+      const diagnostic = { layout: window.innerWidth < 768 ? 'narrow' : 'wide' };
+      return { ok: true, createdAt: registration?.id === id ? registration.createdAt : null, viewerId: id,
+        handle: viewerHandle(id, diagnostic), diagnostic, counts: countsFor(id) };
     },
     scanPosition: async (d) => {
       if (job?.stop) await waitFor(() => !job || null, 1200);
@@ -638,6 +657,7 @@
         const owner = viewerId();
         if (!owner || (m.owner && m.owner !== owner) || (d.viewerId && d.viewerId !== owner)) return { ok: false, viewerId: owner };
         const pending = !m.version && !m.error && !m.problem;
+        if (m.httpStatus != null) reportHttp(d.reqId, op, m.httpStatus, m.problem === 'rate');
         return { ok: !pending && !job && !m.error && !m.problem && !!m.cursor && m.owner === viewerId(), pending, viewerId: viewerId(),
           seed: m.seed || '', counts: listCounts(owner, initialCounts(owner)), ids: [...seen[op].keys()], users: [...seen[op].values()], cursor: m.cursor, terminal: !!m.end,
           total: listCounts(owner, initialCounts(owner))?.[op.toLowerCase()] ?? null, remaining: m.remaining ?? null,

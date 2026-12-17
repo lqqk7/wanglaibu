@@ -2,7 +2,7 @@
 
 # 往来簿 for X 隐私政策
 
-生效日期：2026 年 12 月 14 日
+修订日期为 2026 年 12 月 17 日
 
 **往来簿没有服务器。扩展处理的数据保存在你的浏览器中，不会发送给开发者，也不会出售或分享给第三方。**
 
@@ -23,6 +23,8 @@
 **后台运行和提醒。** 关闭侧栏后，手动快速扫描和完整扫描仍可继续。遇到限流时，扩展使用 Chrome 定时任务（`alarms` 权限）在重置后自动重试。退出 Chrome 会中断扫描，重开时扩展会检查未完成的手动扫描和断点，尝试恢复。手动暂停的扫描会保持暂停，直到你选择继续。若后台页面停止加载，你可以选择在前台继续。扩展图标角标会提示扫描完成或需要处理。可在扫描按钮下勾选通知并授予可选的 `notifications` 权限。通知正文只提示任务状态和下一步操作。
 
 **扫描断点。** 手动扫描按账号在本机保存临时断点，包括已读取的名单、分页游标、扫描阶段、标签页与文档标识、进度和限流截止时间。扩展还在本机保存后台任务状态和临时标签页地址。断点不含登录凭据，不随备份导出。重开粉丝页时，扩展会核对名单开头，再将保存的分页游标用于同一账号的 X 名单翻页请求。扫描完成、主动停止、放弃进度、恢复该账号备份或清空本机数据时会删除断点。断点在最后更新 24 小时后或限流结束一小时后失效，取较晚者，再次读取时清理。
+
+**脱敏诊断日志。** 同意数据说明后，扩展在本机记录诊断事件，用于排查问题。只记录预先定义的诊断字段，包括事件时间、扩展版本、浏览器主版本、系统类别、界面语言、页面布局宽窄、账号识别步骤的结果、扫描阶段和进度、人数核对结果及差额、质量过滤状态、限流等待、重试和续扫状态、批量操作与挂机状态、操作类别、HTTP 状态和标准错误码。日志不记录用户名、昵称、账号 ID、名单、备注、分组、私信、帖子正文、网址、Cookie、令牌、请求头、原始接口返回或分页游标。
 
 **评论草稿。** 草稿仅在侧栏内存中编辑，关闭编辑框或切换账号后清空。你主动复制的内容会留在系统剪贴板。扩展不会填写 X 回复框或代发。
 
@@ -55,6 +57,7 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 - 数据保存在你的浏览器本机存储中，不通过浏览器账号同步。扩展没有另行加密，能够使用你的电脑和浏览器用户资料的人可能看到这些数据。
 - “在火”中的帖子在发布满 30 天后，于下次启动浏览器或打开侧边栏时删除。双方回复的编号、账号编号和时间单独保留，用于长期往来统计。
 - 普通足迹按最近浏览时间保留 30 天，每个账号最多 2,000 条，启动浏览器或使用足迹时清理。收藏和稍后再回合计最多 500 条，保留至取消标记或删除。关系变化和留存样本各保留最近 5,000 条。
+- 脱敏诊断日志只在本机保存，每个浏览器用户资料保留最近 48 小时内最多 2,000 条。超过保留范围的记录会自动过期。日志由该浏览器用户资料下的账号共用，可能包含多个账号的操作事件，但不标识具体账号。
 - 其他数据保留到你清空或卸载扩展为止。
 
 ## 与谁共享
@@ -62,6 +65,8 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 扩展不会将你的 X 数据交给第三方。扩展与 X 的网站通信，以读取图片、名单、关注关系和每日数据、读取通知页回复所回复的帖子、读取 X 的公开网页脚本文件，以及提交你发起的关注或取关。X 如何处理这些请求，适用 X 自己的隐私政策。
 
 你可以将名单导出为 CSV 文件，也可以导出备份文件，用于换电脑或重装后恢复。备份包含名单、往来记录、粉丝总数、每日数据、备注、设置、分组、特别关注、留存样本、足迹（含关键词和阅读位置）以及已记录的帖子和回复，不包含登录校验信息。主题、列表、反馈和灵感夹默认不导出，需在备份时单独勾选。两种文件均未加密，由你自行保管。
+
+脱敏诊断日志不随备份导出。你可以主动预览、复制诊断信息或保存为 TXT 文件。扩展不会自动上传日志，文件由你自行保管并决定是否发送。
 
 所有数据分享图都在你的浏览器中生成，扩展不会上传或代为发布。图片可能包含你和推友的用户名、头像、粉丝总数、互动排名、回复次数和曝光等数据。月账可打码用户名，组合图可分别隐藏本人的用户名和粉丝总数、打码他人的用户名。这些设置只适用于对应的分享图，请在分享前检查图片。
 
@@ -72,6 +77,7 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 - 在“足迹”中可单独删除或清空足迹。关闭足迹后，“在火”仍会记录帖子。关闭“在火”记录会同时暂停足迹。恢复备份后，导入的足迹需重新开启记录。
 - 在“设置”中关闭通知页开关，即可停止读取和显示回复上下文。
 - 在“设置”中关闭关注按钮开关，即可停止识别和显示关注按钮。
+- 可在「设置 → 关于 → 导出诊断日志」中确认清空本机诊断记录。操作不会删除已导出的文件。错误提示旁也可打开诊断日志。
 - 在“设置”中点击“清空本机数据”，即可删除扩展保存的全部数据并撤回同意。已导出的文件不受影响，需要自行删除。此操作不能恢复，再次使用前需要重新同意。
 - 卸载扩展会同时删除其本机数据。
 
@@ -93,7 +99,7 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 
 ## Privacy Policy for Wanglaibu for X (往来簿)
 
-Effective December 14, 2026
+Last updated December 17, 2026
 
 **Wanglaibu has no server. The data it handles stays in your browser. It is not sent to the developer, sold, or shared with third parties.**
 
@@ -114,6 +120,8 @@ Effective December 14, 2026
 **Background scans and alerts.** Manual quick and full scans continue when you close the side panel. When X rate limits requests, a Chrome alarm (the `alarms` permission) schedules a retry after the reset. Quitting Chrome stops the scan. When Chrome reopens, the extension checks unfinished manual scans and their checkpoints and tries to resume them. A scan you pause manually stays paused until you choose to continue. If X stops loading in the background, you can choose to continue in the foreground. A badge on the extension icon indicates completion or a need for attention. To receive system notifications, select the checkbox below the scan buttons and grant the optional `notifications` permission. Notifications contain only the task status and next step.
 
 **Scan checkpoints.** Manual scans store a temporary checkpoint locally per account. It includes list entries, the pagination cursor, scan stage, tab and document identifiers, progress and rate limit reset time. The extension also stores the background task status and temporary tab URL locally. Checkpoints contain no sign-in credentials and are excluded from backups. When reopening Followers, the extension checks the start of the list before using the saved cursor in the X pagination request for the same account. Finishing or stopping a scan, discarding progress, restoring that account or clearing local data removes the checkpoint. It expires 24 hours after the last update or one hour after the rate limit resets, whichever comes later, and is cleared on the next read.
+
+**Redacted diagnostic logs.** Once you accept the data notice, the extension records diagnostic events locally to help troubleshoot problems. It records only predefined fields, such as event times, extension version, browser major version, operating system category, interface language, narrow or wide layout, account detection step results, scan stages and progress, count check results and differences, Quality Filter status, rate-limit waits, retry and resume status, batch and Sleep mode status, action categories, HTTP status codes, and standard error codes. The log excludes handles, display names, account IDs, follower and following lists, notes, groups, direct messages, post text, URLs, cookies, tokens, request headers, raw API responses, and pagination cursors.
 
 **Reply drafts.** Drafts stay in panel memory until you close the editor or switch accounts. Text you copy goes to the system clipboard. The extension never fills or sends a reply on X.
 
@@ -148,6 +156,7 @@ Data is used only to provide the features you see: showing follower changes and 
 - Data is kept in your browser's local storage and is not synced through your browser account. The extension does not add its own encryption, so anyone with access to your computer and browser profile may be able to see it.
 - Hot posts published more than 30 days ago are deleted the next time you start the browser or open the side panel. Reply IDs, account IDs and timestamps are retained separately for long-term reports.
 - Ordinary history lasts 30 days after the last view, up to 2,000 entries per account. Cleanup runs at browser startup or when using History. Saved and Later keep up to 500 entries together until unpinned or removed. Relationship changes and retention samples each keep up to 5,000 entries.
+- Redacted diagnostic logs are kept locally, up to 2,000 entries from the most recent 48 hours per browser profile. Entries outside those limits expire automatically. A profile’s log may include events from multiple accounts without identifying those accounts.
 - Other data is kept until you clear it or uninstall the extension.
 
 ### Sharing
@@ -155,6 +164,8 @@ Data is used only to provide the features you see: showing follower changes and 
 The extension does not share your X data with third parties. It communicates with X's websites to read images, lists and daily numbers, read the posts that replies on the Notifications page answer, read X's public web script files, and submit follows or unfollows you request. X's own privacy policy applies to how X handles those requests.
 
 You can export lists as CSV files, and export a backup file to restore on another computer or after reinstalling. A backup contains your lists, connection history, follower counts, daily numbers, notes, settings, groups, stars, retention samples, browsing history (including keywords and reading positions), and any recorded posts and replies. It does not contain sign-in verification data. Topics, lists, feedback and Ideas are excluded unless you select the separate backup option. Neither file is encrypted, and you are responsible for keeping them safe.
+
+Redacted diagnostic logs are excluded from backups. You can preview and copy the report or save it as a TXT file. The extension never uploads the log automatically. You decide how to keep or share exported files.
 
 All report images are generated in your browser. The extension does not upload or publish them. Images may show your handle and other people’s handles, avatars, follower totals, rankings, reply counts and views. The monthly ledger can mask handles. In a combined report, you can hide your handle and follower total and mask other handles independently. These options apply only to the respective image. Check each image before sharing.
 
@@ -165,6 +176,7 @@ The tip code in Settings is an image. Payments made by scanning it are handled b
 - Remove individual entries or clear History. Turning History off leaves Hot recording active. Turning off Hot recording pauses History too. Imported history needs a fresh opt-in to resume recording.
 - Turn off the Notifications switch in Settings to stop reading and showing reply context.
 - Turn off the follow button switch in Settings to stop identifying relationships and showing follow buttons.
+- Go to Settings → About → Export diagnostic log to clear local diagnostic entries after confirming. This does not delete files you have already exported. Errors may also offer a shortcut to the diagnostic log.
 - Select “Clear local data” in Settings to delete everything the extension has saved and withdraw your consent. Files you have exported are not affected and must be deleted separately. This cannot be undone, and you must agree again before further use.
 - Uninstalling the extension also deletes its local data.
 

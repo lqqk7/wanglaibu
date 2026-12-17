@@ -1,3 +1,5 @@
+import { initDiagnostics } from './lib/diagnostic-panel.js';
+import { recordDiagnostic, recordConnection } from './lib/diagnostics.js';
 import { call, ask } from './lib/x-port.js';
 import * as R from './lib/relations.js';
 import { hotPosts } from './lib/heat.js';
@@ -13,6 +15,7 @@ import { t as T, setLang, pickLang, locale } from './lib/i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const store = chrome.storage.local;
+const diagnostics = initDiagnostics();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fmt = (n) => (n == null ? '—' : n < 1e4 ? n.toLocaleString(locale()) : locale() === 'en-US' ? n.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 }) : +(n / 1e4).toFixed(1) + ' 万');
 const when = (ms) => new Date(ms).toLocaleString(locale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -75,6 +78,8 @@ async function refreshActive() {
 function say(text, bad = false) {
   $('message').textContent = text;
   $('message').classList.toggle('bad', bad);
+  $('diagMessage').hidden = !bad || !agreed || !text;
+  if (bad && agreed && text) recordDiagnostic('PANEL_ERROR');
 }
 
 // ---------- 连接 X 标签页 ----------
@@ -98,8 +103,10 @@ async function connect() {
   // 页面还在打开，或者只是暂时连不上：留在原来的页面，等它加载完再连。只有真的退出登录才清空
   if (me && !hi?.ok && t && (await chrome.tabs.get(t.id).catch(() => null))?.status === 'loading') return;
   $('scan').disabled = false;
+  if (!hi?.ok || !hi.viewerId || !hi.handle || hi.viewerId !== me?.viewerId || !me?.handle) recordConnection(hi, !!t);
   if (!hi?.ok || !hi.viewerId) {
     if (hi?.ok) {
+      if (me) diagnostics.reset();
       if ($('confirm').open) $('confirm').close();
       if ($('idleSum').open) $('idleSum').close();
       checkpoint = null; reading.reset(); me = null; coolUntil = 0; lastScan = null;
@@ -128,6 +135,7 @@ async function connect() {
   delete $('scan').dataset.go;
   const switched = me?.viewerId !== hi.viewerId;
   if (switched) {
+    diagnostics.reset();
     reading.reset(); picked.clear(); chosen = null; heatPicked = null; activeIds = new Set();
     say('');
     if ($('confirm').open) $('confirm').close();
@@ -328,6 +336,7 @@ function syncJob(job, nextTask = task) {
 async function scan(quick = false, resume = false, retry = false) {
   if (busy || !me) return;
   if (resume) quick = !!checkpoint?.quick;
+  recordDiagnostic(resume ? 'SCAN_RESUME' : 'SCAN_START', { mode: quick ? 'quick' : 'full' });
   const focus = !retry && background?.phase === 'foreground' && !!background.quick === quick;
   const id = me.viewerId;
   if (!me.handle) await connect();
@@ -337,7 +346,9 @@ async function scan(quick = false, resume = false, retry = false) {
   const restart = resume && !!checkpoint && ['incomplete','stale'].includes(background?.phase);
   if (restart && !await confirmBox(T('无法接上原来的位置'), T('名单已变化或翻页位置已失效。要从这份名单的第一页重新核对吗？取消会保留断点。'), T('重新核对'))) return;
   if (!agreed || busy || me?.viewerId !== id || (resume && (!runId || runId !== checkpoint?.runId))) return;
+  if (restart) recordDiagnostic('SCAN_RESTART');
   const ok = await fullCommand('start', { resume: runId, focus, restart, quick }).catch(() => false);
+  if (!ok) recordDiagnostic('SCAN_REJECTED');
   if (!ok) { say(T('扫描未能启动，请检查冷却时间和断点。'), true); await connect(); }
 }
 
@@ -559,6 +570,7 @@ async function taskCommand(action, payload = {}) {
   const result = await chrome.runtime.sendMessage({ type: 'backgroundTask', viewerId, handle, action, ...payload }).catch(() => null);
   if (me?.viewerId !== viewerId || !agreed) return;
   if (!result?.ok && action !== 'dismiss') {
+    recordDiagnostic('TASK_REJECTED', { mode: payload.kind, reason: result?.reason });
     say(T(taskReason[result?.reason] || '后台任务未能启动，请检查账号和扫描进度。'), true);
     await connect();
   }
@@ -633,6 +645,7 @@ function showSummary(sum, why, bad = false) {
   const d = $('idleSum');
   $('idleSumWhy').textContent = why;
   $('idleSumWhy').classList.toggle('bad', bad);
+  $('diagIdle').hidden = !bad;
   const diff = sum.fans0 != null && sum.fans1 != null ? sum.fans1 - sum.fans0 : null;
   const line = (ico, text) => el('li', {}, el('span', { className: 'ico', ariaHidden: 'true', textContent: ico }), el('span', { textContent: text }));
   $('idleSumList').replaceChildren(
@@ -756,6 +769,7 @@ function renderScan() {
     && (phase === 'complete' && background.quick ? '快速扫描完成。只核对了你关注的人，查看全部粉丝变化请用完整扫描。'
       : phase === 'incomplete' && background.op === 'Following' ? '关注人数与 X 总数不符，未更新名册。请重新核对。' : jobText[phase]);
   $('scanNotice').hidden = !note;
+  $('diagScan').hidden = !note || (phase === 'complete' && !quickQuality(background));
   if (note) {
     $('scanNoticeText').textContent = T(note) + (phase === 'incomplete' ? ' ' + background.got + ' / ' + (background.total ?? '—') : '');
     const warning = phase === 'complete' && quickQuality(background);
@@ -766,6 +780,7 @@ function renderScan() {
   }
   const paused = !!(on && !busy && checkpoint);
   $('scanCheckpoint').hidden = !paused;
+  $('diagCheckpoint').hidden = !paused || !!note;
   if (paused) {
     const cp = checkpoint;
     $('checkpointTitle').textContent = T(note ? '上次保存的进度' : '扫描已暂停');
@@ -1324,6 +1339,7 @@ for (const w = document.createTreeWalker(document.documentElement, NodeFilter.SH
   for (const n of nodes) if (/[\u4e00-\u9fff]/.test(n.nodeValue)) fixed.push([n, n.nodeValue, n.nodeValue.trim()]);
 }
 function useLang(setting) {
+  diagnostics.reset();
   setLang(pickLang(setting, chrome.i18n.getUILanguage()));
   document.documentElement.lang = locale();
   for (const [n, all, zh] of fixed) n.nodeValue = all.replace(zh, () => T(zh));
@@ -1787,6 +1803,7 @@ store.onChanged.addListener((c) => {
   if (c.lang) { useLang(c.lang.newValue); say(''); if (tracking) syncJob(background); connect(); render(); }
   if (c.consent) { // 点了同意，或者清空了数据；别的窗口也跟着变
     agreed = !!c.consent.newValue;
+    if (!agreed) { diagnostics.reset(); $('diagMessage').hidden = true; }
     if (!agreed) { syncJob(null, null); checkpoint = null; stopWork?.(); reading.reset(); $('backupReading').checked = false; me = null; state = R.emptyState(); }
     go('today', true);
     connect();

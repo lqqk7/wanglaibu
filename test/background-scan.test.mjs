@@ -129,7 +129,7 @@ function fixture() {
   };
   const f = {
     data, records, tabs, alarms, messages, jobs, badges, notices, commits, created, until, local, toolbar,
-    seeds: [], viewer: owner, notifications: true, quality: () => off,
+    diagnostics: [], seeds: [], viewer: owner, notifications: true, quality: () => off,
     head: { ok: true, viewerId: '42', users: [user(1)], cursor: 'first', total: 3 },
     scroll(page, done) {
       page([user(1), user(2)], 'saved', until);
@@ -138,6 +138,8 @@ function fixture() {
     boot() {
       vm.runInNewContext(source + '\ncapture(installBackgroundScan());', {
         capture(api) { f.api = api; },
+        recordDiagnostic(code) { f.diagnostics.push(code); },
+        recordConnection() { f.diagnostics.push('X_UNREACHABLE'); },
         chrome, scanRecord, alignHead, finishScan, emptyState, applyFollowing, scanWait, pickLang, console,
         crypto: { randomUUID: () => 'id-' + ++seq }, Date: { now: () => now },
         navigator: { locks: { request: async (_, options, run) => run({}) } },
@@ -362,6 +364,7 @@ test('独立质量检查不会创建后台任务、读取名单或触发完成�
     const f = fixture();
     f.quality = () => quality;
     assert.equal(await f.send('check'), expected);
+    assert.deepEqual(f.diagnostics, [{ off: 'FILTER_OFF', filter: 'FILTER_ON', unknown: 'FILTER_UNKNOWN' }[expected]]);
     assert.equal(f.data[job], undefined);
     assert.equal(f.calls('following').length + f.calls('scroll').length + f.tabs.size + f.notices.length + f.alarms.size, 0);
   }

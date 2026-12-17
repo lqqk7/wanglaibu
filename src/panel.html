@@ -18,6 +18,7 @@
       <div class="btns"><button type="button" id="taskResume" class="solid" hidden>确认继续</button><button type="button" id="idleStop">停止挂机</button></div>
     </div>
     <p id="message" role="status"></p>
+    <button type="button" id="diagMessage" aria-haspopup="dialog" aria-controls="diagDialog" hidden>导出诊断日志</button>
   </div>
 
   <main>
@@ -36,6 +37,7 @@
       <div class="block"><p>用于名册分组、往来与留存分析、周年提醒、每日数据、帖子热度、足迹、回复上下文和关系标签。显示推友头像、制作截图或复制原图时会从 X 图片服务器读取图片。扫描、更新数据、翻列表、关注和取关（包括你开启的睡眠挂机），以及在通知页补回复上下文时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。</p></div>
       <h2 class="band">数据存放</h2>
       <div class="block"><p>数据只存在你的本地浏览器，不传给开发者，也不给第三方。在设置里点「清空本机数据」，会全部删除并撤回同意。</p></div>
+      <div class="block"><p>同意后，往来簿仅在本机保存最近 48 小时的脱敏诊断日志，最多 2,000 条。仅由你手动导出，不会自动上传。</p></div>
       <h2 class="band">使用风险</h2>
       <div class="block"><p>X 的规则不允许批量或自动关注、取关，做多了账号可能被限制或封禁。</p><p>使用风险由你自己承担。账号被限制或封禁，与开发者无关。</p></div>
       <div class="block"><button type="button" id="agree" class="solid">同意并开始使用</button><p class="dim">不同意就关掉侧边栏，往来簿不会读取你的 X 数据。</p></div>
@@ -57,14 +59,14 @@
       </header>
       <div id="scanNotice" class="card" role="status" hidden>
         <p id="scanNoticeText"></p>
-        <div class="btns"><button type="button" id="openFilters" hidden>打开 X 过滤设置</button><button type="button" id="retryBackground" hidden>后台重试</button><button type="button" id="dismissScan">知道了</button></div>
+        <div class="btns"><button type="button" id="openFilters" hidden>打开 X 过滤设置</button><button type="button" id="retryBackground" hidden>后台重试</button><button type="button" id="dismissScan">知道了</button><button type="button" id="diagScan" aria-haspopup="dialog" aria-controls="diagDialog" hidden>导出诊断日志</button></div>
       </div>
       <div id="scanCheckpoint" class="card" aria-labelledby="checkpointTitle" hidden>
         <h2 id="checkpointTitle">扫描已暂停</h2>
         <p id="checkpointText"></p>
         <progress id="checkpointBar" aria-label="进度"></progress>
         <p class="note" id="checkpointNote"></p>
-        <div class="btns"><button type="button" id="resumeScan" class="solid">继续扫描</button><button type="button" id="discardScan">放弃进度</button></div>
+        <div class="btns"><button type="button" id="resumeScan" class="solid">继续扫描</button><button type="button" id="discardScan">放弃进度</button><button type="button" id="diagCheckpoint" aria-haspopup="dialog" aria-controls="diagDialog" hidden>导出诊断日志</button></div>
       </div>
       <button type="button" id="todayRead"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15"/></svg><span>从最近的帖子里找灵感</span><span>值得读</span></button>
       <div id="days"></div>
@@ -358,6 +360,7 @@
         <div class="card">
           <h2>反馈与建议</h2>
           <p>用着有问题，或者想要什么功能，发邮件给我：<br><a href="mailto:mail@liqq.me">mail@liqq.me</a></p>
+          <button type="button" id="diagOpen" aria-haspopup="dialog" aria-controls="diagDialog">导出诊断日志</button>
         </div>
         <div class="card" id="reward" hidden>
           <h2>赞赏（工具永久免费使用，赞赏随缘）</h2>
@@ -379,9 +382,34 @@
     <button type="button" data-go="settings"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l.7 2.5 2.4 1.4 2.5-.5 2 3.5-1.8 1.9v2.5l1.8 1.9-2 3.5-2.5-.5-2.4 1.4L14 22h-4l-.7-2.4-2.4-1.4-2.5.5-2-3.5 1.8-1.9v-2.5L2.4 8.9l2-3.5 2.5.5 2.4-1.4ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg>设置</button>
   </nav>
 
+  <dialog id="diagDialog" aria-labelledby="diagTitle" aria-describedby="diagPrivacy diagScope">
+    <div class="diag-heading">
+      <h1 id="diagTitle">导出诊断日志</h1>
+      <button type="button" id="diagClose" autofocus>关闭</button>
+    </div>
+    <p id="diagPrivacy"><strong>诊断文件已经脱敏</strong>，不包含用户名、昵称、账号 ID、粉丝和关注名单、备注、分组、帖子内容、Cookie、令牌、请求头、原始接口返回和分页游标。</p>
+    <p id="diagScope">日志只保存在本机，不会自动上传。当前浏览器配置下的多个账号共用一份日志，不区分账号。仅保留最近 48 小时的记录，最多 2,000 条。</p>
+    <label for="diagPreview">文件预览</label>
+    <textarea id="diagPreview" readonly spellcheck="false" autocomplete="off"></textarea>
+    <div class="btns">
+      <button type="button" id="diagCopy" disabled>复制诊断信息</button>
+      <button type="button" id="diagSave" class="solid" disabled>保存 TXT</button>
+    </div>
+    <p id="diagStatus" role="status"></p>
+    <button type="button" id="diagClear" aria-haspopup="dialog" aria-controls="diagClearDialog">清空诊断日志</button>
+  </dialog>
+  <dialog id="diagClearDialog" aria-labelledby="diagClearTitle" aria-describedby="diagClearNote">
+    <h1 id="diagClearTitle">清空诊断日志？</h1>
+    <p id="diagClearNote">将删除此浏览器配置下所有账号的诊断日志，无法恢复。名册、设置和已导出的文件不受影响。</p>
+    <div class="btns">
+      <button type="button" id="diagClearCancel" autofocus>取消</button>
+      <button type="button" id="diagClearConfirm" class="danger">确认清空日志</button>
+    </div>
+  </dialog>
   <dialog id="idleSum" aria-labelledby="idleSumTitle">
     <h1 id="idleSumTitle">本次挂机总结</h1>
     <p id="idleSumWhy" class="why"></p>
+    <button type="button" id="diagIdle" aria-haspopup="dialog" aria-controls="diagDialog" hidden>导出诊断日志</button>
     <ul id="idleSumList" class="sum"></ul>
     <div id="idleSumWho"></div>
     <form method="dialog"><button value="ok" class="solid" autofocus>知道了</button></form>

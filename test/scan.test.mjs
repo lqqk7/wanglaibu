@@ -154,6 +154,17 @@ test('前台名单长时间无新数据时明确中止，不把缺失的粉丝�
   assert.ok(x.time() >= 36000 && x.time() < 41000);
 });
 
+test('粉丝首页限流只通知当前扫描操作和状态，不转发原始响应、请求头或账号', async () => {
+  const x = fixture(2);
+  x.load({ detail: 'private-content' }, undefined, 429, '999', { 'x-private': 'private-header' });
+  assert.ok(!x.messages.some(m => m.type === 'httpIssue'));
+  await x.scan({ type: 'scanPosition', head: true });
+  const issues = x.messages.filter(m => m.type === 'httpIssue');
+  assert.deepEqual(JSON.parse(JSON.stringify(issues)), [
+    { from: 'wanglaibu-page', type: 'httpIssue', reqId: 'scan', op: 'Followers', status: 429, limited: true },
+  ]);
+});
+
 test('429 限流遵循重置时间，等待期间不误判停滞', async () => {
   const x = fixture(2);
   x.load(userPage([user(1)], 'c|1'));

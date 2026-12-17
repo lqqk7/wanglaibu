@@ -1,3 +1,4 @@
+import { recordDiagnostic, recordConnection } from './diagnostics.js';
 // 快扫和完整扫描由 MV3 后台持有。侧栏只订阅状态，名单和游标留在同一笔 IndexedDB 事务内。
 import { ask, call } from './x-port.js';
 import { saveCheckpoint, loadCheckpoint, clearCheckpoint } from './scan-checkpoint.js';
@@ -78,6 +79,7 @@ async function run(job, control, cp) {
       const current = await chrome.tabs.get(tab.id);
       if ((current.pendingUrl || current.url) !== url) fail('page');
       const hi = await ask(tab.id, { type: 'hello' }, 1500);
+      if (n === 23 && (!hi?.ok || !hi.handle)) recordConnection(hi);
       if (!hi?.ok || !hi.viewerId || !hi.handle || (reuse && hi.documentId === previousDocument)) continue;
       previousDocument = hi.documentId;
       if (hi.viewerId !== id || hi.handle.toLowerCase() !== handle.toLowerCase()) fail('account');
@@ -103,8 +105,11 @@ async function run(job, control, cp) {
   }
   // 单独检查不持有扫描任务。
   if (job.checkOnly) {
-    try { await quality(); return 'off'; }
-    catch (e) { return e.message === 'filter' ? 'filter' : 'unknown'; }
+    try { await quality(); recordDiagnostic('FILTER_OFF'); return 'off'; }
+    catch (e) {
+      recordDiagnostic(e.message === 'filter' ? 'FILTER_ON' : 'FILTER_UNKNOWN');
+      return e.message === 'filter' ? 'filter' : 'unknown';
+    }
     finally { await closeOwned(job); }
   }
   async function wait(until) {
@@ -171,6 +176,7 @@ async function run(job, control, cp) {
       if (job.quick) {
         const total = r.counts?.following ?? cp?.total;
         if (total != null && following.length !== total) {
+          recordDiagnostic('COUNT_MISMATCH', { mode: 'quick', op: 'Following', check: 'mismatch', delta: following.length - total });
           await update({ got: following.length, total });
           fail('stale');
         }
@@ -279,6 +285,9 @@ async function run(job, control, cp) {
       const next = finishScan({ ...emptyState(), ...data[account] }, following, [...users.values()], r.counts, now);
       if (!next) fail('incomplete');
       check();
+      if (Number.isSafeInteger(r.counts?.following) && following.length !== r.counts.following) {
+        recordDiagnostic('COUNT_MISMATCH', { mode: 'full', op: 'Following', check: 'mismatch', delta: following.length - r.counts.following });
+      }
       await store.set({ [account]: next, [last]: { at: now, quick: false }, [k]: { ...job, phase: 'complete' } });
       job.phase = 'complete';
       await clearCheckpoint(id, runId);

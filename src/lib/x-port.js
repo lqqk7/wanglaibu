@@ -1,3 +1,5 @@
+import { recordDiagnostic } from './diagnostics.js';
+
 export function call(tabId, msg, { onProgress, onCheckpoint, timeout } = {}) {
   let port, cancel;
   const done = new Promise((resolve) => {
@@ -12,7 +14,12 @@ export function call(tabId, msg, { onProgress, onCheckpoint, timeout } = {}) {
     watch();
     port = chrome.tabs.connect(tabId, { name: 'panel', frameId: 0 });
     port.onMessage.addListener((m) => {
-      if (m.type === 'done') end(m.result);
+      if (m.type === 'httpIssue') {
+        const op = msg.type === 'relation' ? msg.action : msg.type === 'checkRelation' ? 'checkRelation' : msg.op;
+        if (op && op === m.op && ['scanPosition', 'following', 'scroll', 'checkRelation', 'relation'].includes(msg.type)) {
+          recordDiagnostic(m.limited === true ? 'RATE_LIMIT' : 'API_ERROR', { op, status: m.status, reason: !m.status ? 'network' : undefined });
+        }
+      } else if (m.type === 'done') end(m.result);
       else if (m.type === 'checkpoint') onCheckpoint?.(m);
       else if (m.type === 'progress') { watch(); onProgress?.(m); }
     });

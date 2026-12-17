@@ -194,6 +194,8 @@ The extension reads X data only after you agree to the terms and data use notice
 
 ## Feedback
 
+If something goes wrong, open Settings → About → Export diagnostic log or use the shortcut beside an error. Preview the redacted report before copying it or saving it as a TXT file. The log stays on your device and retains up to 2,000 entries from the last 48 hours. You can confirm clearing the log and choose whether to share the exported file.
+
 [Open an issue](https://github.com/lqqk7/wanglaibu/issues) or email [mail@liqq.me](mailto:mail@liqq.me) for problems or suggestions. Please hide any account details you do not want to make public in screenshots.
 
 ## Tips

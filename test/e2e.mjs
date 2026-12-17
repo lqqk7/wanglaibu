@@ -1,7 +1,7 @@
 // 端到端：本机 Chrome + 临时资料夹 + 真扩展 + 模拟的 x.com。不碰真实 X，不碰你平时的 Chrome 资料。
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
@@ -10,7 +10,8 @@ import { user, userPage, post, feed } from './fixtures.mjs';
 const noModels = process.env.NO_MODELS === '1';
 const commentsOnly = noModels ? 'no-models' : process.env.COMMENTS_ONLY;
 const mediaOnly = process.env.MEDIA_ONLY === '1';
-const handleOnly = process.env.HANDLE_ONLY === '1';
+const diagnosticsOnly = process.env.DIAGNOSTICS_ONLY === '1';
+const handleOnly = process.env.HANDLE_ONLY === '1' || diagnosticsOnly;
 const root = process.env.WLB_UNPACKED || new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const shots = process.env.SHOTS;
@@ -344,6 +345,14 @@ suite: try {
   assert.equal(await p.run("document.getElementById('nav').hidden"), true);
   assert.equal(await text('#account'), '正在连接 X…');
   await p.run("chrome.storage.local.remove('capture')");
+  if (diagnosticsOnly) {
+    await p.run(`(async()=>{
+      const state=(await import('./lib/relations.js')).emptyState();
+      state.users['1']={id:'1',handle:'private_user',name:'测试用户'};
+      state.notes['1']='private_note';
+      await chrome.storage.local.set({state_${ME}:state});
+    })()`);
+  }
   await click('#agree');
   if (handleOnly) {
     await p.until("!document.getElementById('scanFull').hidden && !document.getElementById('nav').hidden", '未识别账号时等待面板连接');
@@ -354,6 +363,77 @@ suite: try {
     assert.equal(calls.following + calls.fans, 0);
     assert.deepEqual(await p.run(`chrome.storage.local.get('scanJob_${ME}')`), {});
     step('缺少本人用户名，不显示数字 ID、不借用其他账号、不启动扫描');
+    if (diagnosticsOnly) {
+      const log = "chrome.storage.local.get('wlbDiagnostics').then(o=>JSON.stringify(o.wlbDiagnostics ?? null))";
+      const roster = `chrome.storage.local.get('state_${ME}').then(o=>o.state_${ME})`;
+      const consent = "chrome.storage.local.get('consent').then(o=>o.consent)";
+      const redacted = /100000000000000000[01]|someone_else|me_test|private_user|private_note|ct0=csrf/;
+      const displayed = "document.getElementById('diagPreview').value";
+      const openLog = async selector => {
+        await p.until(`document.querySelector('${selector}')?.checkVisibility()`, selector + ' 诊断入口可见', 6000);
+        await click(selector);
+        await p.until(`document.getElementById('diagDialog').open && ${displayed}.includes('AUTH_HANDLE_MISSING')`, '预览包含用户名识别错误', 6000);
+        assert.ok(await p.run("document.querySelector('textarea#diagPreview[readonly]')?.checkVisibility()"));
+        assert.doesNotMatch(await p.run(displayed), redacted);
+      };
+      await openLog('#diagMessage');
+      assert.match(await text('#diagPrivacy'), /脱敏/);
+      const preview = await p.run(displayed);
+      assert.match(preview, /个人资料入口=否/);
+      assert.match(preview, /登录 ID 可读=是/);
+      assert.match(preview, /初始资料=否/);
+      await p.shot('诊断日志-中文');
+      assert.ok(preview.includes(await p.run('chrome.runtime.getManifest().version')));
+      assert.match(await p.run(log), /AUTH_HANDLE_MISSING/);
+      assert.doesNotMatch(await p.run(log), redacted);
+      // 不改动系统剪贴板。用临时 Chrome 的专用下载目录读取真实落盘的 TXT。
+      await p.run("navigator.clipboard.writeText=async t=>{window.copied=t}");
+      const folder = tmp + '/diagnostics';
+      mkdirSync(folder);
+      await cdp('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: folder });
+      await click('#diagCopy');
+      await p.until("typeof window.copied==='string'", '复制诊断');
+      assert.equal(await p.run('window.copied'), preview);
+      await click('#diagSave');
+      const file = () => readdirSync(folder).find(n => /^wanglaibu-diagnostics-\d{4}-\d{2}-\d{2}\.txt$/.test(n));
+      for (const end = Date.now() + 6000; !file() && Date.now() < end;) await sleep(80);
+      assert.ok(file(), '下载诊断 TXT');
+      assert.equal(readFileSync(folder + '/' + file(), 'utf8'), preview);
+      step('错误旁可查看脱敏诊断，复制和保存的文本与预览逐字一致');
+      await click('#diagClose');
+      await p.until("!document.getElementById('diagDialog').open", '关闭诊断');
+      await tab('settings');
+      await p.run("const langSelect=document.getElementById('lang');langSelect.value='en';langSelect.dispatchEvent(new Event('change'))");
+      await p.until("document.documentElement.lang==='en-US'", '切换英文');
+      await options('about');
+      await openLog('#options-about #diagOpen');
+      assert.match(await text('#diagPrivacy'), /redacted/i);
+      assert.match(await text('#diagCopy'), /copy/i);
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 650, deviceScaleFactor: 1, mobile: false }, p.sessionId);
+      assert.ok(await p.run("document.querySelector('#diagDialog').scrollWidth <= document.querySelector('#diagDialog').clientWidth"));
+      await p.shot('诊断日志-英文窄屏');
+      const before = await p.run(roster);
+      const granted = await p.run(consent);
+      assert.ok(granted);
+      assert.equal(before.notes['1'], 'private_note');
+      await click('#diagClear');
+      await p.until("document.getElementById('diagClearDialog').open", '清空诊断需要二次确认');
+      assert.match(await p.run(log), /AUTH_HANDLE_MISSING/);
+      await click('#diagClearCancel');
+      assert.match(await p.run(displayed), /AUTH_HANDLE_MISSING/);
+      assert.match(await p.run(log), /AUTH_HANDLE_MISSING/);
+      await click('#diagClear');
+      await click('#diagClearConfirm');
+      await p.until("!document.getElementById('diagClearDialog').open && !document.getElementById('diagClear').disabled", '清空后刷新预览');
+      assert.equal(await p.run("document.getElementById('diagStatus').classList.contains('bad')"), false);
+      assert.doesNotMatch(await p.run(displayed), /AUTH_HANDLE_MISSING/);
+      assert.doesNotMatch(await p.run(log), /AUTH_HANDLE_MISSING/);
+      assert.deepEqual(await p.run(roster), before);
+      assert.equal(await p.run(consent), granted);
+      assert.deepEqual(errors, []);
+      step('英文设置页可导出诊断，取消保留记录，确认只清空日志，名册和授权不变');
+      break suite;
+    }
     viewerHandle = 'me_test';
     await x.run('location.reload()');
   }
@@ -386,6 +466,14 @@ suite: try {
     assert.equal(await groups(), '0,20,50,50');
     assert.equal(await x.run("location.pathname"), '/home');
     assert.deepEqual([...calls.create, ...calls.destroy], []);
+    if (handleOnly) {
+      const events = "chrome.storage.local.get('wlbDiagnostics').then(o => o.wlbDiagnostics || [])";
+      await p.until(events + ".then(list=>list.some(e=>e.code==='SCAN_COMPLETE' && e.mode==='full'))", '后台完整扫描写入脱敏诊断');
+      const logs = await p.run(events);
+      assert.ok(logs.some(e => e.code === 'SCAN_COMPLETE' && e.mode === 'quick'));
+      assert.ok(logs.some(e => e.code === 'SCAN_PROGRESS' && e.quality === 'off'));
+      assert.doesNotMatch(JSON.stringify(logs), /100000000000000000[01]|someone_else|me_test|private_user|private_note|ct0=csrf|x\.com|cursor|userIds/);
+    }
     assert.deepEqual(errors, []);
     step('后台完整扫描更新名册，原标签页未跳转');
     break suite;
