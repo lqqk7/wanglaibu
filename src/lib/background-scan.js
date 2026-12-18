@@ -208,7 +208,7 @@ async function run(job, control, cp) {
       const prior = users.size;
       let resume, r;
       if (prior || cp.terminal) {
-        const position = () => ask(tabId, { type: 'scanPosition', head: true, op: 'Followers', viewerId: id }, 15000);
+        const position = () => ask(tabId, { type: 'scanPosition', head: true, op: 'Followers', viewerId: id, handle }, 15000);
         let h = await position();
         // 先等原请求，避免超时后直接重发。在此期间不推进游标。
         if (h.pending && h.viewerId === id && !control.stop) h = await position();

@@ -61,7 +61,7 @@ Store updates go through review and may arrive a few days after a GitHub release
 
 ### 0.3.2 · Username detection and redacted diagnostics
 
-Wanglaibu recognizes your username from more types of profile data already loaded by X. Background tasks reuse a verified username only while the signed-in account ID matches. Reuse stops if profile data conflicts or you switch accounts. This change requires no additional permissions.
+Wanglaibu recognizes your username from more types of profile data already loaded by X. If the page provides none, it requests the signed-in account’s profile from X and uses it only when the account ID matches. If the username remains unavailable, it may retry after a delay, for a total of up to three requests per page while the same account stays signed in. Background tasks reuse a verified username only while the signed-in account ID matches. Reuse stops if profile data conflicts or you switch accounts. This change requires no additional permissions.
 
 If your username still isn’t recognized, open your own X profile and stay there until it loads, then try again. If the problem persists, you can include the redacted diagnostic log in your report.
 

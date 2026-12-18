@@ -11,8 +11,8 @@ const noModels = process.env.NO_MODELS === '1';
 const commentsOnly = noModels ? 'no-models' : process.env.COMMENTS_ONLY;
 const mediaOnly = process.env.MEDIA_ONLY === '1';
 const diagnosticsOnly = process.env.DIAGNOSTICS_ONLY === '1';
-// 1：后台页有本人 Viewer 响应；carry：后台页只提供登录 ID 和人数。
-const identityOnly = ['1', 'carry'].includes(process.env.IDENTITY_ONLY) && process.env.IDENTITY_ONLY;
+// 1：后台页有本人 Viewer 响应；carry：后台页只提供登录 ID 和人数；active：网页不发本人资料请求，扩展须主动查询 Viewer。
+const identityOnly = ['1', 'carry', 'active'].includes(process.env.IDENTITY_ONLY) && process.env.IDENTITY_ONLY;
 const handleOnly = process.env.HANDLE_ONLY === '1' || diagnosticsOnly || !!identityOnly;
 const root = process.env.WLB_UNPACKED || new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -47,7 +47,7 @@ const initial = () => {
   entities[ME] = { id_str: ME, screen_name: identityOnly ? undefined : viewerHandle, followers_count: [...people.values()].filter((p) => p.followsMe).length, friends_count: [...people.values()].filter((p) => p.iFollow).length };
   return `<script>window.__INITIAL_STATE__=${JSON.stringify({ entities: { users: { entities } } })};</script>`;
 };
-const main = `/* queryId:"QF",operationName:"Following" queryId:"QR",operationName:"Followers" queryId:"QB",operationName:"TweetResultsByRestIds",operationType:"query",metadata:{featureSwitches:["f_one","f_two"],fieldToggles:[]} */
+const main = `/* ${identityOnly === 'active' ? 'queryId:"QV",operationName:"Viewer",operationType:"query",metadata:{featureSwitches:["f_viewer"]} ' : ''}queryId:"QF",operationName:"Following" queryId:"QR",operationName:"Followers" queryId:"QB",operationName:"TweetResultsByRestIds",operationType:"query",metadata:{featureSwitches:["f_one","f_two"],fieldToggles:[]} */
 const get=(op,v)=>new Promise(r=>{const x=new XMLHttpRequest();x.open('GET','/i/api/graphql/Q/'+op+'?variables='+encodeURIComponent(JSON.stringify(v)));x.setRequestHeader('authorization','Bearer page');x.setRequestHeader('x-client-transaction-id','t');x.onload=()=>r(x.status===200?JSON.parse(x.responseText):null);x.send()});
 if(${identityOnly === '1'} && location.pathname!=='/home') get('Viewer',{});
 const tab=location.pathname.split('/')[2];
@@ -377,7 +377,13 @@ suite: try {
     })()`);
   }
   await click('#agree');
-  if (handleOnly) {
+  if (identityOnly === 'active') {
+    // 网页未提供任何本人资料来源，侧栏应在页面加载完后由扩展主动查询识别，且只查一次。
+    await p.until("document.getElementById('account')?.textContent.includes('@me_test')", '主动查询 Viewer 识别本人', 15000);
+    assert.equal(viewerResponses, 1);
+    assert.equal(calls.following + calls.fans, 0);
+    step('网页无本人资料来源时，扩展主动查询一次 Viewer 识别本人');
+  } else if (handleOnly) {
     await p.until("!document.getElementById('scanFull').hidden && !document.getElementById('nav').hidden", '未识别账号时等待面板连接');
     assert.match(await text('#account'), /未识别用户名/);
     assert.doesNotMatch(await text('#account'), /@/);
@@ -461,7 +467,9 @@ suite: try {
       step('英文设置页可导出诊断，取消保留记录，确认只清空日志，名册和授权不变');
       break suite;
     }
-    if (identityOnly) {
+    if (identityOnly === 'active') {
+      // 已在上方主动识别。
+    } else if (identityOnly) {
       // 页面加载完成后才返回本人资料，侧栏应自动重新识别。
       const self = await x.run(`get('UserByRestId', { userId: '${ME}' })`);
       assert.equal(self.data.user.result.rest_id, ME);
@@ -552,17 +560,18 @@ suite: try {
       const sensitive = /100000000000000000[01]|someone_else|me_test|private_name|private_user|private_note|ct0=csrf|x\.com|cursor|userIds/;
       assert.doesNotMatch(JSON.stringify(logs), sensitive);
       if (identityOnly) {
-        assert.equal(viewerResponses > 0, identityOnly === '1');
-        assert.ok(logs.some(e => e.code === 'AUTH_READY' && e.scope === 'panel' && e.source === 'byId' &&
-          e.nav === false && e.initial === false && e.profile === true), '记录侧栏按本人 ID 识别的来源');
-        const source = identityOnly === '1' ? 'viewer' : 'task';
+        assert.equal(viewerResponses > 0, identityOnly !== 'carry');
+        const panelSource = identityOnly === 'active' ? 'viewer' : 'byId';
+        assert.ok(logs.some(e => e.code === 'AUTH_READY' && e.scope === 'panel' && e.source === panelSource &&
+          e.nav === false && e.initial === false && e.profile === true), '记录侧栏识别本人的来源：' + panelSource);
+        const sources = identityOnly === '1' ? ['viewer'] : identityOnly === 'active' ? ['viewer', 'task'] : ['task'];
         for (const scope of ['filters', 'followers']) {
-          assert.ok(logs.some(e => e.code === 'AUTH_READY' && e.scope === scope && e.source === source),
-            '后台页识别来源不符：' + scope + ' / ' + source);
+          assert.ok(logs.some(e => e.code === 'AUTH_READY' && e.scope === scope && sources.includes(e.source)),
+            '后台页识别来源不符：' + scope + ' / ' + sources);
         }
         const report = await p.run("import('./lib/diagnostics.js').then(m=>m.diagnosticReport())");
         assert.doesNotMatch(report, sensitive);
-        step(viewerResponses ? '首页 UserByRestId 与后台 Viewer 识别本人，诊断已脱敏' : '仅首页返回本人资料，后台同账号续用已核实用户名，诊断已脱敏');
+        step(identityOnly === 'active' ? '主动查询 Viewer 识别本人，后台页识别通过，诊断已脱敏' : viewerResponses ? '首页 UserByRestId 与后台 Viewer 识别本人，诊断已脱敏' : '仅首页返回本人资料，后台同账号续用已核实用户名，诊断已脱敏');
       }
     }
     assert.deepEqual(errors, []);

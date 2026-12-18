@@ -16,7 +16,7 @@
 - **你浏览到的帖子（默认关闭）**：开启“在火”记录（包括主动开启足迹时）后保存，包括帖子文字、发布时间、公开互动数据、作者公开资料、所回复帖子的编号和看到的时间，以及你和谁在何时互相回复过。你在“在火”中点击“翻一遍”时，扩展会打开你填写的 X 列表页并向下滚动，由 X 页面自身加载帖子，读取完毕后回到原来的页面。
 - **值得读与灵感夹**。开启「在火」记录后，扩展随帖子保存来源类型、正文是否截断、引用和媒体标记，以及帖子里的展开链接。按账号保存主题、列表编号、时间范围、推荐反馈及你主动保存的题目、笔记、原帖与相关帖子编号、写作状态、时间和可选成稿链接。原帖的保留期不因收藏灵感而延长。笔记和题目中你保留的文字会一直保留至删除。可重置反馈、删除笔记或清空本机数据。
 - **足迹（默认关闭）**：按账号开启后，额外保存进入可视区域并停留的帖子编号、作者、正文摘录（最多 800 个字符）、媒体类型、浏览时间、阅读位置、收藏和稍后再回标记。扩展根据页面滚动后帖子的可见范围和停留时间判断阅读进度。仅在 X 页面工作。
-- **登录校验信息**：扩展使用 X 网页当前的登录状态和校验信息，向 x.com 读取名单或提交关注、取关请求。校验信息不会保存，也不会发送给其他方。扩展不读取你的密码和私信。
+- **登录校验信息**：扩展使用 X 网页当前的登录状态和校验信息，向 x.com 读取名单或提交关注、取关请求。页面未提供你的用户名时，扩展会向 x.com 查询当前登录账号的资料。若未能识别用户名，可在等待后重试。同一页面连续登录同一账号期间，最多主动查询 3 次。校验信息不会保存，也不会发送给其他方。扩展不读取你的密码和私信。
 
 **手动扫描。** 扩展会在扫描前打开临时 X 页面，读取通知设置中的「质量过滤」开关，不会修改设置。快速扫描只核对「正在关注」中的互关关系，开关开启或无法确认时会提示。完整扫描使用当前登录状态读取「正在关注」和粉丝名单，写入前再次检查开关。若开关开启或无法确认，完整扫描会暂停。粉丝页通过收起已读行或在同一专用标签内按游标重新加载来翻页，读到末页并核对去重后的粉丝数与 X 总数一致后才更新名册。
 
@@ -62,7 +62,7 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 
 ## 与谁共享
 
-扩展不会将你的 X 数据交给第三方。扩展与 X 的网站通信，以读取图片、名单、关注关系和每日数据、读取通知页回复所回复的帖子、读取 X 的公开网页脚本文件，以及提交你发起的关注或取关。X 如何处理这些请求，适用 X 自己的隐私政策。
+扩展不会将你的 X 数据交给第三方。扩展与 X 的网站通信，以读取图片、名单、关注关系和每日数据、在页面未显示用户名时读取本人账号资料、读取通知页回复所回复的帖子、读取 X 的公开网页脚本文件，以及提交你发起的关注或取关。X 如何处理这些请求，适用 X 自己的隐私政策。
 
 你可以将名单导出为 CSV 文件，也可以导出备份文件，用于换电脑或重装后恢复。备份包含名单、往来记录、粉丝总数、每日数据、备注、设置、分组、特别关注、留存样本、足迹（含关键词和阅读位置）以及已记录的帖子和回复，不包含登录校验信息。主题、列表、反馈和灵感夹默认不导出，需在备份时单独勾选。两种文件均未加密，由你自行保管。
 
@@ -111,7 +111,7 @@ Last updated December 18, 2026
 - **Your daily numbers**: posts, replies, views, views from verified users, new follows and unfollows for each day, and your qualified view total at each update. These are read from X's Analytics and creator pages and saved only after you select “Update”.
 - **What you enter**: groups, starred contacts, keywords, notes, skip list, batch limits, cooldown time, display language, the X Analytics translation switch, the Notifications reply context switch, the follow button switch, the Sleep mode unfollow threshold, and the X list ID you enter in the Hot tab.
 - **Posts you view (off by default)**: saved when Hot recording is enabled, including when you enable History. This includes post text, publication time, public engagement counts, the author's public profile, the ID of the post it replies to, when you saw the post, and IDs, authors, recipients and times of replies in both directions. When you select “Read list” in the Hot tab, the extension opens the X list you entered and scrolls it so that the X page loads its posts, then returns to your previous page.
-- **Sign-in verification data**: the extension uses the current X page's signed-in session and verification values to read lists from x.com and submit follow or unfollow requests. Verification values are not saved or sent to anyone else. The extension does not read your password or direct messages.
+- **Sign-in verification data**: the extension uses the current X page's signed-in session and verification values to read lists from x.com and submit follow or unfollow requests. If the page does not provide your username, the extension requests the signed-in account's profile from x.com. If the username remains unavailable, it may retry after a delay, for a total of up to three requests per page while the same account stays signed in. Verification values are not saved or sent to anyone else. The extension does not read your password or direct messages.
 
 **Picks and Ideas.** With Hot recording enabled, stored posts also include source types, truncation, quote and media flags and expanded links. Topics, list IDs, time ranges, feedback, saved titles, notes, source and related post IDs, writing status, timestamps and optional published links are stored per account. Saving an idea does not extend post retention. Text kept in a saved title or note remains until deleted. You can reset feedback, delete ideas or clear local data.
 
@@ -161,7 +161,7 @@ Data is used only to provide the features you see: showing follower changes and 
 
 ### Sharing
 
-The extension does not share your X data with third parties. It communicates with X's websites to read images, lists and daily numbers, read the posts that replies on the Notifications page answer, read X's public web script files, and submit follows or unfollows you request. X's own privacy policy applies to how X handles those requests.
+The extension does not share your X data with third parties. It communicates with X's websites to read images, lists and daily numbers, read your own account profile when the page does not show your username, read the posts that replies on the Notifications page answer, read X's public web script files, and submit follows or unfollows you request. X's own privacy policy applies to how X handles those requests.
 
 You can export lists as CSV files, and export a backup file to restore on another computer or after reinstalling. A backup contains your lists, connection history, follower counts, daily numbers, notes, settings, groups, stars, retention samples, browsing history (including keywords and reading positions), and any recorded posts and replies. It does not contain sign-in verification data. Topics, lists, feedback and Ideas are excluded unless you select the separate backup option. Neither file is encrypted, and you are responsible for keeping them safe.
 

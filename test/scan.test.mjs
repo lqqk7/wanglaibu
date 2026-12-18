@@ -29,7 +29,7 @@ function fixture(count, { hidden = false, fetch } = {}) {
     addEventListener: (type, f) => { if (type === 'message') receive = f; },
     postMessage: (msg) => messages.push(msg),
     scrollTo() {}, scrollBy() {},
-    fetch: async (url, options) => url === '/client-web/main.js' ? { text: async () => 'queryId:"QF",operationName:"Following"' } : fetch(url, options),
+    fetch: async (url, options) => url === '/client-web/main.js' ? { text: async () => 'queryId:"QV",operationName:"Viewer",metadata:{featureSwitches:["f1"]}};queryId:"QF",operationName:"Following"' } : fetch(url, options),
   };
   const send = (data) => receive({ source: window, data: { from: 'wanglaibu-content', reqId: 'scan', ...data } });
   const setTimeout = (f, ms) => { clock += ms; if (clock > 1e6) throw Error('扫描未在预期时间内结束'); f(); };
@@ -264,7 +264,7 @@ test('限流期间切走，回到前台后才重试一次，即使重置时间�
       if (msg.hidden && x.time() > 25000) x.document.hidden = false;
     };
     let clicks = 0;
-    x.document.querySelectorAll = () => [{ textContent: '重试', checkVisibility: () => true, getAttribute: () => null, closest: () => null, click() {
+    x.document.querySelectorAll = selector => !selector.includes('button') ? [] : [{ textContent: '重试', checkVisibility: () => true, getAttribute: () => null, closest: () => null, click() {
       assert.equal(x.document.hidden, false);
       assert.ok(x.time() >= 23000);
       clicks++;
@@ -333,7 +333,7 @@ test('按 Retry-After 和重置时间的较晚者续扫；HTTP 200 内的限流�
     x.load(userPage([user(1)], 'c|1'));
     x.load({ errors: [{ code: 88 }] }, 'c|1', status, '999', { 'x-rate-limit-reset': '21', 'retry-after': after });
     const at = [];
-    x.document.querySelectorAll = () => [retryControl('Retry', () => {
+    x.document.querySelectorAll = selector => !selector.includes('button') ? [] : [retryControl('Retry', () => {
       at.push(x.time());
       x.load(userPage([user(2)], '0|2'), 'c|1');
     })];
@@ -347,7 +347,7 @@ test('加载报错只有网页提示时，识别明确的重试按钮，避开�
   x.load(userPage([user(1)], 'c|1'));
   let retry = 0, wrong = 0;
   const bad = () => wrong++;
-  x.document.querySelectorAll = () => [
+  x.document.querySelectorAll = selector => !selector.includes('button') ? [] : [
     retryControl('重试', bad, { closest: () => ({}) }), retryControl('重试', bad, { hidden: true }),
     retryControl('重试', () => { retry++; x.load(userPage([user(2)], '0|2'), 'c|1'); }), retryControl('正在关注', bad),
   ];
@@ -366,7 +366,7 @@ test('同一页连续 503 只自动重试三次，手动成功后从这一页接
     error();
     const attempts = [];
     let manual = false;
-    x.document.querySelectorAll = () => manual ? [] : [retryControl('重试', () => { attempts.push(x.time()); error(); })];
+    x.document.querySelectorAll = selector => manual || !selector.includes('button') ? [] : [retryControl('重试', () => { attempts.push(x.time()); error(); })];
     const post = x.window.postMessage;
     x.window.postMessage = (m) => {
       post(m);
@@ -390,7 +390,7 @@ test('等待时停止或账号变化，不能点击重试或宣告完成', async
     x.load(userPage([user(1)], 'c|1'));
     x.load({}, 'c|1', 429);
     let clicked = false;
-    x.document.querySelectorAll = () => [retryControl('重试', () => { clicked = true; })];
+    x.document.querySelectorAll = selector => !selector.includes('button') ? [] : [retryControl('重试', () => { clicked = true; })];
     const post = x.window.postMessage;
     x.window.postMessage = (m) => {
       post(m);
@@ -427,7 +427,7 @@ test('429 无重置时间时逐次延长等待，恢复成功后下一页重新�
   x.load(userPage([user(1)], 'c|1'));
   const hits = [];
   x.load({}, 'c|1', 429);
-  x.document.querySelectorAll = () => [retryControl('重試', () => {
+  x.document.querySelectorAll = selector => !selector.includes('button') ? [] : [retryControl('重試', () => {
     hits.push(x.time());
     if (hits.length < 3) x.load({}, 'c|1', 429);
     else if (hits.length === 3) {
@@ -589,4 +589,179 @@ test('批量关系核对匹配后方可写一次，关系变化、响应不全�
     assert.equal((await write()).halt, true);
     assert.equal(writes, mode === 'match' ? 1 : 0);
   }
+});
+
+for (const timing of ['核验前', '核验中', '写入前']) {
+  test('迟到的 Viewer 在' + timing + '报告账号冲突，拒绝关系写入', async () => {
+    let checks = 0, writes = 0;
+    const x = fixture(1, { fetch: async (url, options) => {
+      if (options.method === 'POST') {
+        writes++;
+        return { ok: true, json: async () => ({ id_str: '123' }) };
+      }
+      checks++;
+      return { ok: true, json: async () => {
+        if (timing === '核验中') x.loadProfile(user(777), 'Viewer');
+        return { relationship: {
+          source: { id_str: '999', following: false, followed_by: true }, target: { id_str: '123' },
+        } };
+      } };
+    } });
+    const params = { id: '123', expected: { iFollow: false, followsMe: true } };
+    if (timing === '核验前') x.loadProfile(user(777), 'Viewer');
+    const check = await x.scan({ type: 'checkRelation', ...params });
+    if (timing === '写入前') x.loadProfile(user(777), 'Viewer');
+    const write = await x.scan({ type: 'relation', action: 'follow', ...params });
+    assert.equal(writes, 0);
+    assert.equal(checks, timing === '核验前' ? 0 : 1);
+    assert.equal(check.ok, timing === '写入前');
+    assert.equal(write.halt, true);
+  });
+}
+
+test('迟到的 Viewer 在解析「正在关注」末页时报告冲突，不提交名单和断点', async () => {
+  let reads = 0;
+  const x = fixture(1, { fetch: async () => ({ ok: true, json: async () => {
+    reads++;
+    x.loadProfile(user(777), 'Viewer');
+    return userPage([user(1)], '0|1');
+  } }) });
+  const result = await x.scan({ type: 'following', checkpoint: true, background: true });
+  assert.equal(reads, 1);
+  assert.ok(!result.ok || result.stopped);
+  assert.ok(!result.end && !result.users?.length);
+  assert.ok(!x.messages.some(m => m.type === 'checkpoint'));
+});
+
+test('迟到的 Viewer 在等待粉丝首页时报告冲突，拒绝使用该页续扫', async () => {
+  const x = fixture(2);
+  const position = x.scan({ type: 'scanPosition', op: 'Followers', head: true });
+  x.load(userPage([user(1), user(2)], '0|2'));
+  x.loadProfile(user(777), 'Viewer');
+  const result = await position;
+  assert.equal(result.ok, false);
+  assert.ok(!result.users?.length && !result.ids?.length && !result.terminal);
+  assert.equal((await x.scan({ type: 'scanPosition', cursor: '0|2', got: 2 })).ok, false);
+});
+
+test('被动来源都缺失时，页面加载完后主动查一次登录用户，按登录 ID 核验并只通知重连', async () => {
+  const calls = [];
+  let reply = { status: 200, body: () => ({ data: { viewer: { user_results: { result: user(999, { handle: 'Mine' }) } } } }) };
+  const x = fixture(4, { fetch: async (url, options) => {
+    calls.push({ url, options });
+    const r = reply;
+    return { status: r.status, headers: { get: k => r.headers?.[k] ?? null }, json: async () => r.body() };
+  } });
+  x.document.scripts = [];
+  const settle = () => new Promise(r => setImmediate(r));
+  assert.equal((await x.hello()).handle, null);
+  await settle();
+  assert.equal(calls.length, 0, '页面未加载完成时不主动请求');
+  x.document.readyState = 'complete';
+  assert.equal((await x.hello()).handle, null);
+  await settle();
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /^\/i\/api\/graphql\/QV\/Viewer\?/);
+  assert.deepEqual(JSON.parse(new URL(calls[0].url, 'https://x.com').searchParams.get('features')), { f1: true });
+  assert.equal(calls[0].options.credentials, 'include');
+  assert.equal(x.messages.filter(m => m.type === 'identityReady').length, 1);
+  const ready = await x.hello();
+  assert.equal(ready.handle, 'Mine');
+  assert.equal(ready.diagnostic.source, 'viewer');
+  await settle();
+  assert.equal(calls.length, 1, '识别成功后不再请求');
+});
+
+test('主动查询遇到限流退避、返回他人时停止，每个登录 ID 最多查 3 次', async () => {
+  const calls = [];
+  let reply = { status: 429, headers: { 'x-rate-limit-reset': '0' }, body: () => ({ errors: [{ code: 88 }] }) };
+  const x = fixture(4, { fetch: async (url) => {
+    calls.push(url);
+    const r = reply;
+    return { status: r.status, headers: { get: k => r.headers?.[k] ?? null }, json: async () => r.body() };
+  } });
+  x.document.scripts = [];
+  x.document.readyState = 'complete';
+  const settle = () => new Promise(r => setImmediate(r));
+  await x.hello(); await settle();
+  const limited = await x.hello(); await settle();
+  assert.equal(calls.length, 1, '限流后在退避期内不重复请求');
+  assert.equal(limited.diagnostic.viewer, 'rate');
+  assert.equal(limited.handle, null);
+
+  const y = fixture(4, { fetch: async (url) => {
+    calls.push(url);
+    return { status: 200, headers: { get: () => null }, json: async () => ({ data: { viewer: { user_results: { result: user(123, { handle: 'Other' }) } } } }) };
+  } });
+  y.document.scripts = [];
+  y.document.readyState = 'complete';
+  const before = calls.length;
+  await y.hello(); await settle();
+  const other = await y.hello(); await settle();
+  assert.equal(other.handle, null);
+  assert.equal(other.diagnostic.conflict, true);
+  assert.equal(calls.length, before + 1, '登录用户冲突后不再请求');
+});
+
+test('上一账号的 Viewer 请求在途时，新账号可以立即识别，旧回包不污染新会话', async () => {
+  let release, calls = 0;
+  const x = fixture(1, { fetch: async () => {
+    const first = ++calls === 1;
+    if (first) await new Promise(resolve => { release = resolve; });
+    const person = first ? user(999, { handle: 'Old' }) : user(888, { handle: 'Current' });
+    return { status: 200, json: async () => ({ data: { viewer: { user_results: { result: person } } } }) };
+  } });
+  x.document.scripts = [];
+  x.document.readyState = 'complete';
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await x.hello();
+  await settle();
+  assert.equal(calls, 1);
+  x.document.cookie = 'twid=u%3D888';
+  await x.hello();
+  await settle();
+  assert.equal(calls, 2);
+  assert.equal((await x.hello()).handle, 'Current');
+  release();
+  await settle();
+  const hi = await x.hello();
+  assert.equal(hi.handle, 'Current');
+  assert.equal(hi.diagnostic.viewer, 'found');
+  assert.ok(!hi.diagnostic.conflict);
+});
+
+test('核验成功后即使冲突已消失，也必须重新核验才能写入', async () => {
+  let writes = 0;
+  const x = fixture(1, { fetch: async (url, options) => {
+    if (options.method === 'POST') {
+      writes++;
+      return { ok: true, json: async () => ({ id_str: '123' }) };
+    }
+    return { ok: true, json: async () => ({ relationship: {
+      source: { id_str: '999', following: false, followed_by: true }, target: { id_str: '123' },
+    } }) };
+  } });
+  const params = { id: '123', expected: { iFollow: false, followsMe: true } };
+  assert.ok((await x.scan({ type: 'checkRelation', ...params })).ok);
+  x.loadProfile(user(777), 'Viewer');
+  x.loadProfile(user(999), 'Viewer');
+  assert.ok((await x.scan({ type: 'relation', action: 'follow', ...params })).halt);
+  assert.equal(writes, 0);
+  assert.ok((await x.scan({ type: 'checkRelation', ...params })).ok);
+  assert.ok((await x.scan({ type: 'relation', action: 'follow', ...params })).ok);
+  assert.equal(writes, 1);
+});
+
+test('后台已核验的用户名与迟到的本人资料不一致，禁止继续扫描和关系操作', async () => {
+  let requests = 0;
+  const x = fixture(1, { fetch: async () => { requests++; return null; } });
+  x.load(userPage([user(1)], '0|1'));
+  x.loadProfile(user(999, { handle: 'Current' }), 'Viewer');
+  const task = { handle: 'Previous', id: '123', expected: { iFollow: false, followsMe: true } };
+  for (const type of ['checkRelation', 'relation', 'following', 'scanPosition']) {
+    const result = await x.scan({ type, ...task, action: 'follow', head: true });
+    assert.equal(result.ok, false, type);
+  }
+  assert.equal(requests, 0);
+  assert.equal((await x.scan({ type: 'scanPosition', handle: 'current', head: true })).ok, true);
 });

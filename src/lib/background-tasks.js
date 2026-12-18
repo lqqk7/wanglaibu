@@ -196,7 +196,7 @@ export function installBackgroundTasks({ startScan, stopScan }) {
       }
       await page(job);
       const expected = { iFollow: job.action === 'unfollow', followsMe: ['fan', 'mutual'].includes(groupFor(job)) };
-      const check = await ask(job.tabId, { type: 'checkRelation', viewerId: id, id: uid, expected }, 15000);
+      const check = await ask(job.tabId, { type: 'checkRelation', viewerId: id, handle: job.handle, id: uid, expected }, 15000);
       await authorized(job);
       if (!check?.ok && !check?.skipped) fail('failed');
       if (check.skipped || !await eligible(job, await read(account), uid)) {
@@ -213,7 +213,7 @@ export function installBackgroundTasks({ startScan, stopScan }) {
       if (reserved.resetAt) return wait(job, 'quota', reserved.resetAt);
       if (!reserved.ok) fail('account');
       await authorized(job);
-      const result = await ask(job.tabId, { type: 'relation', action: job.action, viewerId: id, id: uid, expected }, 20000);
+      const result = await ask(job.tabId, { type: 'relation', action: job.action, viewerId: id, handle: job.handle, id: uid, expected }, 20000);
       if (!result || result.lost || (!result.ok && !result.skipped && result.halt == null)) fail('uncertain');
       const data = await store.get([account, 'consent', key(id)]);
       if (!data.consent || data[key(id)]?.taskId !== job.taskId) fail('consent');

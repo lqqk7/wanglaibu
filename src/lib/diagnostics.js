@@ -44,7 +44,7 @@ const labels = {
   TASK_COMPLETE: ['任务结束', 'Task finished'],
   PANEL_ERROR: ['侧栏显示错误提示', 'Side panel reported an error'],
 };
-const profileStates = ['unseen', 'httpError', 'rate', 'unreadable', 'noUser', 'invalidId', 'mismatch', 'other', 'invalidName', 'noName', 'found'];
+const profileStates = ['unseen', 'httpError', 'rate', 'unreadable', 'noUser', 'invalidId', 'mismatch', 'other', 'invalidName', 'noName', 'noQuery', 'found'];
 const enums = {
   scope: ['panel', 'filters', 'followers', 'verify', 'actions'],
   source: ['none', 'nav', 'initial', 'byName', 'byId', 'viewer', 'task'],
@@ -208,7 +208,7 @@ const zhValues = {
   none: '无', nav: '个人资料入口', initial: '初始资料', byName: '按用户名查询', byId: '按 ID 查询',
   viewer: '登录用户查询', task: '同账号任务已核验的用户名', absent: '无初始数据', unseen: '尚未收到',
   unsafeId: '数字 ID 精度不足', httpError: '请求失败', unreadable: '解析失败', noUser: '缺少用户资料', invalidId: '缺少或无效 ID',
-  other: '非本人', invalidName: '用户名格式异常', noName: '缺少用户名', found: '已匹配',
+  other: '非本人', noQuery: '找不到查询接口', invalidName: '用户名格式异常', noName: '缺少用户名', found: '已匹配',
   quick: '快速', full: '完整', incremental: '增量', idle: '挂机', batch: '批量',
   Following: '正在关注', Followers: '粉丝', follow: '关注', unfollow: '取关', checkRelation: '关系核验',
   narrow: '窄屏', wide: '宽屏', match: '一致', mismatch: '不符', partial: '部分核对',

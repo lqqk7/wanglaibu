@@ -13,6 +13,12 @@
   let seed = null;
   let profile = null, initial = null, identityOwner = null, awaitingProfile = false;
   let probes = {}, viewerConflict = false;
+  let selfProbe = null, checked = null, identityRevision = 0;
+  // 账号冲突后，即使又切回原账号，也不能复用先前的核验或仍在等待的结果。
+  function invalidateIdentity() {
+    checked = null;
+    identityRevision++;
+  }
   const validName = name => typeof name === 'string' && /^[a-z0-9_]{1,15}$/i.test(name);
   const countsFor = (id) => profile?.id === id ? profile.counts : null;
   // 先读网页变量，页面清理后再读内联数据。明确的账号冲突不能用旧缓存覆盖。
@@ -72,7 +78,10 @@
     if (typeof raw.rest_id !== 'string' || !/^\d{1,25}$/.test(raw.rest_id)) { probes[source] = 'invalidId'; return; }
     const mismatch = [raw.id_str, raw.legacy?.id_str].some(other => other != null && other !== raw.rest_id);
     // 登录用户查询只应返回本人。其他资料查询可能来自浏览别人主页，不可据此判断切号。
-    if (op === 'Viewer' && (mismatch || raw.rest_id !== id)) viewerConflict = true;
+    if (op === 'Viewer' && (mismatch || raw.rest_id !== id)) {
+      viewerConflict = true;
+      invalidateIdentity();
+    }
     if (mismatch) {
       probes[source] = 'mismatch';
       return;
@@ -127,6 +136,8 @@
     catch { /* 无法识别的登录状态 */ }
     if (identityOwner !== id) {
       identityOwner = id;
+      invalidateIdentity();
+      selfProbe = { tries: 0, until: 0, busy: false };
       profile = initial = registration = null;
       probes = {};
       viewerConflict = false;
@@ -296,7 +307,14 @@
         /^#wlb-[0-9a-f-]{36}$/.test(location.hash) && validName(job.handle)) handle = job.handle;
     return !!handle && location.pathname.toLowerCase() === '/' + handle.toLowerCase() + '/followers';
   };
-  const live = (me) => !me.stop && agreed && viewerId() === me.owner && (!me.path || location.pathname === me.path) &&
+  function sameViewer(id, expectedHandle) {
+    if (!agreed || !id || viewerId() !== id || viewerConflict) return false;
+    const info = {};
+    const name = viewerHandle(id, info);
+    return !info.conflict && (!expectedHandle || !name || name.toLowerCase() === expectedHandle.toLowerCase());
+  }
+  const live = (me) => !me.stop && agreed && viewerId() === me.owner && me.revision === identityRevision &&
+    (!me.path || location.pathname === me.path) &&
     (!me.compact || ownFollowers());
   async function queryInfo(op, signal) {
     for (const s of document.querySelectorAll('script[src*="client-web"]')) {
@@ -305,6 +323,35 @@
       if (q) return q;
     }
     return null;
+  }
+
+  // 被动来源都缺失时，页面加载完后主动查询登录用户资料。结果仍交给 readProfile 按登录 ID 核验。
+  // 每个登录 ID 最多查 3 次，失败或限流后退避，避免反复请求。
+  let selfQuery = null;
+  async function probeSelf(id) {
+    const probe = selfProbe;
+    if (!agreed || !id || probe.busy || probe.tries >= 3 || Date.now() < probe.until ||
+        profile?.id === id || viewerConflict) return;
+    probe.busy = true;
+    probe.tries++;
+    let wait = 60000 * 2 ** (probe.tries - 1);
+    try {
+      selfQuery ||= await queryInfo('Viewer');
+      if (viewerId() !== id || selfProbe !== probe || !agreed) return;
+      if (!selfQuery) { probes.viewer = 'noQuery'; return; }
+      const features = Object.fromEntries(selfQuery.features.map((k) => [k, true]));
+      const res = await rawFetch(`/i/api/graphql/${selfQuery.id}/Viewer?variables=${encodeURIComponent(JSON.stringify({ withCommunitiesMemberships: true }))}&features=${encodeURIComponent(JSON.stringify(features))}`,
+        { credentials: 'include', headers: headers() }).catch(() => null);
+      if (viewerId() !== id || selfProbe !== probe || !agreed) return;
+      if (!res) { probes.viewer = 'httpError'; return; }
+      const json = await res.json().catch(() => null);
+      if (viewerId() !== id || selfProbe !== probe || !agreed) return;
+      if (res.status === 429 || rateError(json)) wait = Math.max(wait, resetAt((k) => res.headers.get(k)) - Date.now());
+      readProfile('Viewer', res.status, () => json);
+    } finally {
+      probe.until = Date.now() + wait;
+      probe.busy = false;
+    }
   }
 
   // ---------- 回复上下文 ----------
@@ -618,8 +665,8 @@
     if (job) return { ok: false, error: '已经有一个扫描在跑', users: [] };
     const owner = viewerId();
     const changed = { ok: false, error: 'X 登录账号变了，请重新扫描', users: [] };
-    if (!owner || (d.viewerId && owner !== d.viewerId)) return changed;
-    const me = (job = { reqId: d.reqId, stop: false, owner, checkpoint: !!d.checkpoint, abort: new AbortController() });
+    if ((d.viewerId && owner !== d.viewerId) || !sameViewer(owner, d.handle)) return changed;
+    const me = (job = { reqId: d.reqId, stop: false, owner, revision: identityRevision, checkpoint: !!d.checkpoint, abort: new AbortController() });
     try {
       if (d.type === 'feed') return await scrollFeed(me, Math.min(30, d.screens || 15), d.hours || 168);
       if (d.type === 'following') me.background = me.checkpoint && d.background === true;
@@ -630,7 +677,7 @@
         me.background = d.background === true;
       }
       const r = d.type === 'following' ? await readFollowing(me, d.resume) : await scrollList(me, d.op === 'Following' ? 'Following' : 'Followers', d.known, d.resume);
-      if (!agreed || owner !== viewerId()) return changed;
+      if (!sameViewer(owner, d.handle) || me.revision !== identityRevision) return changed;
       if (me.path && (me.path !== location.pathname || (me.compact && !ownFollowers()))) return { ok: false, error: '名单页已切换，请重新扫描' };
       return r;
     } finally {
@@ -656,17 +703,17 @@
   }
 
   // 批量操作把核验与写入拆成两个指令，等待核验时用户仍可取消。仅保留一次短时有效的核验结果。
-  let checked = null;
   async function checkRelation(d) {
     checked = null;
     const halt = { ok: false, halt: true };
-    if (!d.viewerId || viewerId() !== d.viewerId || !/^\d{1,25}$/.test(d.id) || !d.expected) return halt;
+    if (!sameViewer(d.viewerId, d.handle) || !/^\d{1,25}$/.test(d.id) || !d.expected) return halt;
+    const revision = identityRevision;
     const res = await rawFetch(`/i/api/1.1/friendships/show.json?source_id=${d.viewerId}&target_id=${d.id}`, {
       credentials: 'include', headers: headers(), cache: 'no-store',
     }).catch(() => null);
     reportHttp(d.reqId, 'checkRelation', res?.status, res?.status === 429);
     const json = await res?.json().catch(() => null);
-    if (!agreed || viewerId() !== d.viewerId) return halt;
+    if (!sameViewer(d.viewerId, d.handle) || revision !== identityRevision) return halt;
     const { source, target } = json?.relationship || {};
     if (!res?.ok || source?.id_str !== d.viewerId || target?.id_str !== d.id ||
         typeof source.following !== 'boolean' || typeof source.followed_by !== 'boolean') return halt;
@@ -677,7 +724,10 @@
   }
 
   async function relation(d) {
-    if (viewerId() !== d.viewerId) return { ok: false, halt: true, error: 'X 登录账号变了，请重新扫描' };
+    if (!sameViewer(d.viewerId, d.handle)) {
+      checked = null;
+      return { ok: false, halt: true, error: 'X 登录账号变了，请重新扫描' };
+    }
     if (d.expected) {
       const verified = checked;
       checked = null;
@@ -706,6 +756,7 @@
       const diagnostic = { layout: window.innerWidth < 768 ? 'narrow' : 'wide', loaded: document.readyState === 'complete' };
       const handle = viewerHandle(id, diagnostic);
       awaitingProfile = !!id && !handle;
+      if (awaitingProfile && diagnostic.loaded && !diagnostic.conflict) probeSelf(id).catch(() => {});
       return { ok: true, createdAt: registration?.id === id ? registration.createdAt : null, viewerId: id,
         handle, diagnostic, counts: countsFor(id) };
     },
@@ -713,10 +764,11 @@
       if (job?.stop) await waitFor(() => !job || null, 1200);
       const op = d.op === 'Following' ? 'Following' : 'Followers';
       const m = meta[op];
+      const owner = viewerId(), revision = identityRevision;
+      if ((d.viewerId && d.viewerId !== owner) || !sameViewer(owner, d.handle)) return { ok: false, viewerId: null };
       if (d.head) {
-        await waitFor(() => m.version || m.error || m.problem || null, 10000);
-        const owner = viewerId();
-        if (!owner || (m.owner && m.owner !== owner) || (d.viewerId && d.viewerId !== owner)) return { ok: false, viewerId: owner };
+        await waitFor(() => m.version || m.error || m.problem || viewerConflict || null, 10000);
+        if (!sameViewer(owner, d.handle) || revision !== identityRevision || (m.owner && m.owner !== owner)) return { ok: false, viewerId: null };
         const pending = !m.version && !m.error && !m.problem;
         if (m.httpStatus != null) reportHttp(d.reqId, op, m.httpStatus, m.problem === 'rate');
         return { ok: !pending && !job && !m.error && !m.problem && !!m.cursor && m.owner === viewerId(), pending, viewerId: viewerId(),
@@ -746,7 +798,7 @@
       agreed = !!d.agreed;
       if (agreed && d.seed && /^#wlb-[0-9a-f-]{36}$/.test(location.hash) && location.pathname.endsWith('/followers') &&
           d.seed.url === location.href && typeof d.seed.cursor === 'string' && d.seed.cursor.length <= 2048) seed = d.seed;
-      if (!agreed) { seed = null; checked = null; probes = {}; viewerConflict = awaitingProfile = false; identityOwner = null; }
+      if (!agreed) { seed = null; invalidateIdentity(); probes = {}; viewerConflict = awaitingProfile = false; identityOwner = selfProbe = null; }
       capture = agreed && !!d.capture;
       ctxOn = agreed && !!d.ctx;
       relOn = agreed && !!d.follow;
