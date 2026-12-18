@@ -53,10 +53,11 @@ function fixture(count, { hidden = false, fetch } = {}) {
     await send({ type: 'hello' });
     return messages.findLast(m => m.type === 'done').result;
   }
-  function loadProfile(person) {
+  function loadProfile(person, op = 'UserByScreenName', status = 200, body) {
     const x = new XHR();
-    x.open('GET', '/i/api/graphql/Q/UserByScreenName');
-    Object.assign(x, { status: 200, responseType: 'json', response: { data: { user: { result: person } } } });
+    x.open('GET', '/i/api/graphql/Q/' + op);
+    const data = op === 'Viewer' ? { viewer: { user_results: { result: person } } } : { user: { result: person } };
+    Object.assign(x, { status, responseType: 'json', response: body ?? { data } });
     x.loaded();
   }
   return { window, document, location, messages, load, scan, send, hello, loadProfile, time: () => clock };
@@ -73,6 +74,81 @@ test('无导航时用本人的 X 页面资料，忽略其他主页，切号后�
   assert.equal((await x.hello()).handle, null);
   x.document.cookie = 'twid=%invalid';
   assert.equal((await x.hello()).viewerId, null);
+});
+
+test('用户名迟到时只通知重连，不把用户名或 ID 放入通知。切换账号或撤销同意后清除识别结果', async () => {
+  const x = fixture(4);
+  x.document.scripts = [];
+  x.document.readyState = 'complete';
+  const id = '1000000000000000001', other = '1000000000000000000';
+  x.document.cookie = 'twid=u%3D' + id;
+  const notices = () => x.messages.filter(m => m.type === 'identityReady');
+  x.loadProfile(user(other, { handle: 'Other' }), 'UserByRestId');
+  const first = await x.hello();
+  assert.equal(first.handle, null);
+  assert.equal(first.diagnostic.byId, 'other');
+  assert.equal(first.diagnostic.loaded, true);
+  assert.equal(first.diagnostic.initState, 'absent');
+  x.loadProfile(user(id, { handle: 'Mine', followers: 11 }), 'UserByRestId');
+  x.loadProfile({ rest_id: id, legacy: { screen_name: 'Mine' } }, 'Viewer');
+  assert.equal(notices().length, 1);
+  assert.deepEqual(Object.keys(notices()[0]).sort(), ['from', 'type']);
+  const ready = await x.hello();
+  assert.equal(ready.handle, 'Mine');
+  assert.equal(ready.counts.followers, 11);
+  assert.equal(ready.diagnostic.source, 'viewer');
+  x.document.cookie = 'twid=u%3D' + other;
+  assert.equal((await x.hello()).handle, null);
+  x.document.cookie = 'twid=u%3D' + id;
+  assert.equal((await x.hello()).diagnostic.byId, 'unseen');
+  x.loadProfile(user(id, { handle: 'Mine' }), 'Viewer');
+  x.send({ type: 'allow', agreed: false });
+  x.loadProfile(user(id, { handle: 'Mine' }), 'Viewer');
+  x.send({ type: 'allow', agreed: true });
+  assert.equal((await x.hello()).handle, null);
+});
+
+test('资料缺失、限流、格式异常可区分。登录用户冲突时拒绝导航和缓存，直到本人资料重新核实', async () => {
+  const x = fixture(4);
+  for (const [person, status, expected, body] of [
+    [null, 503, 'httpError'], [null, 429, 'rate'], [null, 200, 'rate', { errors: [{ code: 88 }] }],
+    [null, 200, 'unreadable', 'broken'], [null, 200, 'noUser'], [{ rest_id: 999 }, 200, 'invalidId'],
+    [{ rest_id: '999' }, 200, 'noName'], [user(999, { handle: '@bad' }), 200, 'invalidName'],
+    [{ ...user(999), id_str: '123' }, 200, 'mismatch'],
+  ]) {
+    x.loadProfile(person, 'UserByRestId', status, body);
+    const hi = await x.hello();
+    assert.equal(hi.handle, null);
+    assert.equal(hi.diagnostic.byId, expected);
+  }
+  x.document.querySelectorAll = () => [new URL('https://x.com/Mine')];
+  x.loadProfile(user(999, { handle: 'Mine' }), 'UserByRestId');
+  x.loadProfile(user(123), 'Viewer');
+  assert.equal((await x.hello()).diagnostic.conflict, true);
+  x.loadProfile(null, 'Viewer', 503);
+  assert.equal((await x.hello()).handle, null);
+  x.loadProfile({ __typename: 'UserWithVisibilityResults', user: user(999, { handle: 'Mine' }) }, 'Viewer');
+  assert.equal((await x.hello()).handle, 'Mine');
+  x.window.__INITIAL_STATE__ = { session: { user_id_str: '123' } };
+  assert.equal((await x.hello()).handle, null);
+});
+
+test('网页通过 fetch 获取 Viewer 时保留页面响应，按登录 ID 读取本人，忽略其他用户资料', async () => {
+  let raw = user(123, { handle: 'Other' });
+  const response = { status: 200, clone: () => ({ json: async () => ({ data: { viewer: { user: { result: raw } } } }) }) };
+  const x = fixture(4, { fetch: async () => response });
+  const load = async () => {
+    assert.equal(await x.window.fetch('/i/api/graphql/Q/Viewer'), response);
+    await new Promise(resolve => setImmediate(resolve));
+    return x.hello();
+  };
+  assert.equal((await load()).handle, null);
+  raw = user(999, { handle: 'Mine' });
+  const me = await load();
+  assert.equal(me.handle, 'Mine');
+  assert.equal(me.diagnostic.source, 'viewer');
+  x.loadProfile(user(432, { handle: 'Other' }), 'UserByRestId');
+  assert.equal((await x.hello()).handle, 'Mine');
 });
 
 test('个人资料入口与本人数据必须一致，不将其他页面或外站链接当作用户名', async () => {

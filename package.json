@@ -1,12 +1,14 @@
 {
   "name": "wanglaibu",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "e2e": "node test/e2e.mjs",
+    "e2e:identity": "IDENTITY_ONLY=1 node test/e2e.mjs && IDENTITY_ONLY=carry node test/e2e.mjs",
+    "e2e:identity:resume": "IDENTITY_ONLY=carry CHECKPOINT_ONLY=1 node test/e2e.mjs && IDENTITY_ONLY=carry RESTART_ONLY=1 node test/e2e.mjs",
     "pack": "node tools/pack.mjs",
-    "e2e:release": "DIAGNOSTICS_ONLY=1 node test/e2e.mjs && HANDLE_ONLY=1 node test/e2e.mjs && FULL_ONLY=1 node test/e2e.mjs && QUICK_ONLY=1 node test/e2e.mjs && LABELS_ONLY=1 node test/e2e.mjs && TAGS_ONLY=1 node test/e2e.mjs && MEDIA_ONLY=1 node test/e2e.mjs && NO_MODELS=1 node test/e2e.mjs"
+    "e2e:release": "npm run e2e:identity && DIAGNOSTICS_ONLY=1 node test/e2e.mjs && HANDLE_ONLY=1 node test/e2e.mjs && FULL_ONLY=1 node test/e2e.mjs && QUICK_ONLY=1 node test/e2e.mjs && LABELS_ONLY=1 node test/e2e.mjs && TAGS_ONLY=1 node test/e2e.mjs && MEDIA_ONLY=1 node test/e2e.mjs && NO_MODELS=1 node test/e2e.mjs"
   }
 }

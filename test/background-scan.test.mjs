@@ -190,11 +190,27 @@ test('质量过滤开启、未知或返回另一账号时，不读取名单，�
   }
 });
 
+test('同账号任务仅在文档加载完成且身份无冲突时可沿用用户名，其他情形不读名单', async () => {
+  const diagnostic = { loaded: true, nav: false, initial: false, profile: false, source: 'none' };
+  for (const [viewerId, extra, phase] of [
+    ['42', { conflict: true }, 'account'], ['43', {}, 'account'], ['42', { loaded: false }, 'page'],
+    ['42', { nav: true }, 'page'], ['42', { initState: 'mismatch' }, 'page'], [null, {}, 'page'],
+  ]) {
+    const f = fixture();
+    f.viewer = { viewerId, handle: null, diagnostic: { ...diagnostic, ...extra } };
+    assert.equal(await f.send(), true);
+    assert.equal(f.data[job].phase, phase);
+    assert.equal(f.messages.some(m => m.type !== 'hello'), false);
+    assert.equal(f.commits.length + f.records.size + f.tabs.size, 0);
+  }
+});
+
 test('质量过滤返回关闭后再次核对文档、ID 和用户名，发生变化不读取名单', async () => {
   for (const [change, phase] of [
     [(f, tab) => { tab.reloads = 1; }, 'unknown'],
     [f => { f.viewer = { ...owner, viewerId: '43' }; }, 'account'],
     [f => { f.viewer = { ...owner, handle: 'another' }; }, 'account'],
+    [f => { f.viewer = { ...owner, handle: null, diagnostic: { conflict: true } }; }, 'account'],
   ]) {
     const f = fixture();
     f.quality = tab => { change(f, tab); return off; };

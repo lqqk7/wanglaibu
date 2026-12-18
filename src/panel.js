@@ -83,7 +83,7 @@ function say(text, bad = false) {
 }
 
 // ---------- 连接 X 标签页 ----------
-const missingHandle = '未识别到当前账号的用户名。请在 X 打开自己的个人主页，再重试。';
+const missingHandle = '未识别到当前账号的用户名。请在 X 打开自己的个人主页，等资料加载后重试。仍未识别时，请导出诊断日志。';
 async function findTab() {
   const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (active?.url?.startsWith('https://x.com/')) return active;
@@ -1825,6 +1825,11 @@ store.onChanged.addListener((c) => {
 
 // X 站内切换个人主页时不会重新加载标签页。
 chrome.runtime.onMessage.addListener((msg, sender) => {
+  // 资料晚于页面加载完成时主动重连，仍从当前 X 页面重新核验，不信任通知中的身份信息。
+  if (msg?.type === 'identityReady' && sender.origin === 'https://x.com' && agreed && !busy && !me?.handle) {
+    connect();
+    return;
+  }
   if (busy || sender.origin !== 'https://x.com' || msg?.type !== 'registration' || !agreed || !me || me.viewerId !== msg.id || state.joined) return;
   if (!Number.isSafeInteger(msg.createdAt) || msg.createdAt < Date.UTC(2006, 0) || msg.createdAt > Date.now()) return;
   state.joined = msg.createdAt;

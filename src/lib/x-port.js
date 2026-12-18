@@ -1,4 +1,20 @@
-import { recordDiagnostic } from './diagnostics.js';
+import { recordConnection, recordDiagnostic } from './diagnostics.js';
+
+// 只用于已检查归属的任务页。页面加载完也缺用户名时，必须再次匹配同一登录 ID，不能覆盖页面给出的身份或冲突。
+export function taskIdentity(hi, job, scope, attempt = 1) {
+  const d = hi?.diagnostic;
+  if (hi?.ok && hi.documentId && typeof hi.viewerId === 'string' && /^\d{1,25}$/.test(hi.viewerId) &&
+      hi.viewerId === job.viewerId && hi.handle === null && d?.loaded === true && d.source === 'none' &&
+      d.nav === false && d.initial === false && d.profile === false && !d.conflict &&
+      !['mismatch', 'invalidName'].includes(d.initState) && !['other', 'mismatch', 'invalidName'].includes(d.viewer) &&
+      typeof job.handle === 'string' && /^[a-z0-9_]{1,15}$/i.test(job.handle)) {
+    hi = { ...hi, handle: job.handle, diagnostic: { ...d, source: 'task' } };
+  }
+  if ((d && (attempt === 1 || hi.handle || d.conflict)) || (attempt === 24 && !hi?.handle)) {
+    recordConnection(hi, true, scope, attempt);
+  }
+  return hi;
+}
 
 export function call(tabId, msg, { onProgress, onCheckpoint, timeout } = {}) {
   let port, cancel;

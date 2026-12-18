@@ -1,6 +1,6 @@
-import { recordDiagnostic, recordConnection } from './diagnostics.js';
+import { recordDiagnostic } from './diagnostics.js';
 // 快扫和完整扫描由 MV3 后台持有。侧栏只订阅状态，名单和游标留在同一笔 IndexedDB 事务内。
-import { ask, call } from './x-port.js';
+import { ask, call, taskIdentity } from './x-port.js';
 import { saveCheckpoint, loadCheckpoint, clearCheckpoint } from './scan-checkpoint.js';
 import { alignHead, finishScan } from './scan-merge.js';
 import { emptyState, scanWait, applyFollowing } from './relations.js';
@@ -78,11 +78,13 @@ async function run(job, control, cp) {
       check();
       const current = await chrome.tabs.get(tab.id);
       if ((current.pendingUrl || current.url) !== url) fail('page');
-      const hi = await ask(tab.id, { type: 'hello' }, 1500);
-      if (n === 23 && (!hi?.ok || !hi.handle)) recordConnection(hi);
-      if (!hi?.ok || !hi.viewerId || !hi.handle || (reuse && hi.documentId === previousDocument)) continue;
+      const reply = await ask(tab.id, { type: 'hello' }, 1500);
+      if (reuse && reply?.documentId === previousDocument) continue;
+      const hi = taskIdentity(reply, job, base === settings ? 'filters' : 'followers', n + 1);
+      if (hi?.ok && (hi.diagnostic?.conflict || (hi.viewerId && hi.viewerId !== id))) fail('account');
+      if (!hi?.ok || !hi.viewerId || !hi.handle) continue;
       previousDocument = hi.documentId;
-      if (hi.viewerId !== id || hi.handle.toLowerCase() !== handle.toLowerCase()) fail('account');
+      if (hi.handle.toLowerCase() !== handle.toLowerCase()) fail('account');
       return tab.id;
     }
     fail('page');
@@ -98,7 +100,7 @@ async function run(job, control, cp) {
     if (!result?.ok || result.handle !== handle.toLowerCase() || typeof result.enabled !== 'boolean') fail('unknown');
     if (result.enabled) fail('filter');
     // 设置页不一定显示个人资料链接。接受“关闭”前，再核对同一文档的登录账号和用户名。
-    const hi = await ask(tabId, { type: 'hello' }, 1500);
+    const hi = taskIdentity(await ask(tabId, { type: 'hello' }, 1500), job, 'verify');
     check();
     if (!hi?.ok || !hi.documentId || hi.documentId !== previousDocument) fail('unknown');
     if (hi.viewerId !== id || hi.handle?.toLowerCase() !== handle.toLowerCase()) fail('account');
@@ -136,7 +138,7 @@ async function run(job, control, cp) {
         await update({ op, got: meta.got, total: meta.total, waitUntil: meta.waitUntil });
       }).catch(() => { failed = true; control.cancel?.(); });
     };
-    const req = call(tabId, { type: direct ? 'following' : 'scroll', op, viewerId: id,
+    const req = call(tabId, { type: direct ? 'following' : 'scroll', op, viewerId: id, handle,
       checkpoint: true, compact: !direct, background: !job.focus, resume }, { onCheckpoint, timeout: job.focus && !direct ? 45000 : 25000 });
     control.cancel = req.stop;
     const r = await req.done;
@@ -375,7 +377,7 @@ async function launch(id, request, reply, startup = false) {
           return;
         }
       } else {
-        if ((cp && !request.restart && !!cp.quick !== !!request.quick) || (cp?.runId || null) !== request.resume || !/^[a-zA-Z0-9_]{1,15}$/.test(request.handle)) return reply(false);
+        if ((cp && !request.restart && !!cp.quick !== !!request.quick) || (cp?.runId || null) !== request.resume || typeof request.handle !== 'string' || !/^[a-zA-Z0-9_]{1,15}$/.test(request.handle)) return reply(false);
         if (!cp && scanWait(data[last], data.scanCool ?? 15, !!request.quick, Date.now())) return reply(false);
         if (request.restart && cp) { await clearCheckpoint(id, cp.runId); cp = null; }
       }
@@ -445,7 +447,7 @@ export function installBackgroundScan() {
     if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('src/panel.html') ||
         msg?.type !== 'fullScan' || !/^\d{1,25}$/.test(msg.viewerId)) return;
     const id = msg.viewerId;
-    if (msg.action === 'check' && /^[a-zA-Z0-9_]{1,15}$/.test(msg.handle)) {
+    if (msg.action === 'check' && typeof msg.handle === 'string' && /^[a-zA-Z0-9_]{1,15}$/.test(msg.handle)) {
       run({ viewerId: id, handle: msg.handle, checkOnly: true }, {}).then(reply, () => reply('unknown'));
     } else if (msg.action === 'start' && !msg.taskId) launch(id, msg, reply).catch(() => reply(false));
     else if (['paused','cancelled'].includes(msg.action)) {

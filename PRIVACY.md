@@ -2,7 +2,7 @@
 
 # 往来簿 for X 隐私政策
 
-修订日期为 2026 年 12 月 17 日
+修订日期为 2026 年 12 月 18 日
 
 **往来簿没有服务器。扩展处理的数据保存在你的浏览器中，不会发送给开发者，也不会出售或分享给第三方。**
 
@@ -24,7 +24,7 @@
 
 **扫描断点。** 手动扫描按账号在本机保存临时断点，包括已读取的名单、分页游标、扫描阶段、标签页与文档标识、进度和限流截止时间。扩展还在本机保存后台任务状态和临时标签页地址。断点不含登录凭据，不随备份导出。重开粉丝页时，扩展会核对名单开头，再将保存的分页游标用于同一账号的 X 名单翻页请求。扫描完成、主动停止、放弃进度、恢复该账号备份或清空本机数据时会删除断点。断点在最后更新 24 小时后或限流结束一小时后失效，取较晚者，再次读取时清理。
 
-**脱敏诊断日志。** 同意数据说明后，扩展在本机记录诊断事件，用于排查问题。只记录预先定义的诊断字段，包括事件时间、扩展版本、浏览器主版本、系统类别、界面语言、页面布局宽窄、账号识别步骤的结果、扫描阶段和进度、人数核对结果及差额、质量过滤状态、限流等待、重试和续扫状态、批量操作与挂机状态、操作类别、HTTP 状态和标准错误码。日志不记录用户名、昵称、账号 ID、名单、备注、分组、私信、帖子正文、网址、Cookie、令牌、请求头、原始接口返回或分页游标。
+**脱敏诊断日志。** 同意数据说明后，扩展在本机记录诊断事件，用于排查问题。只记录预先定义的诊断字段，包括事件时间、扩展版本、浏览器主版本、系统类别、界面语言、页面布局宽窄、账号识别步骤和资料解析的结果、用户名识别来源、识别失败时所在的任务页面类别和重试情况、扫描阶段和进度、人数核对结果及差额、质量过滤状态、限流等待、重试和续扫状态、批量操作与挂机状态、操作类别、HTTP 状态和标准错误码。日志不记录用户名、昵称、账号 ID、名单、备注、分组、私信、帖子正文、网址、Cookie、令牌、请求头、原始请求内容、原始接口返回或分页游标。
 
 **评论草稿。** 草稿仅在侧栏内存中编辑，关闭编辑框或切换账号后清空。你主动复制的内容会留在系统剪贴板。扩展不会填写 X 回复框或代发。
 
@@ -99,7 +99,7 @@ X 分析页汉化默认关闭。打开后，扩展在你的浏览器中将该页
 
 ## Privacy Policy for Wanglaibu for X (往来簿)
 
-Last updated December 17, 2026
+Last updated December 18, 2026
 
 **Wanglaibu has no server. The data it handles stays in your browser. It is not sent to the developer, sold, or shared with third parties.**
 
@@ -121,7 +121,7 @@ Last updated December 17, 2026
 
 **Scan checkpoints.** Manual scans store a temporary checkpoint locally per account. It includes list entries, the pagination cursor, scan stage, tab and document identifiers, progress and rate limit reset time. The extension also stores the background task status and temporary tab URL locally. Checkpoints contain no sign-in credentials and are excluded from backups. When reopening Followers, the extension checks the start of the list before using the saved cursor in the X pagination request for the same account. Finishing or stopping a scan, discarding progress, restoring that account or clearing local data removes the checkpoint. It expires 24 hours after the last update or one hour after the rate limit resets, whichever comes later, and is cleared on the next read.
 
-**Redacted diagnostic logs.** Once you accept the data notice, the extension records diagnostic events locally to help troubleshoot problems. It records only predefined fields, such as event times, extension version, browser major version, operating system category, interface language, narrow or wide layout, account detection step results, scan stages and progress, count check results and differences, Quality Filter status, rate-limit waits, retry and resume status, batch and Sleep mode status, action categories, HTTP status codes, and standard error codes. The log excludes handles, display names, account IDs, follower and following lists, notes, groups, direct messages, post text, URLs, cookies, tokens, request headers, raw API responses, and pagination cursors.
+**Redacted diagnostic logs.** Once you accept the data notice, the extension records diagnostic events locally to help troubleshoot problems. It records only predefined fields, such as event times, extension version, browser major version, operating system category, interface language, narrow or wide layout, account detection and profile parsing results, the source used to identify the username, the type of task page where detection failed, retry details for account detection, scan stages and progress, count check results and differences, Quality Filter status, rate-limit waits, retry and resume status, batch and Sleep mode status, action categories, HTTP status codes, and standard error codes. The log excludes handles, display names, account IDs, follower and following lists, notes, groups, direct messages, post text, URLs, cookies, tokens, request headers, raw request contents, raw API responses, and pagination cursors.
 
 **Reply drafts.** Drafts stay in panel memory until you close the editor or switch accounts. Text you copy goes to the system clipboard. The extension never fills or sends a reply on X.
 

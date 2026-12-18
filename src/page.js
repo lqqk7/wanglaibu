@@ -11,37 +11,90 @@
   const seen = { Followers: new Map(), Following: new Map() };
   const meta = { Followers: { version: 0 }, Following: { version: 0 } };
   let seed = null;
-  let profile = null, initial = null;
+  let profile = null, initial = null, identityOwner = null, awaitingProfile = false;
+  let probes = {}, viewerConflict = false;
+  const validName = name => typeof name === 'string' && /^[a-z0-9_]{1,15}$/i.test(name);
   const countsFor = (id) => profile?.id === id ? profile.counts : null;
-  // 先用 X 已加载的资料。网页清除初始变量后再读内联数据，只缓存本人的几个字段。
-  function initialViewer(id) {
-    const current = parseInitialViewer(window.__INITIAL_STATE__, id);
-    if (current) return current;
-    if (initial?.id === id) return initial.value;
+  // 先读网页变量，页面清理后再读内联数据。明确的账号冲突不能用旧缓存覆盖。
+  function initialViewer(id, info = {}) {
+    const current = parseInitialViewer(window.__INITIAL_STATE__, id, info);
+    if (current || info.initState === 'mismatch') return current;
+    if (initial?.id === id) {
+      info.initState = initial.initState;
+      return initial.value;
+    }
     const script = [...document.scripts].find(s => /^\s*window\.__INITIAL_STATE__\s*=/.test(s.textContent));
-    const value = script && parseInitialViewer(script.textContent, id);
-    if (value) initial = { id, value };
+    const value = script && parseInitialViewer(script.textContent, id, info);
+    if (value) initial = { id, value, initState: info.initState };
     return value;
   }
   const initialCounts = (id) => initialViewer(id)?.counts ?? null;
-  // 个人资料入口可能不在页面上。只认本人资料或专用导航，不从当前主页、帖子或名单猜测。
-  function viewerHandle(id, diagnostic) {
+  // 只认与当前登录 ID 严格匹配的本人资料或专用导航，不从 URL、昵称、帖子或名单猜测。
+  function viewerHandle(id, info = {}) {
     if (!id) return null;
     const current = profile?.id === id;
-    const data = !current || diagnostic ? initialViewer(id) : null;
+    const data = initialViewer(id, info);
     const links = document.querySelectorAll('a[data-testid="AppTabBar_Profile_Link"][href]');
-    if (diagnostic) Object.assign(diagnostic, { nav: !!links.length, initial: !!data?.handle, profile: current });
+    Object.assign(info, { nav: !!links.length, initial: !!data?.handle, profile: current,
+      source: 'none', byName: 'unseen', byId: 'unseen', viewer: 'unseen', ...probes });
     let name = current ? profile.handle : data?.handle;
-    if (name != null && (typeof name !== 'string' || !/^[a-z0-9_]{1,15}$/i.test(name))) return null;
+    if (info.initState === 'mismatch' || viewerConflict ||
+        (data?.handle != null && (!validName(data.handle) || (current && data.handle.toLowerCase() !== name.toLowerCase())))) {
+      info.conflict = true;
+      return null;
+    }
     for (const link of links) {
       const nav = link.pathname.match(/^\/([a-z0-9_]{1,15})\/?$/i)?.[1];
       if (link.origin !== location.origin || !nav || (name && name.toLowerCase() !== nav.toLowerCase())) {
-        if (diagnostic) diagnostic.conflict = true;
+        info.conflict = true;
         return null;
       }
       name = nav;
     }
+    if (name) info.source = current ? profile.source : data?.handle ? 'initial' : 'nav';
     return name || null;
+  }
+
+  function readProfile(op, status, body) {
+    const id = viewerId();
+    const source = op === 'Viewer' ? 'viewer' : op === 'UserByRestId' ? 'byId' : 'byName';
+    if (status !== 200) { probes[source] = status === 429 ? 'rate' : 'httpError'; return; }
+    let json;
+    try { json = body(); } catch { /* 下方仅记录解析状态 */ }
+    if (!json || typeof json !== 'object') { probes[source] = 'unreadable'; return; }
+    if (rateError(json)) { probes[source] = 'rate'; return; }
+    const data = json.data;
+    const result = op === 'Viewer'
+      ? data?.viewer?.user_results?.result ?? data?.viewer?.user?.result ?? data?.viewer?.user
+      : data?.user?.result;
+    const raw = result?.__typename === 'UserWithVisibilityResults' ? result.user : result;
+    if (!raw) { probes[source] = 'noUser'; return; }
+    if (typeof raw.rest_id !== 'string' || !/^\d{1,25}$/.test(raw.rest_id)) { probes[source] = 'invalidId'; return; }
+    const mismatch = [raw.id_str, raw.legacy?.id_str].some(other => other != null && other !== raw.rest_id);
+    // 登录用户查询只应返回本人。其他资料查询可能来自浏览别人主页，不可据此判断切号。
+    if (op === 'Viewer' && (mismatch || raw.rest_id !== id)) viewerConflict = true;
+    if (mismatch) {
+      probes[source] = 'mismatch';
+      return;
+    }
+    const u = normUser(raw);
+    if (u && relOn && op === 'UserByScreenName') send('rels', { users: [u] });
+    if (!id || raw.rest_id !== id) { probes[source] = 'other'; return; }
+    if (!u || !validName(u.handle)) { probes[source] = u ? 'invalidName' : 'noName'; return; }
+    if (op === 'Viewer') viewerConflict = false;
+    probes[source] = 'found';
+    const old = countsFor(id);
+    profile = { id, handle: u.handle, source, counts: {
+      followers: u.followers ?? old?.followers ?? null, following: u.following ?? old?.following ?? null,
+    } };
+    if (u.createdAt) {
+      registration = { id, createdAt: u.createdAt };
+      send('registration', registration);
+    }
+    if (awaitingProfile) {
+      awaitingProfile = false;
+      send('identityReady');
+    }
   }
   function listCounts(id, initial) {
     const current = countsFor(id);
@@ -69,8 +122,17 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const cookie = (k) => document.cookie.match(new RegExp('(?:^|; )' + k + '=([^;]+)'))?.[1] || '';
   function viewerId() {
-    try { return decodeURIComponent(cookie('twid')).match(/^"?u=(\d{1,25})"?$/)?.[1] || null; }
-    catch { return null; }
+    let id = null;
+    try { id = decodeURIComponent(cookie('twid')).match(/^"?u=(\d{1,25})"?$/)?.[1] || null; }
+    catch { /* 无法识别的登录状态 */ }
+    if (identityOwner !== id) {
+      identityOwner = id;
+      profile = initial = registration = null;
+      probes = {};
+      viewerConflict = false;
+      awaitingProfile = false;
+    }
+    return id;
   }
   const send = (type, data) => window.postMessage({ from: 'wanglaibu-page', type, ...data }, location.origin);
 
@@ -136,16 +198,8 @@
       m.until = exhausted(header);
       m.version++;
       if (job?.op === op && live(job) && !m.end) job.record?.(page.users.filter((u) => u.id !== owner));
-    } else if (op === 'UserByScreenName') {
-      const u = normUser(body()?.data?.user?.result);
-      if (u && relOn) send('rels', { users: [u] });
-      if (u && u.id === viewerId()) {
-        profile = { id: u.id, handle: u.handle, counts: { followers: u.followers, following: u.following } };
-        if (u.createdAt) {
-          registration = { id: u.id, createdAt: u.createdAt };
-          send('registration', registration);
-        }
-      }
+    } else if (op === 'UserByScreenName' || op === 'UserByRestId' || op === 'Viewer') {
+      readProfile(op, status, body);
     } else if (op === 'accountOverviewDailyQuery') {
       overview = parseOverview(body(), JSON.parse(new URL(url, location.origin).searchParams.get('variables') || '{}')) || overview;
     } else {
@@ -235,7 +289,11 @@
   });
 
   const ownFollowers = () => {
-    const handle = viewerHandle(viewerId());
+    const id = viewerId(), info = {};
+    let handle = viewerHandle(id, info);
+    // 仅本次后台任务的专用文档允许用任务中的用户名核对路径。仍须逐次核对登录 ID。
+    if (!handle && !info.conflict && id && id === job?.owner && job.checkpoint &&
+        /^#wlb-[0-9a-f-]{36}$/.test(location.hash) && validName(job.handle)) handle = job.handle;
     return !!handle && location.pathname.toLowerCase() === '/' + handle.toLowerCase() + '/followers';
   };
   const live = (me) => !me.stop && agreed && viewerId() === me.owner && (!me.path || location.pathname === me.path) &&
@@ -568,6 +626,7 @@
       if (d.type === 'scroll' && d.compact === true) {
         if (d.op !== 'Followers' || !me.checkpoint) return { ok: false, error: '名单页已切换，请重新扫描' };
         me.compact = true;
+        me.handle = d.handle;
         me.background = d.background === true;
       }
       const r = d.type === 'following' ? await readFollowing(me, d.resume) : await scrollList(me, d.op === 'Following' ? 'Following' : 'Followers', d.known, d.resume);
@@ -644,9 +703,11 @@
   const handlers = {
     hello: () => {
       const id = viewerId();
-      const diagnostic = { layout: window.innerWidth < 768 ? 'narrow' : 'wide' };
+      const diagnostic = { layout: window.innerWidth < 768 ? 'narrow' : 'wide', loaded: document.readyState === 'complete' };
+      const handle = viewerHandle(id, diagnostic);
+      awaitingProfile = !!id && !handle;
       return { ok: true, createdAt: registration?.id === id ? registration.createdAt : null, viewerId: id,
-        handle: viewerHandle(id, diagnostic), diagnostic, counts: countsFor(id) };
+        handle, diagnostic, counts: countsFor(id) };
     },
     scanPosition: async (d) => {
       if (job?.stop) await waitFor(() => !job || null, 1200);
@@ -685,7 +746,7 @@
       agreed = !!d.agreed;
       if (agreed && d.seed && /^#wlb-[0-9a-f-]{36}$/.test(location.hash) && location.pathname.endsWith('/followers') &&
           d.seed.url === location.href && typeof d.seed.cursor === 'string' && d.seed.cursor.length <= 2048) seed = d.seed;
-      if (!agreed) { seed = null; checked = null; }
+      if (!agreed) { seed = null; checked = null; probes = {}; viewerConflict = awaitingProfile = false; identityOwner = null; }
       capture = agreed && !!d.capture;
       ctxOn = agreed && !!d.ctx;
       relOn = agreed && !!d.follow;

@@ -169,7 +169,7 @@ export const EN = {
   '扫描正在关注': 'Scanning following', '扫描粉丝': 'Scanning followers', '快速扫描': 'Quick scan', '完整扫描': 'Full scan', '正在关注': 'Following', '粉丝': 'Followers', '，X 限流，约 {t}后继续': ', limited by X, resuming in about {t}', '正在停止…': 'Stopping…',
   'X 页面没有响应': 'The X page did not respond', 'X 页面刷新或关闭了': 'The X page was refreshed or closed',
   '未识别用户名': 'Username unavailable',
-  '未识别到当前账号的用户名。请在 X 打开自己的个人主页，再重试。': 'Could not identify your username. Open your own profile on X and try again.',
+  '未识别到当前账号的用户名。请在 X 打开自己的个人主页，等资料加载后重试。仍未识别时，请导出诊断日志。': 'Could not identify your username. Open your own profile on X and try again once it loads. If this persists, export the diagnostics.',
   '已停止。': 'Stopped. ',
   '找不到接口编号': 'X endpoint not found', 'X 返回 {n}': 'X returned {n}', '网络请求失败': 'network request failed', 'X 重复返回同一页': 'X returned the same page twice', '已经有一个扫描在跑': 'a scan is already running', 'X 登录账号变了，请重新扫描': 'the signed-in X account changed, scan again',
 

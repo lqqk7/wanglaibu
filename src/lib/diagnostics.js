@@ -44,7 +44,12 @@ const labels = {
   TASK_COMPLETE: ['任务结束', 'Task finished'],
   PANEL_ERROR: ['侧栏显示错误提示', 'Side panel reported an error'],
 };
+const profileStates = ['unseen', 'httpError', 'rate', 'unreadable', 'noUser', 'invalidId', 'mismatch', 'other', 'invalidName', 'noName', 'found'];
 const enums = {
+  scope: ['panel', 'filters', 'followers', 'verify', 'actions'],
+  source: ['none', 'nav', 'initial', 'byName', 'byId', 'viewer', 'task'],
+  initState: ['absent', 'unreadable', 'unsafeId', 'mismatch', 'noUser', 'invalidName', 'noName', 'found'],
+  byName: profileStates, byId: profileStates, viewer: profileStates,
   mode: ['quick', 'full', 'incremental', 'idle', 'batch'],
   op: ['Following', 'Followers', 'follow', 'unfollow', 'checkRelation'],
   reason: ['account', 'scan', 'busy', 'cooldown', 'uncertain', 'restart', 'cancelled', 'limit', 'failed',
@@ -53,8 +58,8 @@ const enums = {
   layout: ['narrow', 'wide'],
   check: ['match', 'mismatch', 'partial'],
 };
-const flags = ['login', 'nav', 'initial', 'profile', 'conflict'];
-const bounds = { progress: [0, 100], delta: [-999999, 999999], wait: [0, 604800], status: [100, 599], round: [1, 9999] };
+const flags = ['login', 'nav', 'initial', 'profile', 'conflict', 'loaded'];
+const bounds = { attempt: [1, 24], progress: [0, 100], delta: [-999999, 999999], wait: [0, 604800], status: [100, 599], round: [1, 9999] };
 
 function clean(code, data, at) {
   if (typeof code !== 'string' || !Object.hasOwn(labels, code)) return null;
@@ -108,12 +113,13 @@ export function clearDiagnostics() {
   return access('clear');
 }
 
-export function recordConnection(hi, open = true) {
+export function recordConnection(hi, open = true, scope = 'panel', attempt) {
   const code = !open ? 'X_NOT_OPEN' : !hi?.ok ? 'X_UNREACHABLE' : !hi.viewerId ? 'AUTH_SIGNED_OUT'
     : !hi.handle ? 'AUTH_HANDLE_MISSING' : 'AUTH_READY';
   const d = hi?.diagnostic;
   return recordDiagnostic(code, { login: !!hi?.viewerId, nav: d?.nav, initial: d?.initial,
-    profile: d?.profile, conflict: d?.conflict, layout: d?.layout });
+    profile: d?.profile, conflict: d?.conflict, layout: d?.layout, loaded: d?.loaded, scope, attempt,
+    source: d?.source, initState: d?.initState, byName: d?.byName, byId: d?.byId, viewer: d?.viewer });
 }
 
 const scanCodes = {
@@ -191,11 +197,18 @@ export function installDiagnostics() {
 }
 
 const zhFields = {
+  scope: '识别位置', attempt: '尝试次数', loaded: '页面加载完成', source: '识别来源', initState: '初始资料解析',
+  byName: '按用户名查询', byId: '按 ID 查询', viewer: '登录用户查询',
   login: '登录 ID 可读', nav: '个人资料入口', initial: '初始资料', profile: '本人资料响应', conflict: '资料冲突',
   mode: '模式', op: '操作', layout: 'X 布局', reason: '原因', check: '人数核对', quality: '质量过滤',
   progress: '进度', delta: '人数差额', wait: '等待秒数', status: 'HTTP', round: '轮次',
 };
 const zhValues = {
+  panel: '侧栏', filters: '质量过滤页', followers: '名单页', actions: '操作页',
+  none: '无', nav: '个人资料入口', initial: '初始资料', byName: '按用户名查询', byId: '按 ID 查询',
+  viewer: '登录用户查询', task: '同账号任务已核验的用户名', absent: '无初始数据', unseen: '尚未收到',
+  unsafeId: '数字 ID 精度不足', httpError: '请求失败', unreadable: '解析失败', noUser: '缺少用户资料', invalidId: '缺少或无效 ID',
+  other: '非本人', invalidName: '用户名格式异常', noName: '缺少用户名', found: '已匹配',
   quick: '快速', full: '完整', incremental: '增量', idle: '挂机', batch: '批量',
   Following: '正在关注', Followers: '粉丝', follow: '关注', unfollow: '取关', checkRelation: '关系核验',
   narrow: '窄屏', wide: '宽屏', match: '一致', mismatch: '不符', partial: '部分核对',

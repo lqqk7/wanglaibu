@@ -46,6 +46,17 @@ test('识别本人用户名不依赖粉丝数，按完整字符串 ID 匹配；�
   assert.equal(parseInitialViewer(page({ rest_id: other }), id), null);
   assert.equal(parseInitialViewer(page({}, other), id), null);
   assert.equal(parseInitialViewer(page({}), Number(id)), null);
+  assert.equal(Number(id), Number(other));
+  const info = {};
+  const state = { session: { user_id: Number(id) }, entities: { users: { entities: { [id]: { screen_name: 'Me' } } } } };
+  assert.equal(parseInitialViewer(state, id, info), null);
+  assert.equal(info.initState, 'unsafeId');
+  state.session.user_id_str = other;
+  assert.equal(parseInitialViewer(state, id, info), null);
+  assert.equal(info.initState, 'mismatch');
+  state.session.user_id_str = id;
+  assert.equal(parseInitialViewer(state, id, info).handle, 'Me');
+  assert.equal(info.initState, 'found');
   assert.equal(parseInitialViewer('window.__INITIAL_STATE__={broken}', id), null);
 });
 

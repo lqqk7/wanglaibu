@@ -91,6 +91,7 @@
     const d = e.data;
     if (e.source !== window || d?.from !== 'wanglaibu-page' || gone()) return;
     if (d.type === 'ready') syncAllow();
+    else if (d.type === 'identityReady') chrome.runtime.sendMessage({ type: 'identityReady' }).catch(() => {});
     else if (d.type === 'registration') {
       chrome.runtime.sendMessage({ type: 'registration', id: d.id, createdAt: d.createdAt }).catch(() => {});
     }

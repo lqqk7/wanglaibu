@@ -3,7 +3,7 @@ import * as R from './relations.js';
 import { idlePlan } from './stats.js';
 import { repliesSince } from './db.js';
 import { loadCheckpoint } from './scan-checkpoint.js';
-import { ask } from './x-port.js';
+import { ask, taskIdentity } from './x-port.js';
 import { pickLang } from './i18n.js';
 
 const key = id => 'taskJob_' + id;
@@ -146,9 +146,10 @@ export function installBackgroundTasks({ startScan, stopScan }) {
       await authorized(job);
       const t = await chrome.tabs.get(job.tabId);
       if ((t.pendingUrl || t.url) !== job.url) fail('failed');
-      const hi = await ask(t.id, { type: 'hello' }, 1500);
+      const hi = taskIdentity(await ask(t.id, { type: 'hello' }, 1500), job, 'actions', n + 1);
+      if (hi?.ok && (hi.diagnostic?.conflict || (hi.viewerId && hi.viewerId !== job.viewerId))) fail('account');
       if (hi?.ok && hi.viewerId && hi.handle) {
-        if (hi.viewerId !== job.viewerId || hi.handle.toLowerCase() !== job.handle.toLowerCase()) fail('account');
+        if (hi.handle.toLowerCase() !== job.handle.toLowerCase()) fail('account');
         return;
       }
       await sleep(500);
@@ -289,7 +290,7 @@ export function installBackgroundTasks({ startScan, stopScan }) {
     const data = await store.get(['consent', 'wlbViewerId', 'caps', 'state_' + id, 'cool_' + id, 'scanJob_' + id]);
     if (!data.consent) return reject('consent');
     if (data.wlbViewerId !== id) return reject('account');
-    if (!/^[a-zA-Z0-9_]{1,15}$/.test(handle || '')) return reject('invalid');
+    if (typeof handle !== 'string' || !/^[a-zA-Z0-9_]{1,15}$/.test(handle)) return reject('invalid');
     if (scanning(data['scanJob_' + id]) || await loadCheckpoint(id)) return reject('busy');
     let job;
     if (msg.action === 'resume') {

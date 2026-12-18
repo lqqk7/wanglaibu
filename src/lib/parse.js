@@ -79,7 +79,9 @@
   }
 
   // 用登录账号的完整字符串 ID 查找本人，不能把其他用户的资料或计数当成自己的。
-  function parseInitialViewer(state, id) {
+  function parseInitialViewer(state, id, info = {}) {
+    info.initState = state == null ? 'absent' : 'unreadable';
+    if (state == null) return null;
     if (typeof id !== 'string' || !/^\d{1,25}$/.test(id)) return null;
     try {
       if (typeof state === 'string') {
@@ -88,13 +90,24 @@
         state = JSON.parse(data);
       }
       const user = state?.entities?.users?.entities?.[id];
-      if (!user) return null;
-      const ids = [state.session?.user_id, state.session?.user_id_str, user.id_str, user.rest_id];
-      if (ids.some(v => v != null && v !== id && !(Number.isSafeInteger(v) && String(v) === id))) return null;
+      const session = state?.session;
+      const matches = v => v == null || v === id || (Number.isSafeInteger(v) && String(v) === id);
+      // 大整数经过 JSON 解析会舍入。只有同一会话还提供完全匹配的字符串 ID，才能忽略它的舍入副本。
+      const rounded = typeof session?.user_id === 'number' && !Number.isSafeInteger(session.user_id) &&
+        session.user_id === Number(id);
+      if ((!rounded && !matches(session?.user_id)) || !matches(session?.user_id_str) ||
+          !matches(user?.id_str) || !matches(user?.rest_id)) {
+        info.initState = 'mismatch';
+        return null;
+      }
+      if (rounded && session.user_id_str !== id) { info.initState = 'unsafeId'; return null; }
+      if (!user) { info.initState = 'noUser'; return null; }
+      const handle = user.screen_name || user.core?.screen_name || user.legacy?.screen_name;
+      info.initState = handle == null ? 'noName' : typeof handle === 'string' && /^[a-zA-Z0-9_]{1,15}$/.test(handle) ? 'found' : 'invalidName';
       const pick = (v) => Number.isSafeInteger(v) && v >= 0 ? v : null;
       const followers = pick(user.followers_count);
       const counts = followers == null ? null : { followers, following: pick(user.friends_count) };
-      return { handle: user.screen_name || user.core?.screen_name || user.legacy?.screen_name, counts };
+      return { handle, counts };
     } catch { return null; }
   }
 

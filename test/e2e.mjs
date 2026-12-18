@@ -11,11 +11,15 @@ const noModels = process.env.NO_MODELS === '1';
 const commentsOnly = noModels ? 'no-models' : process.env.COMMENTS_ONLY;
 const mediaOnly = process.env.MEDIA_ONLY === '1';
 const diagnosticsOnly = process.env.DIAGNOSTICS_ONLY === '1';
-const handleOnly = process.env.HANDLE_ONLY === '1' || diagnosticsOnly;
+// 1：后台页有本人 Viewer 响应；carry：后台页只提供登录 ID 和人数。
+const identityOnly = ['1', 'carry'].includes(process.env.IDENTITY_ONLY) && process.env.IDENTITY_ONLY;
+const handleOnly = process.env.HANDLE_ONLY === '1' || diagnosticsOnly || !!identityOnly;
 const root = process.env.WLB_UNPACKED || new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const shots = process.env.SHOTS;
 const restartOnly = process.env.RESTART_ONLY === '1';
+// 与旧版只支持前台滚屏的测试区分。此处覆盖后台名单页没有用户名时的断点。
+const resumeIdentity = identityOnly === 'carry' && (restartOnly || process.env.CHECKPOINT_ONLY === '1');
 const staleCursor = restartOnly && process.env.STALE_CURSOR === '1';
 const tmp = mkdtempSync(tmpdir() + '/wanglaibu-');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -34,16 +38,18 @@ const profileLink = handleOnly ? '' : '<a data-testid="AppTabBar_Profile_Link" h
 const page = `<!doctype html><title>X</title><body style="margin:0">${profileLink}
 <div data-testid="primaryColumn"><section><div id="list"></div></section></div><script src="/client-web/main.js"></script>`;
 // 真实的 X 把登录账号自己的资料写在网页里，粉丝页不再单独请求
-let viewerHandle;
+let viewerHandle, viewerResponses = 0;
+const otherId = '1000000000000000000';
 const initial = () => {
   const entities = {};
   // 另一个账号排在前面，且两个 ID 转成 Number 会相等。
-  if (handleOnly) entities['1000000000000000000'] = { id_str: '1000000000000000000', screen_name: 'someone_else' };
-  entities[ME] = { id_str: ME, screen_name: viewerHandle, followers_count: [...people.values()].filter((p) => p.followsMe).length, friends_count: [...people.values()].filter((p) => p.iFollow).length };
+  if (handleOnly) entities[otherId] = { id_str: otherId, screen_name: 'someone_else' };
+  entities[ME] = { id_str: ME, screen_name: identityOnly ? undefined : viewerHandle, followers_count: [...people.values()].filter((p) => p.followsMe).length, friends_count: [...people.values()].filter((p) => p.iFollow).length };
   return `<script>window.__INITIAL_STATE__=${JSON.stringify({ entities: { users: { entities } } })};</script>`;
 };
 const main = `/* queryId:"QF",operationName:"Following" queryId:"QR",operationName:"Followers" queryId:"QB",operationName:"TweetResultsByRestIds",operationType:"query",metadata:{featureSwitches:["f_one","f_two"],fieldToggles:[]} */
 const get=(op,v)=>new Promise(r=>{const x=new XMLHttpRequest();x.open('GET','/i/api/graphql/Q/'+op+'?variables='+encodeURIComponent(JSON.stringify(v)));x.setRequestHeader('authorization','Bearer page');x.setRequestHeader('x-client-transaction-id','t');x.onload=()=>r(x.status===200?JSON.parse(x.responseText):null);x.send()});
+if(${identityOnly === '1'} && location.pathname!=='/home') get('Viewer',{});
 const tab=location.pathname.split('/')[2];
 if((location.pathname==='/home'||location.pathname==='/i/lists/12345')&&location.search==='?tl') get(location.pathname==='/home'?'HomeTimeline':'ListLatestTweetsTimeline',{tl:1}).then(()=>{const media={401:'<div data-testid="tweetPhoto"><img src="https://pbs.twimg.com/media/DemoA.jpg"></div><div data-testid="tweetPhoto"><img src="https://pbs.twimg.com/media/DemoB.png"></div>',402:'<div data-testid="videoPlayer"><video></video></div>',403:'',404:''};document.getElementById('list').innerHTML=[401,402,403,404].map(i=>'<article data-testid="tweet"><div data-testid="User-Name"><a href="/user'+i+'">用户'+i+'</a></div><div class="r"><div><div><button data-testid="caret">…</button></div></div></div><div data-testid="tweetText">帖子'+i+'</div>'+media[i]+'<div role="group">操作栏</div><a href="/user'+i+'/status/'+(600+i)+'"><time>1</time></a></article>').join('');setTimeout(()=>{for(const r of document.querySelectorAll('.r')){const g=document.createElement('div');g.innerHTML='<button aria-label="Grok">G</button>';r.prepend(g)}},1500)});
 else if(location.pathname==='/home') get('HomeTimeline',{});
@@ -52,9 +58,19 @@ if(location.pathname.startsWith('/notifications')) get('NotificationsTimeline',{
 if(location.pathname.startsWith('/i/lists/')&&location.search!=='?tl'){let n=0,busy=false;const more=async()=>{if(busy)return;busy=true;await get('ListLatestTweetsTimeline',{listId:location.pathname.split('/')[3],n:n++});const d=document.createElement('div');d.style.height='3000px';document.getElementById('list').append(d);busy=false};more();addEventListener('scroll',()=>{if(innerHeight+scrollY>document.documentElement.scrollHeight-200)more()})}
 if(location.pathname==='/i/account_analytics'){const D=864e5,to=(Math.floor(Date.now()/D)+1)*D;get('accountOverviewDailyQuery',{current_from:to-7*D,current_to:to})}
 if(location.pathname==='/i/jf/creators/original_content_rewards') setTimeout(()=>{document.querySelector('section').innerHTML='<div><p>至少有 500 名已验证粉丝</p><div><p>120</p></div></div><div><p>过去 90 天内，累积至少 50 万次已验证首页时间线曝光</p><div><p>6.4K</p></div></div>'},300);
-if(tab==='followers'){let cur,busy=false,end=false;const more=async()=>{if(busy||end)return;busy=true;const j=await get('Followers',{userId:'${ME}',cursor:cur});
+if(tab==='followers'){let cur,busy=false,end=false;
+ // 模拟 X 的虚拟列表。折叠已读行后可见区未占满，网页发起下一页请求，不依靠滚动事件。
+ if(${resumeIdentity}) {
+   const list=document.getElementById('list');
+   new MutationObserver(()=>{if(list.offsetHeight<600)more()}).observe(list,{subtree:true,attributes:true,childList:true});
+ }
+const more=async()=>{if(busy||end)return;busy=true;const j=await get('Followers',{userId:'${ME}',cursor:cur});
  if(!j){const b=document.createElement('button');b.textContent='重试';b.onclick=()=>{b.remove();busy=false;more()};const other=document.createElement('button');other.textContent='关注';other.onclick=()=>{throw Error('误点非重试按钮')};document.querySelector('section').append(b,other);return}
- const es=j.data.user.result.timeline.timeline.instructions[0].entries;for(const e of es){if(e.content.cursorType==='Bottom')cur=e.content.value;if(e.entryId){const d=document.createElement('div');d.dataset.testid='UserCell';d.style.height='80px';d.textContent=e.entryId;document.getElementById('list').append(d)}}
+ const es=j.data.user.result.timeline.timeline.instructions[0].entries;for(const e of es){if(e.content.cursorType==='Bottom')cur=e.content.value;if(e.entryId){const d=document.createElement('div');d.dataset.testid='UserCell';d.style.height='80px';d.textContent=e.entryId;
+ if(!${resumeIdentity}){document.getElementById('list').append(d);continue}
+ const row=document.createElement('div');row.dataset.testid='cellInnerDiv';
+ const link=document.createElement('a');link.href='/'+e.content.itemContent.user_results.result.core.screen_name;d.append(link);
+ row.append(d);document.getElementById('list').append(row)}}
  end=cur.startsWith('0|');busy=false};more();addEventListener('scroll',()=>requestAnimationFrame(()=>{if(innerHeight+scrollY>document.documentElement.scrollHeight-200)more()}))}`;
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=x.com', '-keyout', tmp + '/k', '-out', tmp + '/c'], { stdio: 'ignore' });
 const writeRequests = [], modelRequests = [];
@@ -79,6 +95,12 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
   const json = (o, status = 200, h = {}) => res.writeHead(status, { 'content-type': 'application/json', ...h }).end(JSON.stringify(o));
   const vars = JSON.parse(u.searchParams.get('variables') || '{}');
   const op = u.pathname.split('/').at(-1);
+  if (identityOnly && (op === 'UserByRestId' || op === 'Viewer')) {
+    // 用户名和昵称相同，仅凭精确的字符串 ID 区分不同账号。
+    const result = user(op === 'Viewer' ? ME : vars.userId, { name: 'private_name', handle: 'me_test', followers: 100, following: 70 });
+    if (op === 'Viewer') viewerResponses++;
+    return json({ data: op === 'Viewer' ? { viewer: { user_results: { result } } } : { user: { result } } });
+  }
   const list = (keep, size) => {
     const ids = [...people.keys()].filter((i) => people.get(i)[keep]).sort((a, b) => (people.get(b).at || 0) - (people.get(a).at || 0)); // 新的在前
     const at = Number((vars.cursor || '').split('|')[1] || 0);
@@ -102,6 +124,7 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
     calls.fans++;
     if (!req.headers['x-client-transaction-id']) { calls.direct404++; return json({}, 404); }
     if (staleCursor && scanProbe?.retryAt && !scanProbe.rechecking && vars.cursor === 'c|40') return json({ errors: [{ message: 'Invalid cursor' }] }, 400);
+    if (resumeIdentity) return list('followsMe', 20);
     if (vars.cursor && !calls.limited++) return json({}, 429, { 'x-rate-limit-reset': String(Math.ceil(Date.now() / 1000) + 2) });
     if (vars.cursor === 'c|40' && !calls.transient++) return json({}, 503, { 'retry-after': '1' });
     return list('followsMe', process.env.FULL_ONLY || handleOnly ? 100 : 20);
@@ -179,7 +202,7 @@ let seq = 0;
 const waiting = new Map();
 const errors = [];
 function startChrome() {
-  const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${tmp}/profile`, '--no-first-run', '--ignore-certificate-errors', '--lang=zh-CN',
+  const chrome = spawn(CHROME, ['--headless=new', '--no-proxy-server', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${tmp}/profile`, '--no-first-run', '--ignore-certificate-errors', '--lang=zh-CN',
     `--host-resolver-rules=MAP * 127.0.0.1:${server.address().port}`, '--disable-background-networking', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   let buf = '';
   chrome.stdio[4].on('data', (d) => {
@@ -358,6 +381,10 @@ suite: try {
     await p.until("!document.getElementById('scanFull').hidden && !document.getElementById('nav').hidden", '未识别账号时等待面板连接');
     assert.match(await text('#account'), /未识别用户名/);
     assert.doesNotMatch(await text('#account'), /@/);
+    if (identityOnly) {
+      const neighbor = await x.run(`get('UserByRestId', { userId: '${otherId}' })`);
+      assert.equal(neighbor.data.user.result.rest_id, otherId);
+    }
     await click('#scanFull');
     await said(/用户名/, '缺少本人用户名时提示重试', 5000);
     assert.equal(calls.following + calls.fans, 0);
@@ -434,8 +461,15 @@ suite: try {
       step('英文设置页可导出诊断，取消保留记录，确认只清空日志，名册和授权不变');
       break suite;
     }
-    viewerHandle = 'me_test';
-    await x.run('location.reload()');
+    if (identityOnly) {
+      // 页面加载完成后才返回本人资料，侧栏应自动重新识别。
+      const self = await x.run(`get('UserByRestId', { userId: '${ME}' })`);
+      assert.equal(self.data.user.result.rest_id, ME);
+      await p.until("document.getElementById('account')?.textContent.includes('@me_test')", '仅凭 UserByRestId 识别本人', 6500);
+    } else {
+      viewerHandle = 'me_test';
+      await x.run('location.reload()');
+    }
   }
   await p.until("/@me_test/.test(document.getElementById('account').textContent)", '连接 X');
   assert.equal(await p.run(hello), 'done');
@@ -448,6 +482,46 @@ suite: try {
   await p.run('chrome.storage.local.set({scanCool: 0})'); // 下面连着扫，先关掉扫描冷却
   step('面板连上 X，识别当前账号');
 
+  async function resumeWithSameAccount() {
+    scanProbe = { Following: [], Followers: [], retryAt: 0, early: false, wait: 7 };
+    const readSaved = () => p.run("(async()=>{const cp=await (await import('./lib/scan-checkpoint.js')).loadCheckpoint('" + ME + "',{withUsers:true});return cp && [cp.runId,cp.op,cp.got,cp.cursor,cp.users.map(u=>u.id)]})()");
+    await click('#scanFull');
+    await p.until("progressText.textContent.includes('X 限流') && bar.value===40 && pauseScan.checkVisibility()", '后台分页限流时保留 40 人', 18000);
+    await click('#pauseScan');
+    const paused = "scanCheckpoint.checkVisibility() && checkpointText.textContent.includes('40')";
+    await p.until(paused, '显示后台断点', 5000);
+    const saved = await readSaved();
+    assert.deepEqual(saved.slice(1, 4), ['Followers', 40, 'c|40']);
+    assert.equal(saved[4].length, 40);
+    assert.equal(await x.run('location.pathname'), '/home');
+    if (restartOnly) {
+      const exited = once(chrome, 'exit');
+      await cdp('Browser.close');
+      assert.deepEqual(await exited, [0, null]);
+      chrome = startChrome();
+      assert.equal((await cdp('Extensions.loadUnpacked', { path: root })).id, id);
+      x = await newPage('https://x.com/home', 1100, 800);
+      await x.until("document.readyState==='complete'", '重新打开 X 首页');
+    } else await cdp('Page.close', {}, p.sessionId);
+    p = await openPanel();
+    if (restartOnly) {
+      await p.until("account.textContent.includes('未识别用户名')", '重启后不凭旧断点猜测本人', 5000);
+      await x.run("get('UserByRestId',{userId:'" + ME + "'})");
+    }
+    await p.until(paused + " && account.textContent.includes('@me_test')", '核对本人和原断点', 6000);
+    assert.deepEqual(await readSaved(), saved);
+    await p.until("!resumeScan.disabled", '限流到期可续扫', 13000);
+    assert.ok(Date.now() >= scanProbe.retryAt);
+    assert.deepEqual(scanProbe.Followers, ['first', 'c|20', 'c|40']);
+    await click('#resumeScan');
+    await p.until("scanNoticeText.textContent.includes('完整扫描已完成') && !scanCheckpoint.checkVisibility()", '从断点继续到末页', 26000);
+    assert.equal(scanProbe.early, false);
+    assert.deepEqual(scanProbe.Following, ['first', 'c|50']);
+    assert.deepEqual(scanProbe.Followers, ['first', 'c|20', 'c|40', 'first', 'c|40', 'c|60', 'c|80']);
+    assert.equal(await readSaved(), null);
+    step((restartOnly ? '重启 Chrome 后' : '重开侧栏后') + '核实本人，恢复 40 人断点，后台页没有用户名仍可接续，未重读第二页');
+  }
+
   if (handleOnly) {
     assert.equal(await text('#account .handle'), '@me_test');
     assert.doesNotMatch(await text('#message'), /未识别到当前账号的用户名/);
@@ -458,10 +532,13 @@ suite: try {
     step('无个人主页入口时按本人 ID 识别用户名并完成后台快速扫描');
   }
   if (process.env.FULL_ONLY === '1' || handleOnly) {
-    await click('#scanFull');
-    await p.until("!document.getElementById('progress').hidden", '开始完整扫描', 6000);
-    await p.until("document.getElementById('progress').hidden", '完成完整扫描', 20000);
-    assert.match(await text('#scanNoticeText'), /完整扫描已完成/);
+    if (resumeIdentity) await resumeWithSameAccount();
+    else {
+      await click('#scanFull');
+      await p.until("!document.getElementById('progress').hidden", '开始完整扫描', 6000);
+      await p.until("document.getElementById('progress').hidden", '完成完整扫描', 20000);
+      assert.match(await text('#scanNoticeText'), /完整扫描已完成/);
+    }
     await tab('roster');
     assert.equal(await groups(), '0,20,50,50');
     assert.equal(await x.run("location.pathname"), '/home');
@@ -472,7 +549,21 @@ suite: try {
       const logs = await p.run(events);
       assert.ok(logs.some(e => e.code === 'SCAN_COMPLETE' && e.mode === 'quick'));
       assert.ok(logs.some(e => e.code === 'SCAN_PROGRESS' && e.quality === 'off'));
-      assert.doesNotMatch(JSON.stringify(logs), /100000000000000000[01]|someone_else|me_test|private_user|private_note|ct0=csrf|x\.com|cursor|userIds/);
+      const sensitive = /100000000000000000[01]|someone_else|me_test|private_name|private_user|private_note|ct0=csrf|x\.com|cursor|userIds/;
+      assert.doesNotMatch(JSON.stringify(logs), sensitive);
+      if (identityOnly) {
+        assert.equal(viewerResponses > 0, identityOnly === '1');
+        assert.ok(logs.some(e => e.code === 'AUTH_READY' && e.scope === 'panel' && e.source === 'byId' &&
+          e.nav === false && e.initial === false && e.profile === true), '记录侧栏按本人 ID 识别的来源');
+        const source = identityOnly === '1' ? 'viewer' : 'task';
+        for (const scope of ['filters', 'followers']) {
+          assert.ok(logs.some(e => e.code === 'AUTH_READY' && e.scope === scope && e.source === source),
+            '后台页识别来源不符：' + scope + ' / ' + source);
+        }
+        const report = await p.run("import('./lib/diagnostics.js').then(m=>m.diagnosticReport())");
+        assert.doesNotMatch(report, sensitive);
+        step(viewerResponses ? '首页 UserByRestId 与后台 Viewer 识别本人，诊断已脱敏' : '仅首页返回本人资料，后台同账号续用已核实用户名，诊断已脱敏');
+      }
     }
     assert.deepEqual(errors, []);
     step('后台完整扫描更新名册，原标签页未跳转');
@@ -714,7 +805,7 @@ suite: try {
 
   if (commentsOnly) {
     if (noModels) {
-      assert.equal(await p.run('chrome.runtime.getManifest().version'), '0.3.1');
+      assert.equal(await p.run('chrome.runtime.getManifest().version'), JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
       await tab('settings');
       assert.equal(await p.run("document.querySelector('#options-models, #modelSlot, #modelDialog, [data-model]') !== null"), false);
       assert.doesNotMatch(await text('#view-settings'), /本地模型|Local models/i);
@@ -776,7 +867,7 @@ suite: try {
     assert.equal(await x.run("document.querySelector('#reply').value"), '已有内容');
     if (noModels) {
       assert.deepEqual(modelRequests, []);
-      step('0.3.1 免模型包：无模型设置和检索入口，无模型下载请求，保留原句引用、规则追问和手动评论草稿');
+      step('免模型包：无模型设置和检索入口，无模型下载请求，保留原句引用、规则追问和手动评论草稿');
     }
     assert.deepEqual(writeRequests.slice(before), []);
     assert.deepEqual(errors, []);

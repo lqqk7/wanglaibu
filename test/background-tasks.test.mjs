@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { taskIdentity } from '../src/lib/x-port.js';
 import * as R from '../src/lib/relations.js';
 import { idlePlan } from '../src/lib/stats.js';
 import { pickLang } from '../src/lib/i18n.js';
@@ -109,7 +110,7 @@ function fixture() {
       return f.write?.(msg) ?? { ok: true };
     }
     vm.runInNewContext(source + '\ninstallBackgroundTasks(deps)', {
-      chrome, navigator, R, idlePlan, pickLang, ask, deps, console,
+      chrome, navigator, R, idlePlan, pickLang, ask, taskIdentity, deps, console,
       Math: Object.assign(Object.create(Math), { random: () => f.random ?? Math.random() }), Date: { now: () => now },
       crypto: { randomUUID: () => 'token-' + ++seq },
       repliesSince: async () => f.active.map(uid => ({ uid })), loadCheckpoint: async () => f.checkpoint,
@@ -158,6 +159,20 @@ test('后台批量回关按间隔执行，先核对后记账，避免重复启�
   assert.equal((await f.command('start', batch)).reason, 'cooldown');
   assert.ok((await f.command('dismiss')).ok);
   assert.equal(f.job, undefined);
+});
+
+test('后台操作页没有用户名时仍核对账号和关系，切号或资料冲突时不再执行下一项', async () => {
+  for (const conflict of [true, false]) {
+    const f = fixture();
+    const diagnostic = { loaded: true, nav: false, initial: false, profile: false, source: 'none' };
+    f.owner = { viewerId: '42', handle: null, documentId: 'doc', diagnostic };
+    await f.start();
+    assert.equal(f.job.ok, 1);
+    f.owner = { ...f.owner, viewerId: conflict ? '42' : '43', diagnostic: { ...diagnostic, conflict } };
+    await f.next();
+    assert.deepEqual(f.requests.map(m => m.type), ['hello', 'checkRelation', 'relation', 'hello']);
+    assert.equal(f.job.reason, 'account');
+  }
 });
 
 test('拒绝非侧栏消息、超限、手动扫描断点、冲突锁及其他账号', async () => {
