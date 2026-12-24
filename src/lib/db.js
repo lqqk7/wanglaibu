@@ -1,44 +1,69 @@
 // 刷到的帖子、别人给我的回复，以及用户自选的本地保存目录句柄，存在扩展自己的 IndexedDB。
 import { addSnap } from './heat.js';
-const KEEP = 30 * 864e5;
+import { chatId, lastChat, latestReply, POST_KEEP as KEEP } from './last-chat.js';
 const STORES = ['posts', 'replies', 'sent', 'kv'];
 let opening;
 const open = () =>
   (opening ||= new Promise((ok, fail) => {
-    const r = indexedDB.open('wanglaibu', 3);
-    r.onupgradeneeded = () => {
-      const d = r.result;
-      // 旧记录没有浏览账号。升级事务中逐条搬迁，保留原始快照。
-      const old = d.objectStoreNames.contains('posts') && r.transaction.objectStore('posts');
-      if (old) old.name = 'oldPosts';
-      const posts = d.createObjectStore('posts', { keyPath: ['viewerId', 'id'] });
-      posts.createIndex('postedAt', 'postedAt');
-      if (old) old.openCursor().onsuccess = (event) => {
-        const row = event.target.result;
-        if (!row) return d.deleteObjectStore('oldPosts');
-        posts.put({ ...row.value, viewerId: '' });
-        row.continue();
-      };
-      d.createObjectStore('sent', { keyPath: 'id' }).createIndex('me', 'me');
-      if (!d.objectStoreNames.contains('replies')) d.createObjectStore('replies', { keyPath: 'id' }).createIndex('who', ['me', 'uid']);
-      if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+    const r = indexedDB.open('wanglaibu', 4);
+    r.onupgradeneeded = ({ oldVersion }) => {
+      const d = r.result, tx = r.transaction;
+      if (oldVersion < 3) {
+        // 旧记录没有浏览账号。升级事务中逐条搬迁，保留原始快照。
+        const old = d.objectStoreNames.contains('posts') && tx.objectStore('posts');
+        if (old) old.name = 'oldPosts';
+        const posts = d.createObjectStore('posts', { keyPath: ['viewerId', 'id'] });
+        posts.createIndex('postedAt', 'postedAt');
+        if (old) old.openCursor().onsuccess = (event) => {
+          const row = event.target.result;
+          if (!row) return d.deleteObjectStore('oldPosts');
+          posts.put({ ...row.value, viewerId: '' });
+          row.continue();
+        };
+        d.createObjectStore('sent', { keyPath: 'id' }).createIndex('me', 'me');
+        if (!d.objectStoreNames.contains('replies')) d.createObjectStore('replies', { keyPath: 'id' }).createIndex('who', ['me', 'uid']);
+        if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+      }
+      // v3 已有分账号的正文和双向日志，只补索引，不能再次搬迁。
+      for (const name of ['sent', 'replies']) tx.objectStore(name).createIndex('latest', ['me', 'uid', 'at']);
+      tx.objectStore('posts').createIndex('chat', ['viewerId', 'id', 'uid', 'postedAt', 'replyTo', 'replyToPost']);
     };
+    // 旧窗口迟迟未释放连接时，不让所有读写一直等待。原请求解锁后仍可恢复。
+    let blocked;
+    r.onblocked = () => { blocked = setTimeout(() => fail(new Error('Database upgrade blocked')), 5000); };
     r.onsuccess = () => {
+      clearTimeout(blocked);
       r.result.onversionchange = () => { r.result.close(); opening = null; };
+      opening = Promise.resolve(r.result);
       ok(r.result);
     };
-    r.onerror = () => { opening = null; fail(r.error); };
+    r.onerror = () => { clearTimeout(blocked); opening = null; fail(r.error); };
   }));
 const finished = (tx) => new Promise((ok, fail) => { tx.oncomplete = ok; tx.onerror = tx.onabort = () => fail(tx.error); });
 const result = (req) => new Promise((ok, fail) => { req.onsuccess = () => ok(req.result); req.onerror = () => fail(req.error); });
 
+// 通知已打开的时间线重查入口。只发发生变化的账号编号，不传帖子和正文。
+async function refreshChats(changes) {
+  if (!globalThis.chrome?.tabs || (changes && !changes.size)) return;
+  const { consent, showLastChat } = await chrome.storage.local.get(['consent', 'showLastChat']);
+  if (!consent || !showLastChat) return;
+  for (const { id } of await chrome.tabs.query({ url: 'https://x.com/*' })) {
+    chrome.tabs.sendMessage(id, { type: 'wlbChatChange', changes: changes && [...changes] }, { frameId: 0 }).catch(() => {});
+  }
+}
+
 export async function savePosts(posts, now = Date.now()) {
   const tx = (await open()).transaction(['posts', 'replies', 'sent'], 'readwrite');
   const store = tx.objectStore('posts');
+  const changes = new Set();
   for (const { toMe, ...p } of posts) {
-    if (toMe && p.uid !== toMe) tx.objectStore('replies').put({ id: p.id, me: toMe, uid: p.uid, at: p.postedAt });
+    if (toMe && p.uid !== toMe) {
+      tx.objectStore('replies').put({ id: p.id, me: toMe, uid: p.uid, at: p.postedAt });
+      changes.add(toMe + ':' + p.uid);
+    }
     if (p.uid === p.viewerId && p.replyTo && p.replyTo !== p.uid) {
       tx.objectStore('sent').put({ direction: 'out', id: p.id, me: p.uid, uid: p.replyTo, at: p.postedAt });
+      changes.add(p.uid + ':' + p.replyTo);
     }
     if (now - p.postedAt > KEEP) continue;
     const old = store.get([p.viewerId, p.id]);
@@ -48,6 +73,7 @@ export async function savePosts(posts, now = Date.now()) {
     };
   }
   await finished(tx);
+  refreshChats(changes).catch(() => {});
 }
 export async function prune(now = Date.now()) {
   const tx = (await open()).transaction('posts', 'readwrite');
@@ -71,6 +97,28 @@ export const allSent = () => all('sent');
 export const repliesFrom = async (me, uid) => result((await open()).transaction('replies').objectStore('replies').index('who').getAll([me, uid]));
 export const allReplies = () => all('replies');
 export const repliesSince = async (me, at) => (await result((await open()).transaction('replies').objectStore('replies').index('who').getAll(IDBKeyRange.bound([me], [me, []])))).filter((r) => r.at >= at);
+// 每个作者只取收、发两条最新索引键。列表不取正文，也不返回回复时间或帖子编号。
+export async function chatRecords(viewer, ids, detail = false, now = Date.now()) {
+  const tx = (await open()).transaction(['posts', 'replies', 'sent']);
+  const posts = tx.objectStore('posts');
+  const latest = async (uid, mine) => {
+    const index = tx.objectStore(mine ? 'sent' : 'replies').index('latest');
+    const c = await result(index.openKeyCursor(IDBKeyRange.bound([viewer, uid, 1], [viewer, uid, now]), 'prev'));
+    return c && chatId(c.primaryKey) ? { mine, id: c.primaryKey, at: c.key[2] } : null;
+  };
+  const read = async id => {
+    if (detail) return result(posts.get([viewer, id]));
+    const c = await result(posts.index('chat').openKeyCursor(IDBKeyRange.bound([viewer, id], [viewer, id, []])));
+    if (!c) return;
+    const [viewerId, , uid, postedAt, replyTo, replyToPost] = c.key;
+    return { viewerId, id, uid, postedAt, replyTo, replyToPost };
+  };
+  const rows = await Promise.all(ids.map(async uid => {
+    const [received, sent] = await Promise.all([latest(uid, false), latest(uid, true)]);
+    return lastChat(viewer, uid, latestReply(received, sent), read, detail, now);
+  }));
+  return detail ? rows[0] : rows.filter(Boolean);
+}
 export async function getKV(key) {
   return result((await open()).transaction('kv').objectStore('kv').get(key));
 }
@@ -122,9 +170,11 @@ export async function restore(posts, replies, sent = [], now = Date.now()) {
     old.onsuccess = () => { if (!(old.result?.seenAt > p.seenAt)) store.put(p); };
   }
   await finished(tx);
+  refreshChats().catch(() => {});
 }
 export async function clear() {
   const tx = (await open()).transaction(STORES, 'readwrite');
   for (const s of STORES) tx.objectStore(s).clear();
   await finished(tx);
+  refreshChats().catch(() => {});
 }

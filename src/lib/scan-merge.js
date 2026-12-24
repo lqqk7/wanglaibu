@@ -35,6 +35,32 @@ export function alignHead(previous, head) {
   return head.concat(tail);
 }
 
+// 挂机复核可连续读几页。只拼接有连续重合段的尾部，绝不按人数增减猜测成员。
+export function mergeIdleHead(previous, head, terminal) {
+  const fresh = uniqueIds(head);
+  if (!fresh || !uniqueIds(previous)) return null;
+  if (terminal) return head.slice();
+  const overlap = 30;
+  if (head.length < overlap) return null;
+  const end = previous.findIndex(u => u.id === head.at(-1).id);
+  if (end < overlap - 1 || end >= 200) return null;
+  for (let i = 0; i < overlap; i++) if (previous[end - i].id !== head.at(-1 - i).id) return null;
+  const tail = previous.slice(end + 1);
+  return tail.some(u => fresh.has(u.id)) ? null : head.concat(tail);
+}
+
+// 未通过整表核对的候选只用于本轮逐人查证，不参与名册的增减、留存或历史计算。
+export function idlePool(following, followers, followingOK) {
+  const mine = uniqueIds(following), fans = uniqueIds(followers);
+  if (!mine || !fans) return null;
+  const compact = ({ id, handle, name, blue, requested, locked, notice, followsMe, iFollow }) =>
+    ({ id, handle, name, blue, requested, locked, notice, followsMe, iFollow });
+  return {
+    fans: followers.filter(u => u.blue && !u.iFollow && !u.requested && !mine.has(u.id)).map(compact),
+    out: followingOK ? following.filter(u => u.followsMe === false && !fans.has(u.id)).map(compact) : [],
+  };
+}
+
 export function finishScan(prev, following, followers, counts, now) {
   const fans = uniqueIds(followers);
   if (!fans || fans.size !== counts?.followers || !uniqueIds(following)) return null;

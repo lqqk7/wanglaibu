@@ -147,6 +147,21 @@
     };
   }
 
+  // 查看数只按帖子自己的 ID 取值，不依赖完整作者资料或时间线外层结构。
+  function parsePostViews(json) {
+    const seen = new Map();
+    walk(json, o => {
+      if (o.promotedMetadata || o.promoted_metadata) return false;
+      if (!o.views || !(o.__typename === 'Tweet' || o.legacy?.created_at || o.core?.user_results)) return;
+      const id = o.rest_id ?? o.legacy?.id_str;
+      const count = o.views.count;
+      if (typeof id !== 'string' || !/^\d{1,25}$/.test(id) || !/^\d+$/.test(count) ||
+          !Number.isSafeInteger(Number(count)) || o.views.state === 'Disabled') return;
+      seen.set(id, { id, views: Number(count) });
+    });
+    return [...seen.values()];
+  }
+
   function parsePosts(json) {
     const posts = new Map();
     walk(json, (o) => {
@@ -315,5 +330,5 @@
     return `${h}_${tid}${suffix}.${e}`;
   }
 
-  globalThis.__wanglaibuParse = { isRetryLabel, normUser, parseUserPage, parseInitialViewer, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions, parseUsers, parseMedia, ytdlpCmd, mediaFilename };
+  globalThis.__wanglaibuParse = { isRetryLabel, normUser, parseUserPage, parseInitialViewer, parsePosts, parsePostViews, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions, parseUsers, parseMedia, ytdlpCmd, mediaFilename };
 })();

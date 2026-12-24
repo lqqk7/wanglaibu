@@ -1,6 +1,7 @@
 // 只在用户点击后读取当前帖子、请求图片并在本机绘图。预览和导出共用同一张画布。
 (() => {
   const ARTICLE = 'article[data-testid="tweet"]';
+  const tools = globalThis.wlbPostTools;
   const PHOTO = '[data-testid="tweetPhoto"]';
   const FAMILY = 'system-ui, "PingFang SC", "Segoe UI", sans-serif';
   const SEGMENTS = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -470,16 +471,13 @@
     if (!enabled || !chrome.runtime?.id) return;
     for (const art of document.querySelectorAll(ARTICLE)) {
       if (art.parentElement.closest(ARTICLE) || art.closest('[data-testid="placementTracking"]') || art.querySelector('[data-testid="promotedIndicator"]')) continue;
-      if (!art.querySelector('[data-wlb-postcard]')) {
-        const actions = art.querySelector('[role="group"]');
-        const anchor = art.querySelector('[data-testid="caret"]');
-        const b = button(t('截图', 'Image'), () => openEditor(art));
+      const actions = tools.slot(art, english);
+      if (actions && !actions.querySelector('[data-wlb-postcard]')) {
+        const b = button('', () => openEditor(art));
         b.dataset.wlbPostcard = '';
+        b.ariaLabel = t('截图', 'Screenshot');
         b.title = t('往来簿 · 生成帖子截图', 'Wanglaibu · Create a post image');
-        b.style.cssText = 'flex:none;cursor:pointer;white-space:nowrap;background:none;color:inherit;font:600 12px/24px system-ui;border:1px solid #8190a866;border-radius:14px;padding:0 8px';
-        if (actions) actions.append(b);
-        else if (anchor) anchor.before(b);
-        else art.append(b);
+        tools.add(actions, b);
       }
       for (const host of art.querySelectorAll(PHOTO)) {
         const src = host.querySelector('img[src*="pbs.twimg.com/media/"]')?.src;
@@ -513,7 +511,7 @@
     editor?.close();
     for (const b of document.querySelectorAll('[data-wlb-postcard], [data-wlb-copy-photo]')) {
       if (b.dataset.restorePosition != null && !b.parentElement.querySelector('[data-wlb-media-pin]')) b.parentElement.style.position = b.dataset.restorePosition;
-      b.remove();
+      tools.remove(b);
     }
     if (enabled) {
       observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });

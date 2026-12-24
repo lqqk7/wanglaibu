@@ -2,3 +2,9 @@ dist/
 node_modules/
 .DS_Store
 store/listing.md
+
+/src/models/vendor/
+
+# 训练工作区和生成模型实验只保留在本机。
+/tools/training
+/tools/model-eval/generation/

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { alignHead, finishScan } from '../src/lib/scan-merge.js';
+import { alignHead, finishScan, mergeIdleHead, idlePool } from '../src/lib/scan-merge.js';
 import { emptyState, applyFollowing, scanWait } from '../src/lib/relations.js';
 import { pickLang } from '../src/lib/i18n.js';
 
@@ -120,7 +120,7 @@ function fixture() {
             messages.push(structuredClone(msg));
             if (msg.type === 'hello') done({ ok: true, ...f.viewer, documentId: id + '-' + (tabs.get(id).reloads || 0) });
             if (msg.type === 'following') f.following ? f.following(page, done) : done({ ok: true, users: [user(1)], counts, end: true });
-            if (msg.type === 'scanPosition') done(f.head);
+            if (msg.type === 'scanPosition') done(f.getHead?.() || f.head);
             if (msg.type === 'scroll') f.scroll(page, done);
           },
         };
@@ -140,7 +140,7 @@ function fixture() {
         capture(api) { f.api = api; },
         recordDiagnostic(code) { f.diagnostics.push(code); },
         recordConnection() { f.diagnostics.push('X_UNREACHABLE'); },
-        chrome, scanRecord, alignHead, finishScan, emptyState, applyFollowing, scanWait, pickLang, console,
+        chrome, scanRecord, alignHead, finishScan, mergeIdleHead, idlePool, emptyState, applyFollowing, scanWait, pickLang, console,
         crypto: { randomUUID: () => 'id-' + ++seq }, Date: { now: () => now },
         navigator: { locks: { request: async (_, options, run) => run({}) } },
         // 只推进等待新标签加载的短计时。长超时、限流闹钟由测试控制。
@@ -744,6 +744,61 @@ test('子扫描仅接受当前会话的同账号任务，独立取消，不覆�
   assert.match(f.toolbar.title, /睡眠挂机.*已暂停/);
 });
 
+test('挂机翻页中断后按闹钟核对首页并续扫，同一断点连续失败最多重试三次', async () => {
+  for (const recover of [true, false]) {
+    const f = fixture();
+    const taskId = 'idle';
+    f.session = taskId;
+    await f.local.set({ taskJob_42: { taskId, phase: 'scanning', kind: 'idle' } });
+    f.scroll = (page, done) => {
+      page([user(1)], 'first');
+      done({ ok: true, foreground: true });
+    };
+    const head = f.head;
+    let resumed = false;
+    f.onReload = () => {
+      const seed = f.seeds.at(-1);
+      if (seed === 'first') f.head = { ...head, seed, users: [user(2)], cursor: 'saved' };
+      else if (resumed && recover) f.head = { ...head, seed, users: [user(3)], cursor: '0|end', terminal: true, counts };
+      else f.head = { ok: false, viewerId: '42' };
+    };
+    f.getHead = () => f.data[job].rechecking ? { ...head, users: [user(1), user(2), user(3)], counts, terminal: true } : f.head;
+    assert.equal(await f.api.startScan({ ...owner, taskId }), true);
+    await tick();
+    let previous = f.data[job].startedAt;
+    for (let i = 0; i < (recover ? 1 : 3); i++) {
+      const { phase, retryAt, got, total } = f.data[job];
+      assert.equal(phase, 'waiting');
+      assert.deepEqual([got, total], [2, 3]);
+      assert.ok(retryAt > previous);
+      assert.deepEqual(f.alarms.get(job), { when: retryAt });
+      assert.equal(f.records.get('42').meta.cursor, 'saved');
+      assert.equal(f.tabs.size + f.commits.length + f.notices.length, 0);
+      f.head = head;
+      resumed = true;
+      await f.alarm(retryAt - 1);
+      assert.equal(f.calls('qualityFilter').length, i + 1);
+      await f.alarm(retryAt);
+      previous = retryAt;
+    }
+    assert.equal(f.calls('following').length, 1);
+    assert.equal(f.calls('scroll').length, 1);
+    assert.equal(f.calls('scanPosition').length, f.seeds.length + (recover ? 2 : 3), '每次自动续扫先核对首页');
+    assert.deepEqual(f.seeds, ['first', ...Array(recover ? 2 : 4).fill('saved')]);
+    assert.equal(f.data[job].phase, recover ? 'complete' : 'foreground');
+    assert.equal(f.commits.length, recover ? 1 : 0);
+    if (recover) assert.deepEqual(f.data.state_42.followerIds, ['1', '2', '3']);
+    else {
+      const runId = f.data[job].runId;
+      assert.equal(await f.api.stopScan('42', taskId, runId), true);
+      assert.equal(f.data[job].taskId, null);
+      assert.equal(f.records.get('42').meta.cursor, 'saved');
+      assert.equal(f.data[job].phase, 'foreground');
+    }
+    assert.equal(f.alarms.size + f.tabs.size + f.notices.length, 0);
+  }
+});
+
 test('后台翻页将文档加载时间计入间隔，保留最小间距，余量低时维持原等待', async () => {
   for (const [load, remaining, delay] of [[1500, 40, 2000], [3200, 20, 900], [1500, 5, 3500]]) {
     const f = fixture();
@@ -783,5 +838,223 @@ test('写回等待状态的最后一刻暂停或停止，不能被自动唤醒�
     assert.equal(f.records.has('42'), action === 'paused');
     await f.alarm();
     assert.equal(f.calls('scroll').length, 1);
+  }
+});
+
+const people = (start, n) => Array.from({ length: n }, (_, i) => user(start + i));
+function idleFixture(fans, totals = { following: 1, followers: fans.length }) {
+  const f = fixture();
+  const taskId = f.session = 'idle';
+  f.data.taskJob_42 = { taskId, phase: 'scanning', kind: 'idle', headIds: fans.slice(0, 200).map(u => u.id) };
+  f.scroll = (_, done) => done({ ok: true, end: true, terminal: true, users: fans, counts: totals });
+  f.head = { ...f.head, users: fans.slice(0, 50), terminal: fans.length <= 50, counts: totals };
+  f.runIdle = async (incremental = false) => {
+    assert.ok(await f.api.startScan({ ...owner, taskId, incremental }));
+    await tick();
+    return f.data[job];
+  };
+  return f;
+}
+
+test('挂机末页持久化后复读新首页，新增粉丝接回原名单，跟踪入库一次', async () => {
+  const users = people(100, 110);
+  const f = idleFixture(users);
+  f.head = { ...f.head, users: [user(99), ...users.slice(0, 49)], counts: { following: 1, followers: 111 } };
+  const result = await f.runIdle();
+  assert.deepEqual([result.phase, result.partial, result.mismatch], ['complete', false, false]);
+  assert.equal(f.data.state_42.followerIds.length, 111);
+  assert.equal(f.data.state_42.followerIds[0], '99');
+  assert.equal(f.commits.length, 1);
+  assert.ok(f.jobs.some(j => j.rechecking));
+  assert.deepEqual(result.events.map(e => e.type), ['quality', 'followers', 'head']);
+  assert.deepEqual([result.audit.following, result.audit.followingTotal, result.audit.followingOK], [1, 1, true]);
+  assert.deepEqual([result.audit.followers, result.audit.followersTotal, result.audit.followersOK], [111, 111, true]);
+  assert.deepEqual([result.audit.headCount, result.audit.partial, result.audit.mismatch], [50, false, false]);
+  assert.equal(result.audit.startedAt, result.startedAt);
+  assert.equal(result.audit.quality, 'off');
+  assert.ok(result.audit.endedAt >= result.audit.startedAt);
+  assert.equal(f.calls('qualityFilter').length, 2);
+  assert.equal(f.records.size + f.tabs.size, 0);
+});
+
+test('挂机增减相抵也检查头部，人数不符保留原名册，关注未核准时禁止取关', async () => {
+  for (const op of ['Following', 'Followers']) {
+    const users = people(100, 110);
+    const f = idleFixture(users);
+    const old = structuredClone(f.data.state_42);
+    f.head = { ...f.head, users: [{ ...user(99), blue: true }, ...users.slice(0, 49)],
+      counts: { following: op === 'Following' ? 2 : 1, followers: op === 'Following' ? 111 : 110 } };
+    const result = await f.runIdle();
+    assert.deepEqual([result.phase, result.partial, result.mismatch], ['complete', true, true]);
+    assert.equal(result.followingOK, op !== 'Following');
+    assert.equal(result.audit.followingOK, op !== 'Following');
+    assert.equal(result.audit.followersOK, op !== 'Followers');
+    assert.deepEqual(result.pool.fans.map(u => u.id), ['99']);
+    assert.deepEqual(result.pool.out.map(u => u.id), op === 'Following' ? [] : ['1']);
+    assert.deepEqual(f.data.state_42, old);
+    assert.equal(f.commits.length + f.records.size, 0);
+  }
+});
+
+test('增量轮核对关注，再读粉丝前两页对齐，不重扫后段、不写正式名册', async () => {
+  const users = people(100, 100);
+  const f = idleFixture(users);
+  f.head.users = [{ ...user(77), blue: true }, ...users.slice(0, 19)];
+  f.head.counts.followers = 101;
+  f.onReload = () => { f.head = { ...f.head, cursor: 'next', seed: 'first', users: users.slice(19, 39) }; };
+  const result = await f.runIdle(true);
+  assert.deepEqual([result.phase, result.incremental, result.partial, result.mismatch], ['complete', true, true, false]);
+  assert.equal(f.calls('following').length, 1);
+  assert.equal(f.calls('scanPosition').length, 2);
+  assert.equal(f.calls('scroll').length + f.commits.length, 0);
+  assert.equal(result.headIds.length, 101);
+  assert.deepEqual([result.audit.incremental, result.audit.followers, result.audit.followersTotal,
+    result.audit.headCount, result.audit.followersOK], [true, 40, 101, 40, null]);
+  assert.deepEqual(result.pool.fans.map(u => u.id), ['77']);
+  assert.equal(f.calls('qualityFilter').length, 2);
+});
+
+test('增量三页接不上自动回到完整扫描，并在结束时再次核对头部', async () => {
+  const fans = people(100, 100);
+  const f = idleFixture(fans);
+  f.data.taskJob_42.headIds = people(500, 100).map(u => u.id);
+  f.getHead = () => {
+    const page = f.seeds.length;
+    if (f.data[job].rechecking) return f.head;
+    return { ...f.head, cursor: 'p' + (page + 1), seed: page ? 'p' + page : '', users: fans.slice(page * 30, page * 30 + 30) };
+  };
+  const result = await f.runIdle(true);
+  assert.deepEqual([result.phase, result.incremental, result.fallback, result.partial], ['complete', false, true, false]);
+  assert.deepEqual(result.events.map(e => e.type), ['quality', 'followers', 'fallback', 'head']);
+  assert.deepEqual([result.audit.incremental, result.audit.fallback], [false, true]);
+  assert.equal(f.calls('following').length, 1);
+  assert.equal(f.calls('scroll').length, 1);
+  assert.equal(f.calls('scanPosition').length, 4);
+  assert.equal(f.commits.length, 1);
+});
+
+test('挂机补扫和增量限流后等待，到点只重读头部，不重扫或提前提交', async () => {
+  for (const incremental of [true, false]) {
+    const f = idleFixture(people(100, 100));
+    f.data.taskJob_42.roundNo = 4;
+    f.following = (_, done) => done({ ok: true, users: [user(1)], counts: { following: 1, followers: 100 }, end: true });
+    const head = f.head;
+    f.head = { ok: false, viewerId: '42', waitUntil: f.until };
+    const result = await f.runIdle(incremental);
+    assert.equal(result.phase, 'waiting');
+    assert.equal(result.audit.rateCount, 1);
+    assert.equal(result.audit.following, 1);
+    assert.deepEqual(result.events.at(-1), { at: result.startedAt, round: 4, type: 'wait',
+      reason: 'scanRate', until: f.until, op: 'Followers', got: incremental ? 0 : 100, total: 100 });
+    assert.equal(f.commits.length, 0);
+    assert.equal(f.records.get('42').meta.got, incremental ? 0 : 100);
+    await f.alarm(f.until - 1);
+    assert.equal(f.data[job].audit.rateCount, 1);
+    assert.equal(f.data[job].events.filter(e => e.reason === 'scanRate').length, 1);
+    assert.equal(f.calls('scanPosition').length, 1);
+    f.head = head;
+    await f.alarm();
+    assert.equal(f.data[job].phase, 'complete');
+    assert.equal(f.data[job].incremental, incremental);
+    const { events, audit } = f.data[job];
+    assert.equal(audit.rateCount, 1);
+    assert.equal(audit.startedAt, result.startedAt);
+    assert.equal(audit.endedAt, f.until);
+    assert.ok(events.every(e => e.round === 4));
+    assert.deepEqual(events.filter(e => e.reason === 'scanRate').map(e => e.type), ['wait', 'continue']);
+    assert.equal(events.find(e => e.type === 'continue').at, f.until);
+    assert.equal(f.calls('following').length, 1);
+    assert.equal(f.calls('scroll').length, incremental ? 0 : 1);
+    assert.equal(f.commits.length, incremental ? 0 : 1);
+    assert.equal(f.records.size, 0);
+  }
+});
+
+test('复核失败后显示自动复核时间，不能记为限流，不能提前报告名册已核准', async () => {
+  const f = idleFixture(people(100, 100));
+  f.quality = () => f.calls('qualityFilter').length === 2 ? { ok: false } : off;
+  const waiting = await f.runIdle();
+  assert.equal(waiting.phase, 'waiting');
+  assert.equal(waiting.events.at(-1).reason, 'verify');
+  assert.equal(waiting.events.at(-1).until, waiting.verifyAt);
+  assert.equal(waiting.audit.rateCount, 0);
+  assert.equal(waiting.audit.endedAt, undefined);
+  assert.equal(waiting.audit.followersOK, undefined);
+  assert.equal(waiting.audit.quality, 'unknown');
+  await f.alarm(waiting.verifyAt);
+  const done = f.data[job];
+  assert.equal(done.phase, 'complete');
+  assert.deepEqual(done.events.filter(e => e.reason === 'verify').map(e => e.type), ['wait', 'continue']);
+  assert.equal(done.audit.rateCount, 0);
+  assert.equal(done.audit.endedAt, waiting.verifyAt);
+  assert.equal(done.audit.quality, 'off');
+});
+
+test('挂机复核开关期间刷新设置页或切号，不记录为已关闭，不提交名册或候选', async () => {
+  for (const incremental of [true, false]) {
+    for (const switchAccount of [true, false]) {
+      const f = idleFixture(people(100, 110));
+      f.quality = tab => {
+        if (f.calls('qualityFilter').length === 2) {
+          if (switchAccount) f.viewer = { ...owner, viewerId: '43' };
+          else tab.reloads = 1;
+        }
+        return off;
+      };
+      const result = await f.runIdle(incremental);
+      assert.equal(result.phase, switchAccount ? 'account' : 'waiting');
+      assert.equal(result.audit.quality, 'unknown');
+      assert.equal(result.pool, undefined);
+      assert.equal(f.commits.length, 0);
+      if (!switchAccount) {
+        await f.alarm(result.verifyAt);
+        assert.equal(f.data[job].phase, 'complete');
+        assert.equal(f.data[job].audit.quality, 'off');
+      }
+    }
+  }
+});
+
+test('挂机补扫后过滤重开、核验错误账号均不产出任何候选', async () => {
+  for (const incremental of [true, false]) {
+    const f = idleFixture(people(100, 110));
+    f.quality = () => f.calls('qualityFilter').length > 1 ? { ...off, enabled: true } : off;
+    const result = await f.runIdle(incremental);
+    assert.equal(result.phase, 'filter');
+    assert.equal(result.audit.quality, 'filter');
+    assert.equal(result.pool, undefined);
+    assert.equal(f.commits.length, 0);
+    const g = idleFixture(people(100, 110));
+    g.head.viewerId = '77';
+    assert.equal((await g.runIdle(incremental)).phase, 'account');
+    assert.equal(g.data[job].pool, undefined);
+    assert.equal(g.commits.length, 0);
+  }
+});
+
+test('挂机限流期间新增 31 名粉丝，恢复时能用第二页对齐并沿原游标继续，接不上则只重读粉丝', async () => {
+  for (const match of [true, false]) {
+    const saved = people(100, 150);
+    const fresh = match ? people(69, 181) : people(500, 150);
+    const f = idleFixture(saved);
+    const totals = { following: 1, followers: fresh.length + 1 };
+    f.scroll = (page, done) => {
+      page(saved, 'saved', f.until);
+      done({ ok: true, waiting: true, waitUntil: f.until });
+    };
+    f.getHead = () => {
+      const seed = f.data[job].rechecking ? '' : f.seeds.at(-1) || '';
+      const pos = seed === 'saved' ? fresh.length : Number(seed);
+      const terminal = pos === fresh.length;
+      return { ok: true, viewerId: '42', seed, users: terminal ? [user(800)] : fresh.slice(pos, pos + 50),
+        cursor: terminal ? '0|end' : String(pos + 50), counts: totals, total: totals.followers, terminal };
+    };
+    assert.equal((await f.runIdle()).phase, 'waiting');
+    await f.alarm();
+    assert.equal(f.data[job].phase, 'complete');
+    assert.deepEqual(f.seeds, match ? ['50', 'saved'] : ['50', '100', '150']);
+    assert.deepEqual(f.data.state_42.followerIds, [...fresh, user(800)].map(u => u.id));
+    assert.equal(f.calls('following').length, 1);
+    assert.equal(f.commits.length, 1);
   }
 });

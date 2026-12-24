@@ -137,22 +137,7 @@ dialog.reading textarea:focus { outline: 2px solid var(--in); outline-offset: -1
 #commentEditor .commentQuote:hover { color: var(--in); }
 #commentDraft { font-size: 15px; line-height: 1.6; }
 #commentEditor .commentCopy { flex: none; padding-inline: 14px; }
-#commentEditor section { border-top: 1px solid var(--rule); padding-top: 10px; }
-#commentEditor .commentAngles { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
-#commentEditor .commentAngle {
-  justify-content: start;
-  white-space: normal;
-  text-align: left;
-  font-weight: 500;
-  color: var(--in);
-  background: var(--accent-surface);
-  border-color: transparent;
-  border-radius: 8px;
-}
-#commentEditor .btns { margin-top: 7px; gap: 6px; }
 #commentEditor [role=status]:empty { display: none; }
-#commentEditor .btns button { white-space: normal; }
-#commentEditor section > .dim { margin-top: 7px; }
 @media (max-width: 359px) {
   .reading { --gutter: 12px; }
   .reading .hot, dialog.reading[open] { padding: 12px; }

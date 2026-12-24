@@ -15,13 +15,13 @@
 
 <p><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
-<p><strong>Who came, who left, one page a day.</strong><br>A Chrome side panel that tracks follower changes on your X account, with batch follow back and unfollow.<br>Free forever. No ads, no sign-up. Data stays in your local browser.</p>
+<p><strong>Who followed, who left, one page a day.</strong><br>Track changes to your X connections, revisit public replies and find posts you’ve read in Chrome’s side panel.<br>Free forever. No ads or separate sign-up. Your records stay in this browser.</p>
 
-<p><a href="#install">Install</a> · <a href="#features">Features</a> · <a href="#risk-and-disclaimer">Risk</a> · <a href="PRIVACY.md#english-version">Privacy</a> · <a href="https://github.com/lqqk7/wanglaibu/issues">Feedback</a></p>
+<p><a href="https://github.com/lqqk7/wanglaibu/releases/tag/v0.3.4">0.3.4 release notes</a> · <a href="#install">Install</a> · <a href="#features">Features</a> · <a href="#risk-and-disclaimer">Risk</a> · <a href="PRIVACY.md#english-version">Privacy</a> · <a href="https://github.com/lqqk7/wanglaibu/issues">Feedback</a></p>
 
 </div>
 
-![Today: new followers and unfollows by day](store/en/1-today.png)
+![New followers and unfollows by day in Today](store/0.3.4/en/01-today.png)
 
 ## Install
 
@@ -57,7 +57,32 @@ Store updates go through review and may arrive a few days after a GitHub release
 | Person | Your history with one person, previous names, a private note, follow or unfollow, skip in batch unfollows, and mutual connection card |
 | Stats | Daily posts, replies, views, net follows, qualified views, rate and 500K ETA countdown, with a summary as text or an image. Follower count chart and 16-week activity heatmap (shareable as an image), with who came and left on any day you pick. 7-day summary and monthly ledger images, plus a combined Share Image builder where you choose sections and privacy masks to export one image. People who left and came back, and how often |
 | Discover | Opens Picks. Switch to Hot, Ideas or History from this tab. Hot tracks posts you have seen and estimates whether they are still rising. Can read an X list you choose, rank posts above their author’s usual views (“Above usual”), and show only posts you have not replied to. Off by default, and not a ranking of all of X |
-| Settings | Change language at the top. Expand X pages, Connections and scans, Data and backups or About to manage features including Chinese text for X Analytics, a follow button on home timeline posts, post pages and replies (Follow, Follow back, Following or Mutual, plus local notes, past unfollows and previous names, off by default), Save post media (per-media Save buttons for X original photos/GIFs/videos, one-click ZIP batch download for multi-media posts via optional downloads permission, plus yt-dlp copy for external video links, off by default), Sleep mode, reply context on Notifications (shows which post each reply answers, off by default), skip list, scan and batch cooldowns, backup and restore, clear local data |
+| Settings | Change language at the top. Expand Semantic history search, X pages, Connections and scans, Data and backups or About to manage features including Chinese text for X Analytics, a follow button on home timeline posts, post pages and replies (Follow, Follow back, Following or Mutual, plus local notes, past unfollows and previous names, off by default), Save post media (per-media Save buttons for X original photos/GIFs/videos, one-click ZIP batch download for multi-media posts via optional downloads permission, plus yt-dlp copy for external video links, off by default), Sleep mode, reply context on Notifications (shows which post each reply answers, off by default), skip list, scan and batch cooldowns, backup and restore, clear local data |
+
+### 0.3.4 · Clean timeline, Last conversation and By memory
+
+Collapse follow-for-follow invitations on Home, revisit a public exchange or find a post from a few words. These screenshots use sample data. Open any image to see it full size.
+
+| Clean timeline | Last conversation |
+| --- | --- |
+| ![Collapsed invitations with options to show the post or always show the author](store/0.3.4/en/02-clean.png) | ![Revisiting three public messages recorded on this device](store/0.3.4/en/03-chat.png) |
+| **Find posts by memory** | **People and groups** |
+| ![Finding a post with the words lifetime and pricing](store/0.3.4/en/04-history.png) | ![Filtering contacts by group and protecting accounts](store/0.3.4/en/05-people.png) |
+
+| Goal | Where | How it works |
+| --- | --- | --- |
+| See fewer follow exchanges and check-ins | Discover → Picks → Clean timeline, or Settings → X pages | Choose Off, Mark only or Collapse per account. Only clear, short invitations on Home qualify. Check the reason, expand one post, always show an author or undo that choice. Exceptions use handles and need updating if a handle changes. |
+| Remember the last exchange with someone | Settings → X pages → Last conversation | On Home or a post page, choose Last exchange or Last reply under the author. See up to three locally recorded posts connected by direct replies, in order, with original links. One-way replies are labeled separately. No entry appears without a record. |
+| Find a post without the exact words | Discover → History → By memory | Try a few words in any order or include an exact @handle. Filter by date, type, Saved or Later. Click Find or press Enter. Literal matches come first. Partial matches and similar topics appear under Possibly related. |
+
+All three features are free. Clean timeline works without recording. Collapsed posts accrue no History viewing time until expanded. Hot records loaded posts separately. Enable recording in Discover → Hot to collect new public exchanges. Only locally recorded replies are available. After 30 days from publication, or when the text is missing, only available times and links remain. The extension does not fetch conversation history or read direct messages.
+
+By memory searches only this account’s recorded History, including Saved and Later. It cannot recover posts you never recorded.
+
+There is one extension package. Clean timeline, conversation history and word-based search work without downloading a model. To search Chinese posts by meaning, choose Add semantic search in Discover → History → By memory or download BGE (about 24.3 MB) in Settings → Semantic history search. After download, searches load BGE on demand and may show up to five related posts. Open the original post to check it. Word-based search still works if you delete BGE.
+
+- Wanglaibu contacts Hugging Face and its file hosts only when you select Download. Keep the panel open during the download. Queries and posts stay local. Initial comparisons may take time. Narrow the filters to speed up the search. Results appear in batches and canceling keeps the candidates already shown. After you leave History, the model unloads after three idle minutes. Switching accounts or selecting Unload releases it immediately. The files stay on this device. Legacy E5 files can only be deleted.
+- Choose Draft reply in Picks to quote a sentence, write and copy. Closing the editor or switching accounts clears the draft. The extension does not generate follow-up questions, fill X reply fields or post replies.
 
 ### 0.3.2 · Username detection and redacted diagnostics
 
@@ -77,9 +102,8 @@ When X omitted the profile link, the side panel could show a numeric account ID 
 - Select multiple groups in Details, or create, rename and delete groups. Enable group labels to see groups and notes under names on X profiles, Home and Lists.
 - Choose Discover to open Picks, or use the shortcut in Today. With Hot recording on, Picks selects up to ten posts loaded for your current account from Home, Search, lists, profiles and post pages. Choose 24 hours, 3 days or 7 days and a topic or your own keywords. Under “Find more posts”, review a search before opening X or save multiple X lists by topic. Refresh after browsing.
 - Local rules look for firsthand experiences, practical steps, observations and specific questions. Similar posts are grouped. Engagement requests can be found under Hidden and restored. Mark posts useful, choose to see less or reset your feedback. Short posts, media and irony may be misread. Your X timeline and Hot rankings stay unchanged.
-- Select “Find ideas” for editable prompts to test something, tell a story or consider another angle. Follow the links to the original posts and any related questions. Search Ideas, copy an outline, mark it written, add a published post link or delete it. Prompts use local templates.
+- Select “Find ideas” for editable prompts to test something, tell a story or consider another angle. Follow the links to the original posts and any related questions. Search Ideas, copy an outline, mark it written, add a published post link or delete it. Prompts use local templates. No model download or cloud generation is needed.
 - Topics, lists, feedback and ideas are saved separately per account. To migrate them, select “Include topics, feedback and idea notes in the backup” in Settings before exporting. Keep backups private.
-- Choose “Draft reply” in Picks to quote a sentence, add a question, edit and copy. The questions use local templates. Closing the editor or switching accounts clears the draft. The extension never fills in the X reply box or posts a reply.
 
 ### GIF saving fix in 0.2.7
 
@@ -105,10 +129,11 @@ These screenshots use sample accounts, posts and numbers. Select an image to vie
 - **Stats → Connections** shows your closest contacts, an interactive radar, people you lost touch with and repeat departures and returns. Scores use replies, exchanges, active days and mutual follow duration. Radar settings are saved per account. The radar and shared image include all eligible contacts by default. Enter a positive number to show the top contacts or clear the field to show everyone. Scroll to explore larger radars. Choose all history or the last 1–365 days including today. With a date filter, only contacts with replies in that period qualify and mutual duration points are capped to that window. Copy or download a PNG with the period, avatars and handles. Open a contact to see the first recorded reply and follow order when known.
 - **Followers, Replies and Year** show audience composition, departures within 24 hours, retention and reply views. The first conclusive full scan at least seven days after a new follow checks continuous retention. Pending cases are excluded. Share the ranking, monthly reply card or year in review. Reports cover local history, including up to 5,000 relationship events. Views use the latest local observation of posts published in the past 30 days.
 - **People → Details**. Open Groups to select existing groups or create one at the bottom. Renaming or deleting a group affects all its members. Unchecking a group removes only this person. Select Done to save. Filter by group, protect a whole group or review its posts recorded over the past week. The Peers tag counts toward the audience breakdown. Star contacts to flag name changes and confirmed lost mutuals in Today for seven days.
+- **Post tools**. Open the grid beside “…” at the top right of a post to choose Screenshot or Reply later. If only one feature is enabled, click the camera or clock directly.
 - **Discover → History** requires a per-account opt-in that also enables Hot recording. History records a post after at least 45% of it (or the viewport for tall posts) is visible for about 0.65 seconds. Search excerpts by keyword, author, date or type. Save posts, mark them for later replies, delete entries, dim repeats, highlight keywords and resume reading. Up to 2,000 ordinary entries last 30 days. Saved and Later keep up to 500 entries together until removed. Excerpts contain up to 800 characters. To stop Hot recording too, turn it off in Hot.
 - **Settings** has separate controls for mutual duration, reply counts, groups and profile history. Enable groups to see groups and notes under names on profiles, Home and Lists without enabling follow buttons. These labels may appear in screenshots or screen shares. Set your join date for anniversary reminders. Post cards request access to X images. Copy original photos or export PNG cards with optional context, quotes, privacy controls, backgrounds and aspect ratios. Expand long posts first. Videos appear as text labels.
 
-### Other screenshots
+### Other screenshots from earlier versions
 
 | People | Batch actions |
 | --- | --- |
@@ -169,7 +194,7 @@ The interface is available in English and Simplified Chinese. It follows Chrome�
 - the day the scan found it, for follows that appeared between two scans. The real time may be slightly earlier;
 - “Followed before” a date, for follows that already existed at the first scan.
 
-The 7-day, 100-day and anniversary reminders use these dates. If someone followed you before the first scan, the date is unknown and there is no anniversary reminder.
+The 7-day reminder counts from when you followed someone. The 100-day reminder, anniversaries and cards count from the later of the two follow dates. If either person unfollows and follows again, the count restarts. If you were already mutuals at the first scan and no start date was recorded, the card omits the duration and no anniversary reminder appears.
 
 **Batch follow back and unfollow**
 
@@ -181,9 +206,11 @@ The 7-day, 100-day and anniversary reminders use these dates. If someone followe
 
 **Sleep mode (off by default)**
 
-- Select “Start” in Settings and confirm. Sleep mode runs a full scan every 30–60 minutes at random. It stops if Quality filter is on or cannot be checked.
+- Select “Start” under Sleep mode in Settings. The extension checks that X’s Quality filter is off before starting. The first scan covers both lists. Each round ends with a random wait of 30–45 minutes before checking your following list and newest followers again. It runs a full scan again on the first round after three hours or if the new pages cannot be matched to the previous list.
+- Each full scan ends by rereading up to three pages of the newest followers. If counts still disagree or the scan was incremental, the last full roster stays intact. Missing entries alone never count as unfollows. The extension checks each relationship with X before acting and skips accounts it cannot verify. If the following count is unconfirmed, only follow-backs are allowed that round.
 - Each round has 15 actions in total. It first follows back blue-check accounts in “I don’t follow”; if they can all be followed back that round, the remaining actions unfollow people in “Don’t follow me” (blue check or not), oldest follows first. The unfollow threshold can be 3, 5 or 7 days since following, or any time.
-- People you unfollowed won’t be followed again, and people on the skip list won’t be unfollowed. Rate limits and batch cooldown still apply, and any X error stops it.
+- Sleep mode skips people you previously unfollowed when following back. It protects accounts on your skip list and people you recently interacted with from automatic unfollows. Scans and relationship checks wait in the background for rate limits to reset. Action limits and batch cooldowns still apply.
+- The side panel opens a dedicated Sleep mode view showing elapsed time, the current step, list checks, rate limits and retry countdowns. Select “View details” to return after minimizing. After stopping, expand the activity log in the summary. Selecting “Back to settings” clears the session log.
 - Keep Chrome running. You can close the side panel or switch tabs. The extension asks the system to stay awake while sleep mode runs, and the display can turn off. Quitting Chrome pauses sleep mode. Confirm again after reopening Chrome to run a fresh scan before continuing.
 
 ## Risk and disclaimer
@@ -212,14 +239,23 @@ The tool is free forever, and tips are entirely optional. This is a WeChat tip c
 
 ## Development
 
-Plain JavaScript with [gifenc](src/lib/gifenc/LICENSE.md) 1.0.3 bundled. No build step is required. Tests and tools need Node.js. End-to-end tests also need Chrome and OpenSSL. Install FFmpeg to run the GIF and ZIP tests with `MEDIA_ONLY=1 npm run e2e`.
+The extension uses plain JavaScript and [gifenc](src/lib/gifenc/LICENSE.md) for GIF conversion. Before loading from source, use Node.js to prepare the [bundled inference components](src/models/NOTICE.txt). Building the package and running the basic tests require no model download.
+
+Run the following commands from the repository root. End-to-end tests use a temporary Chrome profile and a mock X site. They require Chrome and OpenSSL. The media tests in the release suite also require FFmpeg.
 
 ```bash
+npm ci --prefix "$(node tools/model-eval/paths.mjs)" --ignore-scripts
+node tools/model-eval/runtime.mjs
 npm test              # unit tests
-npm run e2e:release   # end-to-end tests in real Chrome against a mock X
+npm run e2e           # end-to-end tests
+npm run e2e:release   # identity, scans, diagnostics, media and search without a model
 npm run pack          # creates dist/wanglaibu-<version>.zip
-node tools/store.mjs  # creates store images in both languages
+COMMENTS_ONLY=1 npm run e2e       # verify search and drafts with no BGE files or download requests
+COMMENTS_ONLY=models npm run e2e  # offline History test with real BGE from the local evaluation cache
+node tools/store.mjs  # generates earlier store images in both languages
 ```
+
+View the 0.3.4 screenshots in [English](store/0.3.4/en) or [Simplified Chinese](store/0.3.4/zh).
 
 | Path | Contents |
 | --- | --- |

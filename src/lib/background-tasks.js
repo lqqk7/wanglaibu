@@ -15,6 +15,33 @@ const reject = reason => ({ ok: false, reason });
 const fail = reason => { throw new Error(reason); };
 const groupFor = job => job.kind === 'batch' ? job.group : job.action === 'follow' ? 'fan' : 'noback';
 
+// 过程记录只随当前挂机任务保存。限制体积，避免长时间运行时每次进度更新都复制无限增长的历史。
+function note(job, type, details) {
+  if (job.kind !== 'idle') return;
+  const events = job.events ||= [];
+  events.push({ at: Date.now(), round: job.roundNo || 1, type, ...details });
+  if (events.length > 1024) events.splice(0, events.length - 1024);
+}
+
+function noteAction(job, id, result, handle) {
+  if (job.kind !== 'idle') return;
+  if (result === 'skipped') job.sum.skipped = (job.sum.skipped || 0) + 1;
+  note(job, 'action', { action: job.action, id, handle: handle || job.checkingHandle, result });
+  delete job.checkingId;
+  delete job.checkingHandle;
+}
+
+// 任务锁内接收子扫描记录。提前停止也保留已经发生的限流、重试和断点进度。
+function collectScan(job, child) {
+  if (job.kind !== 'idle' || !child?.audit || child.taskId !== job.taskId ||
+      child.roundNo !== job.roundNo || (child.runId && child.runId === job.auditRunId)) return;
+  job.audit = child.audit;
+  job.auditRunId = child.runId;
+  job.sum.rateCount = (job.sum.rateCount || 0) + (child.audit.rateCount || 0);
+  job.events = (job.events || []).concat(child.events || []).slice(-1024);
+  if (child.phase === 'complete') note(job, 'result', { audit: child.audit });
+}
+
 async function closePage(job, restored = false) {
   if (!job.url) return;
   const tabs = restored || !job.tabId ? await chrome.tabs.query({ url: 'https://x.com/*' })
@@ -35,13 +62,38 @@ async function notify(job) {
   });
 }
 
-async function plan(job, state) {
+async function plan(job, state, cap = R.WINDOW_LIMIT) {
   const replies = await repliesSince(job.viewerId, Date.now() - 30 * 864e5);
-  return idlePlan(state, { cap: R.WINDOW_LIMIT, now: Date.now(), days: job.days,
+  return idlePlan(state, { cap, now: Date.now(), days: job.days,
     skip: new Set(job.failed), activeIds: new Set(replies.map(r => r.uid)) });
 }
 
+// 仅用于本轮筛选，不把局部证据当作完整名册。沿用保护、关注天数、近期互动等规则。
+function candidates(job, state, fans, out) {
+  const users = {}, known = {}, followerIds = [], followingIds = [];
+  const followed = new Set(state.followingIds);
+  for (const u of fans) {
+    if (!validId(u?.id) || u.id === job.viewerId || users[u.id] || u.iFollow || u.requested || followed.has(u.id)) continue;
+    users[u.id] = u;
+    known[u.id] = true;
+    followerIds.push(u.id);
+  }
+  if (job.followingOK) for (const u of out) {
+    if (!validId(u?.id) || u.id === job.viewerId || users[u.id] || u.followsMe !== false) continue;
+    // 新发现的关注对象不能按过去首次认识的时间计算本次关注天数。
+    if (job.days && !followed.has(u.id)) continue;
+    users[u.id] = u;
+    followingIds.push(u.id);
+  }
+  return { ...state, users, known, followerIds, followingIds, followingDone: job.followingOK };
+}
+
 async function eligible(job, state, uid) {
+  if (job.kind === 'idle' && job.partial) {
+    const u = job.candidates?.[uid];
+    if (u?.id !== uid) return false;
+    state = candidates(job, state || R.emptyState(), job.action === 'follow' ? [u] : [], job.action === 'unfollow' ? [u] : []);
+  }
   if (!state?.users[uid] || uid === job.viewerId) return false;
   if (job.kind === 'idle') return (await plan(job, state))[job.action].includes(uid);
   if (!R.lists(state)[job.group].some(u => u.id === uid) || R.actionFor(state, job.group, uid) !== job.action) return false;
@@ -88,14 +140,25 @@ export function installBackgroundTasks({ startScan, stopScan }) {
 
   async function finish(job, reason = '') {
     const id = job.viewerId, k = key(id);
-    if (job.phase === 'scanning' || job.phase === 'paused') await stopScan(id, job.taskId);
+    if (job.phase === 'scanning' || job.phase === 'paused') {
+      const keep = reason === 'scan' && job.scanFailure?.runId;
+      if (job.kind === 'idle' && job.phase === 'scanning') collectScan(job, await read('scanJob_' + id));
+      const saved = await stopScan(id, job.taskId, keep);
+      if (job.scanFailure) job.scanFailure.saved = !!saved;
+    }
     clearTimeout(timers.get(job.taskId));
     timers.delete(job.taskId);
     await chrome.alarms.clear(k);
     await session.remove(k);
     await closePage(job, reason === 'restart');
-    if (job.kind === 'idle') chrome.power?.releaseKeepAwake();
+    if (job.kind === 'idle') {
+      chrome.power?.releaseKeepAwake();
+      delete job.candidates;
+      delete job.carry;
+      delete job.headIds;
+    }
     if (job.pending) {
+      noteAction(job, job.pending, 'uncertain');
       job.failed.push(job.pending);
       job.got++;
       if (job.sum) job.sum.failed++;
@@ -106,6 +169,9 @@ export function installBackgroundTasks({ startScan, stopScan }) {
     job.phase = paused ? 'paused' : !reason || reason === 'cancelled' ? 'complete' : 'error';
     job.reason = reason;
     job.waitUntil = 0;
+    delete job.checkingId;
+    delete job.checkingHandle;
+    note(job, paused ? 'pause' : 'end', { reason, phase: job.scanFailure?.phase });
     if (job.sum) job.sum.end = Date.now();
     if ((await read(k))?.taskId !== job.taskId) return; // 清空数据后绝不重建任务
     await save(job);
@@ -116,21 +182,31 @@ export function installBackgroundTasks({ startScan, stopScan }) {
     await authorized(job);
     await closePage(job);
     Object.assign(job, { phase: 'waiting', reason, waitUntil: when });
+    if (reason === 'rate' && job.sum) job.sum.rateCount = (job.sum.rateCount || 0) + 1;
+    delete job.checkingId;
+    delete job.checkingHandle;
+    note(job, 'wait', { reason, until: when });
     await save(job);
     await arm(job, when);
   }
 
-  // 挂机和重启后重新确认的批次均先完整核对。不得在持有扫描锁时启动子扫描。
+  // 首轮、重新确认、没有衔接点或上次全扫已过三小时，都从完整核对开始。
   async function scan(job) {
     const id = job.viewerId, k = 'scan_' + id;
     const data = await store.get([k, 'scanCool', 'cool_' + id]);
     const now = Date.now();
     const until = Math.max(data['cool_' + id] || 0, now + R.scanWait(data[k], R.cleanCool(data.scanCool, R.SCAN_COOL_DEFAULT), false, now));
     if (until > now) return wait(job, 'cooldown', until);
-    Object.assign(job, { phase: 'scanning', reason: '', waitUntil: 0 });
+    const incremental = job.kind === 'idle' && !!job.headIds?.length && now >= job.fullAt && now - job.fullAt < 3 * 3600e3;
+    if (job.kind === 'idle') {
+      job.roundNo = job.sum.rounds + (job.sum.missed || 0) + 1;
+      delete job.audit;
+      note(job, 'scan', { incremental });
+    }
+    Object.assign(job, { phase: 'scanning', reason: '', waitUntil: 0, incremental });
     await save(job);
     await authorized(job);
-    if (!await startScan({ viewerId: id, handle: job.handle, quick: false, taskId: job.taskId })) fail('scan');
+    if (!await startScan({ viewerId: id, handle: job.handle, quick: false, incremental, taskId: job.taskId })) fail('scan');
   }
 
   async function page(job) {
@@ -158,50 +234,124 @@ export function installBackgroundTasks({ startScan, stopScan }) {
   }
 
   async function nextRound(job) {
-    const id = job.viewerId;
-    const state = await read('state_' + id);
-    const { blueLeft, outLeft } = await plan(job, state);
-    job.last = { ...job.round, blueLeft, outLeft };
-    job.sum.fans1 = state.counts?.followers ?? null;
-    const next = Math.max(Date.now() + (30 + Math.random() * 30) * 60000, await read('cool_' + id) || 0);
-    await wait(job, 'idle', next);
+    let blueLeft = job.carry.length, outLeft = job.outLeft;
+    if (!job.partial) {
+      const state = await read('state_' + job.viewerId);
+      ({ blueLeft, outLeft } = await plan(job, state));
+      job.sum.fans1 = state.counts?.followers ?? null;
+    }
+    job.last = { ...job.round, blueLeft, outLeft, partial: job.partial, limited: job.mismatch, followingOK: job.followingOK };
+    note(job, 'round', { ...job.round, skipped: job.skipped.length, failed: job.got - job.ok - job.skipped.length });
+    delete job.candidates;
+    return scheduleRound(job);
   }
 
-  async function step(job) {
+  async function scheduleRound(job) {
+    const next = Date.now() + (30 + Math.random() * 15) * 60000;
+    const coolUntil = await read('cool_' + job.viewerId) || 0;
+    await wait(job, coolUntil > next ? 'cooldown' : 'idle', Math.max(next, coolUntil));
+  }
+
+  async function startRound(job, child) {
+    let state = await read('state_' + job.viewerId) || R.emptyState();
+    job.incremental = !!child.incremental;
+    job.partial = !!child.partial;
+    job.mismatch = !!child.mismatch;
+    job.followingOK = child.followingOK === true || (!job.partial && child.followingOK == null);
+    if ((job.incremental || job.mismatch || !job.followingOK) && !job.partial) fail('scan');
+    job.headIds = (child.headIds || []).slice(0, 200).filter(validId);
+    if (job.partial) {
+      const { fans, out } = child.pool || {};
+      if (!Array.isArray(fans) || !Array.isArray(out)) fail('scan');
+      // 仅保留上轮因名额不足未处理的蓝 V。新页上已不符合条件者不沿用旧资料。
+      const seen = new Set([...job.headIds.slice(0, child.observedCount), ...out.map(u => u.id)]);
+      const carry = job.incremental ? (job.carry || []).filter(u => !seen.has(u.id)) : [];
+      state = candidates(job, state, fans.concat(carry), out);
+    } else job.sum.fans1 = state.counts?.followers ?? null;
+
+    const { follow, unfollow } = await plan(job, state, Infinity);
+    job.sum.rounds++;
+    job.sum.limited = (job.sum.limited || 0) + Number(job.mismatch);
+    if (job.incremental) job.sum.quick++;
+    else { job.sum.full++; job.fullAt = Date.now(); }
+    job.round = { follow: 0, unfollow: 0 };
+    job.followIds = follow.slice(0, R.WINDOW_LIMIT);
+    job.remaining = job.followIds.concat(unfollow.slice(0, R.WINDOW_LIMIT - job.followIds.length));
+    job.carry = follow.slice(R.WINDOW_LIMIT).map(id => {
+      const { handle, name, locked } = state.users[id];
+      return { id, handle, name, locked, blue: true, followsMe: true };
+    });
+    job.outLeft = Math.max(0, unfollow.length - (job.remaining.length - job.followIds.length));
+    if (job.partial) job.candidates = Object.fromEntries(job.remaining.map(id => [id, state.users[id]]));
+    job.total = job.remaining.length;
+    job.got = job.ok = 0;
+    job.skipped = [];
+    note(job, 'plan', { follow: job.followIds.length, unfollow: job.total - job.followIds.length });
+  }
+
+  async function later(job) {
+    await arm(job);
+    timers.set(job.taskId, setTimeout(() => {
+      timers.delete(job.taskId);
+      wake(job.viewerId, job.taskId);
+    }, job.kind === 'batch' ? R.batchDelay(Math.random()) : 5000 + Math.random() * 3000));
+  }
+
+  async function step(job, child) {
     const id = job.viewerId, account = 'state_' + id, log = 'actions_' + id, cool = 'cool_' + id;
     await authorized(job);
+    let consumed;
     if (job.phase === 'scanning' && job.kind === 'idle') {
-      const state = await read(account);
-      const { follow, unfollow } = await plan(job, state);
-      job.sum.rounds++;
-      job.sum.full++;
-      job.sum.fans1 = state.counts?.followers ?? null;
-      job.round = { follow: 0, unfollow: 0 };
-      job.remaining = [...follow, ...unfollow];
-      job.followIds = follow;
-      job.total = job.remaining.length;
-      job.got = job.ok = 0;
-      job.skipped = [];
+      // 扫描锁释放后再取最终状态。任务队列与候选池清理一起落盘，避免重启后重复消费。
+      const k = 'scanJob_' + id, current = await read(k);
+      if (current?.taskId !== job.taskId || current.phase !== 'complete' || current.runId !== child.runId) fail('scan');
+      collectScan(job, current);
+      await startRound(job, current);
+      if (current.pool || current.events) {
+        await authorized(job);
+        delete current.pool;
+        delete current.events;
+        consumed = { [k]: current };
+      }
     }
     Object.assign(job, { phase: 'running', reason: '', waitUntil: 0 });
+    if (consumed) await save(job, consumed);
     while (job.remaining.length) {
       const uid = job.remaining[0];
       if (job.kind === 'idle') job.action = job.followIds.includes(uid) ? 'follow' : 'unfollow';
       const q = R.quota(await read(log) || [], Date.now());
       if (!q.left) return wait(job, 'quota', q.resetAt);
-      if (!await eligible(job, await read(account), uid)) {
+      const state = await read(account);
+      const handle = job.candidates?.[uid]?.handle || state?.users[uid]?.handle;
+      if (!await eligible(job, state, uid)) {
+        noteAction(job, uid, 'skipped', handle);
         job.skipped.push(job.remaining.shift());
         job.got++;
         continue;
       }
+      if (job.kind === 'idle') {
+        job.checkingId = uid;
+        job.checkingHandle = handle;
+        if (job.tabId) { // 新建专用页时由 page 一起保存
+          await authorized(job);
+          await save(job);
+        }
+      }
       await page(job);
       const expected = { iFollow: job.action === 'unfollow', followsMe: ['fan', 'mutual'].includes(groupFor(job)) };
-      const check = await ask(job.tabId, { type: 'checkRelation', viewerId: id, handle: job.handle, id: uid, expected }, 15000);
+      const check = await ask(job.tabId, { type: 'checkRelation', viewerId: id, handle: job.handle, id: uid, expected, idle: job.kind === 'idle' }, 15000);
       await authorized(job);
-      if (!check?.ok && !check?.skipped) fail('failed');
+      if (job.kind === 'idle' && check?.ok === false && !check.halt && Number.isSafeInteger(check.waitUntil) &&
+          check.waitUntil > Date.now()) return wait(job, 'rate', check.waitUntil);
+      if (check?.halt || (check?.ok !== true && !check?.skipped)) fail('failed');
       if (check.skipped || !await eligible(job, await read(account), uid)) {
+        noteAction(job, uid, 'skipped');
         job.skipped.push(job.remaining.shift());
         job.got++;
+        if (job.kind === 'idle' && job.remaining.length) {
+          await save(job);
+          return later(job);
+        }
         continue;
       }
       const minutes = R.cleanCool(await read('cool'));
@@ -209,6 +359,7 @@ export function installBackgroundTasks({ startScan, stopScan }) {
       // 先出队并记账。端口断开、进程退出或落盘失败后，这个人永远不会自动重试。
       await authorized(job);
       // 实时核验期间，时间线上的关注按钮也可能用掉最后一个名额。
+      delete job.checkingId;
       const reserved = await reserve(id, job, cooling());
       if (reserved.resetAt) return wait(job, 'quota', reserved.resetAt);
       if (!reserved.ok) fail('account');
@@ -219,30 +370,37 @@ export function installBackgroundTasks({ startScan, stopScan }) {
       if (!data.consent || data[key(id)]?.taskId !== job.taskId) fail('consent');
       const patch = cooling();
       if (result.ok) {
-        patch[account] = R.afterAction(data[account], uid, job.action, Date.now());
+        const now = Date.now();
+        const state = data[account] || R.emptyState();
+        if (job.partial) {
+          const u = job.candidates[uid];
+          state.met[uid] ??= now;
+          if (job.action === 'follow') {
+            state.known[uid] = true;
+            state.users[uid] = { ...state.users[uid], ...u, followsMe: true, iFollow: false };
+            const lost = state.lost[uid];
+            if (lost && !lost.confirmed) state.events = state.events.filter(e => e.id !== uid || e.type !== 'out' || e.at !== lost.at);
+            delete state.lost[uid];
+          } else state.users[uid] ??= u;
+        }
+        patch[account] = R.afterAction(state, uid, job.action, now);
         job.ok++;
         if (job.sum) {
           job.round[job.action]++;
-          job.sum[job.action].push('@' + (data[account].users[uid]?.handle || uid));
+          job.sum[job.action].push('@' + (state.users[uid]?.handle || uid));
         }
       } else if (result.skipped) job.skipped.push(uid);
       else {
         job.failed.push(uid);
         if (job.sum) job.sum.failed++;
       }
+      noteAction(job, uid, result.ok ? 'ok' : result.skipped ? 'skipped' : 'failed');
       job.pending = null;
       job.got++;
       await save(job, patch);
       if (result.halt) fail('failed');
       await authorized(job);
-      if (job.remaining.length) {
-        await arm(job);
-        timers.set(job.taskId, setTimeout(() => {
-          timers.delete(job.taskId);
-          wake(id, job.taskId);
-        }, job.kind === 'batch' ? R.batchDelay(Math.random()) : 5000 + Math.random() * 3000));
-        return;
-      }
+      if (job.remaining.length) return later(job);
     }
     await authorized(job);
     return job.kind === 'idle' ? nextRound(job) : finish(job);
@@ -254,11 +412,13 @@ export function installBackgroundTasks({ startScan, stopScan }) {
     try {
       await authorized(job);
       if (job.pending) fail('uncertain');
+      let child;
       if (job.phase === 'waiting') {
         if (job.waitUntil > Date.now()) return;
-        if (job.reason !== 'quota') return await scan(job);
+        note(job, 'continue', { reason: job.reason });
+        if (!['quota', 'rate'].includes(job.reason)) return await scan(job);
       } else if (job.phase === 'scanning') {
-        const child = await read('scanJob_' + id);
+        child = await read('scanJob_' + id);
         if (child?.taskId !== job.taskId) fail('scan');
         if (scanning(child)) {
           // 等待限流的扫描由闹钟唤醒；运行中的扫描应始终持有锁。进程异常中止后不能永远卡在这一轮。
@@ -267,7 +427,22 @@ export function installBackgroundTasks({ startScan, stopScan }) {
           });
           return;
         }
-        if (child.phase !== 'complete') fail('scan');
+        if (child.phase !== 'complete') {
+          const { phase, op, got, total, runId } = child;
+          if (job.kind === 'idle' && phase === 'incomplete' && Number.isSafeInteger(total) &&
+              Number.isSafeInteger(got) && total >= 0 && got >= 0 && got !== total) {
+            // 只清理本任务未通过核对的扫描，不从旧名册生成本轮操作。
+            collectScan(job, child);
+            note(job, 'missed', { op, got, total });
+            await stopScan(id, job.taskId);
+            job.headIds = [];
+            job.last = { op, got, total, mismatch: (job.last?.mismatch || 0) + 1 };
+            job.sum.missed = (job.sum.missed || 0) + 1;
+            return await scheduleRound(job);
+          }
+          job.scanFailure = { phase, op, got, total, runId };
+          fail('scan');
+        }
       } else {
         if (timers.has(job.taskId)) return;
         if (!token) fail('restart'); // 服务进程意外中止，不能由看门狗重放写操作
@@ -277,7 +452,7 @@ export function installBackgroundTasks({ startScan, stopScan }) {
         }
       }
       // 子扫描写入 complete 后还要清理断点。等它释放同一把锁再读取名单。
-      await navigator.locks.request('scan_' + id, () => step(job));
+      await navigator.locks.request('scan_' + id, () => step(job, child));
     } catch (err) {
       const reason = ['account', 'consent', 'uncertain', 'restart', 'scan', 'cancelled'].includes(err.message) ? err.message : 'failed';
       await finish(job, reason);
@@ -295,8 +470,9 @@ export function installBackgroundTasks({ startScan, stopScan }) {
     let job;
     if (msg.action === 'resume') {
       if (old?.phase !== 'paused' || old.taskId !== msg.taskId || old.handle.toLowerCase() !== handle.toLowerCase()) return reject('invalid');
-      job = { ...old, verify: true };
+      job = { ...old, verify: true, headIds: [] };
       if (job.sum) delete job.sum.end;
+      note(job, 'resume');
     } else {
       if (live(old) || old?.phase === 'paused') return reject('busy');
       job = { viewerId: id, handle, startedAt: Date.now(), taskId: crypto.randomUUID(), kind, got: 0, total: 0, ok: 0, failed: [], skipped: [], remaining: [] };
@@ -310,8 +486,10 @@ export function installBackgroundTasks({ startScan, stopScan }) {
       } else if (kind === 'idle' && [0, 3, 5, 7].includes(days)) {
         job.days = days;
         job.verify = true;
-        job.sum = { handle, at: Date.now(), rounds: 0, quick: 0, full: 0, follow: [], unfollow: [], failed: 0,
+        job.roundNo = 1;
+        job.sum = { handle, at: Date.now(), rounds: 0, quick: 0, full: 0, limited: 0, follow: [], unfollow: [], failed: 0, skipped: 0, rateCount: 0,
           fans0: data['state_' + id]?.counts?.followers ?? null, fans1: null };
+        note(job, 'start');
       } else return reject('invalid');
     }
     Object.assign(job, { phase: 'running', reason: '', waitUntil: 0 });

@@ -7,7 +7,7 @@ import * as B from '../src/lib/backup.js';
 import { addSnap, hotPosts, trend } from '../src/lib/heat.js';
 import { user, userPage, post, feed } from './fixtures.mjs';
 
-const { normUser, parseUserPage, parseInitialViewer, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions } = globalThis.__wanglaibuParse;
+const { normUser, parseUserPage, parseInitialViewer, parsePosts, parsePostViews, parseOverview, parseCount, isEarned, parseByIds, findQuery, stripMentions } = globalThis.__wanglaibuParse;
 const U = (id, o) => normUser(user(id, o));
 const full = (now) => ({ complete: true, now });
 const types = (s) => s.events.map((e) => e.type + e.id);
@@ -63,7 +63,33 @@ test('识别本人用户名不依赖粉丝数，按完整字符串 ID 匹配；�
 test('解析帖子：跳过广告，转帖取原帖，带上回复对象', () => {
   const orig = post(9, user(7), { text: '原帖', views: 8000, legacy: { in_reply_to_user_id_str: '42', in_reply_to_status_id_str: '41' } });
   const rt = post(10, user(8), { legacy: { retweeted_status_result: { result: orig } } });
+  const hidden = post(12, user(6));
+  delete hidden.views;
+  assert.deepEqual(parsePostViews(feed([rt, hidden])), [{ id: '10', views: 1000 }, { id: '9', views: 8000 }]);
   assert.deepEqual(parsePosts(feed([rt], [post(11, user(6))])).map((p) => [p.id, p.uid, p.views, p.replyTo, p.replyToPost]), [['9', '7', 8000, '42', '41']]);
+});
+
+test('查看数按帖子编号独立提取，支持引用、精简结果、零次，不混入广告或视频播放量', () => {
+  const card = (rest_id, count) => ({ __typename: 'Tweet', rest_id, views: { count } });
+  const item = { ...card('20', '34'), quoted_status_result: { result: card('21', '0') } };
+  const profile = { data: { user: { result: { timeline_v2: { instructions: [
+    { itemContent: { tweetResult: { result: { __typename: 'TweetWithVisibilityResults', tweet: item } } } },
+    { promotedMetadata: {}, tweet: card('22', '5000') },
+    { __typename: 'Video', rest_id: '23', views: { count: '12' } },
+    card('24', 'NaN'), card('25', '-2'), card('26', null), card('27', '9007199254740992'),
+  ] } } } } };
+  assert.deepEqual(parsePostViews(profile), [{ id: '20', views: 34 }, { id: '21', views: 0 }]);
+  assert.deepEqual(parsePosts(profile), []);
+});
+
+test('查看数保留长编号，按同一帖子去重，忽略已禁用的计数', () => {
+  const id = '2132483190761894177';
+  const tweet = { __typename: 'Tweet', legacy: { id_str: id }, views: { count: '18' } };
+  assert.deepEqual(parsePostViews([
+    tweet,
+    { ...tweet, rest_id: id, views: { count: 22 } },
+    { ...tweet, rest_id: '2132483190761894178', views: { state: 'Disabled', count: '200' } },
+  ]), [{ id, views: 22 }]);
 });
 
 test('首次扫描只记现状，不算谁来了', () => {
@@ -242,7 +268,7 @@ test('英文：界面里每一句中文都有英文，占位符对得上', async
   const read = (f) => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
   const han = /[\u4e00-\u9fff]/;
   const used = new Set();
-  for (const f of ['panel.js', 'page.js', 'lib/diagnostic-panel.js', 'lib/x-port.js', 'lib/print.js', 'lib/reports.js']) {
+  for (const f of ['panel.js', 'page.js', 'lib/diagnostic-panel.js', 'lib/idle-panel.js', 'lib/x-port.js', 'lib/print.js', 'lib/reports.js']) {
     const code = read(f).replace(/\/\*.*?\*\//g, '').replace(/(^|\s)\/\/ .*$/gm, '');
     for (const m of code.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) if (han.test(m[1])) used.add(m[1]);
     assert.doesNotMatch(code.replace(/'(?:[^'\\\n]|\\.)*'/g, ''), han, f + ' 有没走词典的中文');
@@ -302,6 +328,61 @@ test('走了又回来、满 100 天和周年、最近 7 天', () => {
   assert.deepEqual(S.milestones(s, now).map((m) => [m.u.id, m.days || m.years + '年']), [['1', '2年'], ['2', 100]], '走过的重新算，没互关的不提醒');
   const w = S.week(s, [{ uid: '1', at: now }, { uid: '1', at: now }, { uid: '2', at: now }, { uid: '2', at: at(2026, 11, 20) }, { uid: '77', at: now }], now);
   assert.deepEqual([R.dayOf(w.from), w.in, w.out, w.top.u.id, w.top.n], ['2026-11-29', 1, 0, '1', 2]);
+});
+
+test('互关纪念日：扫描先后两种顺序，提醒和卡片从较晚的关注日期算', () => {
+  const now = new Date(2026, 11, 21, 12).getTime();
+  const at = (ago) => new Date(2026, 11, 21 - ago, 19).getTime();
+  for (const [theirs, mine, days, years] of [
+    [100, 1], [1, 100], [150, 100, 100], [100, 150, 100], [100, 100, 100],
+    [150, 102, 100], [150, 103], [365, 1], [400, 365, 0, 1], [365, 400, 0, 1],
+  ]) {
+    let s = R.emptyState();
+    for (const ago of new Set([500, Math.max(theirs, mine), Math.min(theirs, mine)])) {
+      const u = U(1, { followsMe: ago <= theirs, iFollow: ago <= mine });
+      s = R.applyFollowing(s, u.iFollow ? [u] : [], full(at(ago)));
+      s = R.applyFollowers(s, u.followsMe ? [u] : [], full(at(ago)));
+    }
+    const age = Math.min(theirs, mine);
+    const card = S.cardInfo(s, '1', 0, now);
+    assert.deepEqual([card.startAt, card.days], [at(age), age], `对方 ${theirs} 天，我 ${mine} 天`);
+    assert.deepEqual(card.milestone, days || years ? { days, years: years || 0 } : null);
+    assert.deepEqual(S.milestones(s, now).map((m) => m.days || m.years), days || years ? [days || years] : []);
+  }
+});
+
+test('互关纪念日：双方重新关注都重算，首次扫描或记录中断不虚报日期', () => {
+  const now = new Date(2026, 11, 21, 12).getTime();
+  const at = (ago) => new Date(2026, 11, 21 - ago, 10).getTime();
+  const u = U(1, { iFollow: true, followsMe: true });
+  const base = R.applyFollowing(R.emptyState(), [u], full(at(100)));
+  assert.deepEqual(S.milestones(base, now), []);
+  assert.equal(S.cardInfo(base, '1', 0, now).exact, false);
+  for (const [off, on] of [['out', 'in'], ['unfollow', 'follow']]) {
+    const e = (type, ago) => ({ id: '1', type, at: at(ago) });
+    const s = { ...base, events: [e('in', 100), e('follow', 100), e(off, 5)] };
+    assert.deepEqual(S.milestones(s, now), []);
+    assert.equal(S.cardInfo(s, '1', 0, now).exact, false);
+    s.events.push(e(on, 1));
+    assert.equal(S.cardInfo(s, '1', 0, now).days, 1);
+    assert.deepEqual(S.milestones(s, now), []);
+  }
+  const recent = R.afterAction(base, '1', 'unfollow', at(2));
+  assert.equal(S.cardInfo(recent, '1', 0, now), null);
+  const back = R.afterAction(recent, '1', 'follow', at(0));
+  assert.equal(S.cardInfo(back, '1', 0, now).days, 0);
+});
+
+test('互关纪念日：一方早于首次扫描，另一方在跨年时回关，元旦能补看周年', () => {
+  const first = new Date(2024, 9, 1).getTime();
+  const start = new Date(2024, 11, 31, 22).getTime();
+  const now = new Date(2026, 0, 2, 8).getTime();
+  const fan = R.applyFollowers(R.emptyState(), [U(1, { followsMe: true })], full(first));
+  const s = R.afterAction(fan, '1', 'follow', start);
+  assert.deepEqual(types(s), ['follow1']);
+  assert.equal(S.cardInfo(s, '1', 0, now).startAt, start);
+  assert.deepEqual(S.milestones(s, now).map(m => m.years), [1]);
+  assert.deepEqual(S.milestones(s, new Date(2026, 0, 3).getTime()), []);
 });
 
 test('粉丝总数一天留一条；刻度是整数且盖住数据', () => {
@@ -892,4 +973,24 @@ test('分组改名和删除后复用旧名不串组，特别关注、保护和�
   assert.deepEqual(next.tagNames, ['乙', '甲']);
   assert.deepEqual(s, original);
   for (const key of ['starred', 'keep', 'followingIds']) assert.deepEqual(next[key], s[key]);
+});
+
+test('备份与恢复包含页面显示开关与按账号的清爽时间线配置，不带需额外权限的开关', () => {
+  const saved = {
+    state_9: R.emptyState(),
+    showDays: true, showReplies: true, showLastChat: true, showTags: false, profileBond: true,
+    postcardBtn: true, mediaBtn: true, consent: 1, capture: true,
+    'wlbClean:9': 'fold',
+    'wlbCleanAllow:9': ['Alice', 'alice', 'bad handle!', 'bob_2'],
+    'wlbClean:10': 'invalid',
+    'wlbCleanAllow:10': ['carol'],
+  };
+  const raw = B.make(saved, [], [], 123);
+  assert.doesNotMatch(JSON.stringify(raw), /postcardBtn|mediaBtn|consent|capture/);
+  const back = B.read(JSON.stringify(raw));
+  assert.deepEqual(back.settings, { showDays: true, showReplies: true, showLastChat: true, showTags: false, profileBond: true });
+  assert.deepEqual(back.cleans, {
+    9: { mode: 'fold', allow: ['alice', 'bob_2'] },
+    10: { mode: 'off', allow: ['carol'] },
+  });
 });

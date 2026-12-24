@@ -2,6 +2,7 @@
 (() => {
   const POST = 'article[data-testid="tweet"]';
   const LATER = '[data-wlb-later]';
+  const tools = globalThis.wlbPostTools;
   const MIN_TIME = 650;
   const HIGHLIGHT = 'wlb-keywords';
   let viewer, active = false, en = false, dim = false, words = [];
@@ -22,15 +23,87 @@
     const parts = href?.match(/^\/(\w{1,30})\/status\/(\d{1,25})(?:$|[/?#])/);
     return parts && { handle: parts[1], id: parts[2] };
   };
+  // X 的时间和分析链接本身也有 role="link"，只把包住引用帖的非锚点容器当作边界。
+  const owner = el => el.closest('article, [role="link"]:not(a)');
   function identity(art) {
     if (art.closest('[data-testid="placementTracking"],[data-testid="DMDrawer"],[data-testid="DM_Conversation"]') ||
         art.querySelector('[data-testid="placementTracking"]')) return;
-    const time = art.querySelector('a[href*="/status/"] time');
+    const time = [...art.querySelectorAll('a[href*="/status/"] time')].find(t => owner(t) === art);
     const post = status(time?.closest('a')?.getAttribute('href'));
     if (post) return post;
     const main = status(location.pathname);
     if (main && art.querySelector('[data-testid="tweetDetail"], time') && art === document.querySelector(POST)) return main;
   }
+  // 新版时间线把 Grok 放在操作栏。仅用当前页返回的查看数，独立于足迹记录开关。
+  const views = new Map();
+  const viewStyle = document.createElement('style');
+  viewStyle.textContent = `
+    article[data-testid="tweet"] [role="group"] > :is(div:has(button[aria-label*="Grok" i]),button[aria-label*="Grok" i]) { align-self: center; }
+    [data-wlb-views] { display: inline-flex; align-items: center; align-self: center; gap: 4px; margin-inline-end: 8px;
+      font: 13px system-ui; white-space: nowrap; pointer-events: none; }
+    [data-wlb-views]::before { content: ''; width: 14px; height: 14px; background: currentColor;
+      clip-path: polygon(0 100%,0 50%,14% 50%,14% 100%,28% 100%,28% 0,42% 0,42% 100%,56% 100%,56% 30%,70% 30%,70% 100%,84% 100%,84% 60%,98% 60%,98% 100%); }
+  `;
+  let viewFrame, viewOwner;
+  const viewObserver = new MutationObserver(scheduleViews);
+  function scheduleViews() {
+    if (!viewFrame) viewFrame = requestAnimationFrame(renderViews);
+  }
+  function renderViews() {
+    viewFrame = null;
+    if (!chrome.runtime?.id || viewOwner !== account()) return resetViews();
+    for (const art of document.querySelectorAll(POST)) {
+      const old = art.querySelector('[data-wlb-views]');
+      const post = identity(art);
+      const n = views.get(post?.id);
+      if (n == null) { old?.remove(); continue; }
+      // 引用卡片可以带自己的时间和分析链接，不能用它们替代外层帖子。
+      const native = [...art.querySelectorAll('a[href*="/analytics"]')].some(a =>
+        owner(a) === art && status(a.pathname)?.id === post.id);
+      if (native) { old?.remove(); continue; }
+      const group = [...art.querySelectorAll('[role="group"]')].find(g =>
+        owner(g) === art && g.querySelector('[data-testid="like"], [data-testid="unlike"], [data-testid="reply"], button[aria-label*="Grok" i]'));
+      let slot = group?.querySelector('button[aria-label*="Grok" i], [data-testid="bookmark"], [data-testid="removeBookmark"]');
+      while (slot && slot.parentElement !== group) slot = slot.parentElement;
+      if (!slot) { old?.remove(); continue; }
+      const zh = document.documentElement.lang.startsWith('zh') || (!document.documentElement.lang && /^zh/i.test(navigator.language));
+      const key = post.id + '/' + n + '/' + zh;
+      if (old?.dataset.wlbViews === key && old.nextElementSibling === slot) continue;
+      const badge = old || document.createElement('span');
+      badge.dataset.wlbViews = key;
+      badge.textContent = new Intl.NumberFormat(zh ? 'zh-CN' : 'en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+      badge.title = badge.ariaLabel = n + (zh ? ' 次查看' : ' views');
+      badge.style.color = getComputedStyle(slot.querySelector('svg') || slot).color;
+      slot.before(badge);
+    }
+  }
+  function resetViews() {
+    viewObserver.disconnect();
+    views.clear();
+    viewOwner = null;
+    viewStyle.remove();
+    document.querySelectorAll('[data-wlb-views]').forEach(el => el.remove());
+  }
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (e.source !== window || d?.from !== 'wanglaibu-page' || !chrome.runtime?.id) return;
+    if (d.type !== 'views' || !Array.isArray(d.items) || !d.items.length) return;
+    const id = account();
+    if (!id || d.viewerId !== id) return;
+    if (viewOwner !== id) {
+      resetViews();
+      viewOwner = id;
+      (document.head || document.documentElement).append(viewStyle);
+      viewObserver.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+    }
+    for (const row of d.items) {
+      if (!/^\d{1,25}$/.test(row?.id)) continue;
+      views.delete(row.id);
+      if (Number.isSafeInteger(row.views) && row.views >= 0) views.set(row.id, row.views);
+      if (views.size > 1000) views.delete(views.keys().next().value);
+    }
+    scheduleViews();
+  });
   function read(art, post) {
     const name = art.querySelector('[data-testid="User-Name"] a')?.innerText.trim().slice(0, 100) || '';
     const body = art.querySelector('[data-testid="tweetText"],[data-testid="twitterArticleReadView"]');
@@ -50,16 +123,13 @@
   }
 
   function laterButton(art, post) {
-    const slot = art.querySelector('[role="group"]');
+    const slot = tools.slot(art, en);
     if (!slot) return;
     let b = slot.querySelector(LATER);
     if (!b) {
       b = document.createElement('button');
       b.type = 'button';
       b.dataset.wlbLater = post.id;
-      b.style.cssText = 'all:unset;display:inline-grid;place-items:center;flex:none;width:26px;height:30px;cursor:pointer;color:inherit;font:20px system-ui;';
-      b.onfocus = () => { b.style.outline = '2px solid #1d9bf0'; };
-      b.onblur = () => { b.style.outline = ''; };
       b.addEventListener('click', async (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -68,19 +138,18 @@
         const result = await send('later', { id: post.id, post: read(art, post), value: !history.get(post.id)?.later });
         b.disabled = false;
         if (!result?.ok) {
-          b.textContent = '!';
+          b.dataset.error = '';
           b.title = result?.full ? (en ? 'Saved and Later are full' : '收藏和稍后再回已满') : (en ? 'Could not save' : '保存失败');
         }
       }, true);
-      slot.append(b);
+      tools.add(slot, b);
     }
     const marked = !!history.get(post.id)?.later;
     const label = marked ? (en ? 'Remove from Later' : '移出稍后再回') : (en ? 'Reply later' : '稍后再回');
     if (b.title === label) return;
+    delete b.dataset.error;
     b.ariaLabel = b.title = label;
     b.setAttribute('aria-pressed', String(marked));
-    b.textContent = marked ? '✓' : '◷';
-    b.style.color = marked ? '#1d9bf0' : 'inherit';
   }
 
   // 使用浏览器原生文字高亮，避免改动 X 的 React 文本节点。
@@ -152,7 +221,7 @@
 
   function forget(art) {
     art.removeAttribute('data-wlb-seen');
-    art.querySelector(LATER)?.remove();
+    tools.remove(art.querySelector(LATER));
     mounted.delete(art);
   }
   function clearPage() {
@@ -189,7 +258,7 @@
         if (!post) continue;
         if (!mounted.has(art)) mounted.set(art, { ...post, repeat: history.has(post.id), since: 0, read: false });
         const item = mounted.get(art);
-        art.toggleAttribute('data-wlb-seen', dim && !root && item.repeat && history.has(post.id));
+        art.toggleAttribute('data-wlb-seen', dim && !root && !art.hasAttribute('data-wlb-folded') && item.repeat && history.has(post.id));
         laterButton(art, post);
         if (root && post.id === root.id) offerResume(root, art);
       }
@@ -200,6 +269,8 @@
     let delay = Infinity;
     for (const [art, item] of mounted) {
       if (item.read) continue;
+      // 折叠提示占据屏幕不等于看过原文。展开后重新累计可见时间。
+      if (art.hasAttribute('data-wlb-folded')) { item.since = 0; continue; }
       const rect = art.getBoundingClientRect();
       const height = Math.min(innerHeight, rect.bottom) - Math.max(0, rect.top);
       if (rect.width <= 0 || rect.right <= 0 || rect.left >= innerWidth || height <= 0 || height < Math.min(innerHeight, rect.height) * .45 ||
@@ -234,7 +305,7 @@
   function start() {
     active = true;
     (document.head || document.documentElement).append(style);
-    observer.observe(document, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+    observer.observe(document, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['href', 'data-wlb-folded'] });
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('scroll', scroll, { passive: true });
     window.addEventListener('resize', repaint);
@@ -276,6 +347,7 @@
   }
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
+    if (changes.consent && !changes.consent.newValue) resetViews();
     const local = changes['wlbTrail:' + viewer];
     if (changes.consent || changes.capture || changes.lang || changes.wlbViewerId || (local && !active)) sync();
     else if (local) load(local.newValue);

@@ -7,13 +7,13 @@ import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { user, userPage, post, feed } from './fixtures.mjs';
 
-const noModels = process.env.NO_MODELS === '1';
-const commentsOnly = noModels ? 'no-models' : process.env.COMMENTS_ONLY;
+const commentsOnly = process.env.COMMENTS_ONLY;
 const mediaOnly = process.env.MEDIA_ONLY === '1';
 const diagnosticsOnly = process.env.DIAGNOSTICS_ONLY === '1';
 // 1：后台页有本人 Viewer 响应；carry：后台页只提供登录 ID 和人数；active：网页不发本人资料请求，扩展须主动查询 Viewer。
 const identityOnly = ['1', 'carry', 'active'].includes(process.env.IDENTITY_ONLY) && process.env.IDENTITY_ONLY;
 const handleOnly = process.env.HANDLE_ONLY === '1' || diagnosticsOnly || !!identityOnly;
+const churn = process.env.IDLE_CHURN_ONLY === '1';
 const root = process.env.WLB_UNPACKED || new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const shots = process.env.SHOTS;
@@ -32,6 +32,9 @@ people.get(3).name = '徐老师的AI工具铺｜Agent 实战与 AI 落地，名�
 // 1-20 未回关我；21-70 互关；71-120 我未回关
 const calls = { following: 0, destroy: [], create: [], direct404: 0, fans: 0, limited: 0, transient: 0, list: [], byIds: [] };
 let scanProbe = null;
+const relationChecks = [];
+let qualityFilter = 'off';
+const qualityChecks = [];
 let failNext = null;
 let noPremium = false;
 const profileLink = handleOnly ? '' : '<a data-testid="AppTabBar_Profile_Link" href="/me_test">我</a>';
@@ -60,18 +63,18 @@ if(location.pathname==='/i/account_analytics'){const D=864e5,to=(Math.floor(Date
 if(location.pathname==='/i/jf/creators/original_content_rewards') setTimeout(()=>{document.querySelector('section').innerHTML='<div><p>至少有 500 名已验证粉丝</p><div><p>120</p></div></div><div><p>过去 90 天内，累积至少 50 万次已验证首页时间线曝光</p><div><p>6.4K</p></div></div>'},300);
 if(tab==='followers'){let cur,busy=false,end=false;
  // 模拟 X 的虚拟列表。折叠已读行后可见区未占满，网页发起下一页请求，不依靠滚动事件。
- if(${resumeIdentity}) {
+ if(${resumeIdentity || !handleOnly}) {
    const list=document.getElementById('list');
    new MutationObserver(()=>{if(list.offsetHeight<600)more()}).observe(list,{subtree:true,attributes:true,childList:true});
  }
 const more=async()=>{if(busy||end)return;busy=true;const j=await get('Followers',{userId:'${ME}',cursor:cur});
  if(!j){const b=document.createElement('button');b.textContent='重试';b.onclick=()=>{b.remove();busy=false;more()};const other=document.createElement('button');other.textContent='关注';other.onclick=()=>{throw Error('误点非重试按钮')};document.querySelector('section').append(b,other);return}
  const es=j.data.user.result.timeline.timeline.instructions[0].entries;for(const e of es){if(e.content.cursorType==='Bottom')cur=e.content.value;if(e.entryId){const d=document.createElement('div');d.dataset.testid='UserCell';d.style.height='80px';d.textContent=e.entryId;
- if(!${resumeIdentity}){document.getElementById('list').append(d);continue}
+ if(!${resumeIdentity || !handleOnly}){document.getElementById('list').append(d);continue}
  const row=document.createElement('div');row.dataset.testid='cellInnerDiv';
  const link=document.createElement('a');link.href='/'+e.content.itemContent.user_results.result.core.screen_name;d.append(link);
  row.append(d);document.getElementById('list').append(row)}}
- end=cur.startsWith('0|');busy=false};more();addEventListener('scroll',()=>requestAnimationFrame(()=>{if(innerHeight+scrollY>document.documentElement.scrollHeight-200)more()}))}`;
+ end=cur.startsWith('0|');busy=false};setTimeout(more,${handleOnly ? 0 : 1000});addEventListener('scroll',()=>requestAnimationFrame(()=>{if(innerHeight+scrollY>document.documentElement.scrollHeight-200)more()}))}`;
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=x.com', '-keyout', tmp + '/k', '-out', tmp + '/c'], { stdio: 'ignore' });
 const writeRequests = [], modelRequests = [];
 // MEDIA_ONLY=1 npm run e2e，使用同一段红蓝视频验证 X 的视频和动图分流。
@@ -82,6 +85,19 @@ if (mediaOnly) {
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', tmp + '/clip.mp4']);
   clip = readFileSync(tmp + '/clip.mp4');
 }
+const modelFiles = new Map();
+if (commentsOnly === 'models') {
+  const { MODELS } = await import('../src/lib/model-files.js');
+  const { evalData } = await import('../tools/model-eval/paths.mjs');
+  for (const [name, model] of Object.entries(MODELS)) {
+    if (name !== 'bge') continue;
+    for (const file of Object.keys(model.files)) {
+      const path = new URL('models/' + name + '/' + file, evalData);
+      assert.ok(existsSync(path), '缺少本机模型文件 ' + file);
+      modelFiles.set('/' + model.repo + '/resolve/' + model.revision + '/' + file, path);
+    }
+  }
+}
 const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(tmp + '/c') }, async (req, res) => {
   const u = new URL(req.url, 'https://x.com');
   if (mediaOnly && req.headers.host === 'video.twimg.com') {
@@ -89,7 +105,11 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
   }
   if (commentsOnly && req.headers.host === 'huggingface.co') {
     modelRequests.push(req.url);
-    return res.writeHead(403).end();
+    const path = modelFiles.get(req.url);
+    if (!path || req.method !== 'GET' || req.headers.cookie) return res.writeHead(400).end();
+    await sleep(150);
+    if (!res.destroyed) res.writeHead(200, { 'access-control-allow-origin': '*' }).end(readFileSync(path));
+    return;
   }
   if (commentsOnly && req.headers.host === 'x.com' && req.method !== 'GET') writeRequests.push(u.pathname);
   const json = (o, status = 200, h = {}) => res.writeHead(status, { 'content-type': 'application/json', ...h }).end(JSON.stringify(o));
@@ -108,6 +128,24 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
     return json(userPage(ids.slice(at, next).map((i) => user(i, people.get(i))), next >= ids.length ? `0|${next}` : `c|${next}`));
   };
   if (u.pathname === '/client-web/main.js') return res.writeHead(200, { 'content-type': 'text/javascript' }).end(main);
+  if (vars.viewsCase) {
+    const id = vars.viewsCase;
+    const item = result => ({ itemContent: { itemType: 'TimelineTweet', tweet_results: { result } } });
+    const tweet = post(id, user(ME, { handle: 'me_test' }), { views: 18 });
+    tweet.quoted_status_result = { result: post(888, user(8), { views: 9000 }) };
+    const hidden = post(id + 2, user(3));
+    delete hidden.views;
+    const entries = [
+      { content: item(tweet) },
+      { content: { items: [{ item: item({ __typename: 'TweetWithVisibilityResults', tweet: post(id + 1, user(2), { views: 72 }) }) }] } },
+      { content: item(hidden) },
+    ];
+    const timeline = { instructions: [{ type: 'TimelineAddEntries', entries }] };
+    if (op === 'TweetDetail') return json({ data: { threaded_conversation_with_injections_v2: timeline } });
+    if (op === 'Bookmarks') return json({ data: { bookmark_timeline_v2: { timeline } } });
+    if (op === 'SearchTimeline') return json({ data: { search_by_raw_query: { search_timeline: { timeline } } } });
+    return json({ data: { user: { result: { timeline_v2: { timeline } } } } });
+  }
   if (handleOnly && (op === 'Following' || op === 'Followers') && vars.userId !== ME) return json({}, 400);
   if (op === 'Following') calls.following++;
   if (scanProbe && (op === 'Following' || op === 'Followers')) {
@@ -123,6 +161,12 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
   if (op === 'Followers') {
     calls.fans++;
     if (!req.headers['x-client-transaction-id']) { calls.direct404++; return json({}, 404); }
+    if (churn) {
+      // 列表里始终少一人。补扫时出现新粉丝，另一人等到逐人核验时已取关。
+      const rows = [...people].filter(([i, p]) => i !== 21 && p.followsMe).map(([i, p]) => user(i, p));
+      if (calls.fans === 1) people.set(121, { iFollow: false, followsMe: true, blue: true });
+      return json(userPage(rows, '0|end'));
+    }
     if (staleCursor && scanProbe?.retryAt && !scanProbe.rechecking && vars.cursor === 'c|40') return json({ errors: [{ message: 'Invalid cursor' }] }, 400);
     if (resumeIdentity) return list('followsMe', 20);
     if (vars.cursor && !calls.limited++) return json({}, 429, { 'x-rate-limit-reset': String(Math.ceil(Date.now() / 1000) + 2) });
@@ -175,6 +219,10 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
   if (op === 'HomeTimeline') return json(feed([post(501, user(1, { followers: 800 }), { views: 12000, text: '小号爆款' }), post(502, user(2, { followers: 900000 }), { views: 90000, text: '大号帖子' })], [post(503, user(3))]));
   if (u.pathname.endsWith('/friendships/show.json')) {
     const id = u.searchParams.get('target_id'), person = people.get(+id);
+    if (churn) {
+      relationChecks.push(id);
+      if (id === '72') person.followsMe = false;
+    }
     if (!person) return json({}, 404);
     return json({ relationship: { source: { id_str: ME, following: !!person.iFollow, followed_by: !!person.followsMe }, target: { id_str: id } } });
   }
@@ -188,9 +236,24 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
     return json({ id_str: id });
   }
   if (u.pathname === '/settings/notifications/filters') {
-    const controls = '<main><input type="checkbox" aria-label="质量过滤"></main>';
+    // 首次排版前调用真实 hello。若握手强制排版，网页被 CSP 拦截的字体会立刻进入 loading。
+    if (diagnosticsOnly && u.search === '?font-test') {
+      return res.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "font-src 'self'" }).end(`<!doctype html>
+        <style>@font-face{font-family:Probe;src:url(data:font/woff;base64,AAE0)}body{font-family:Probe}</style>
+        <body>Test<script>
+          addEventListener('message', ({data}) => {
+            if (data?.from === 'wanglaibu-page' && data.reqId === 'font') window.probe = data.result.diagnostic;
+          });
+          for (const type of ['allow', 'hello']) dispatchEvent(new MessageEvent('message', {source:window,
+            data:{from:'wanglaibu-content', type, agreed:true, reqId:'font'}}));
+          window.afterHello = document.fonts.status;
+        </script>`);
+    }
+    qualityChecks.push(qualityFilter);
+    const control = '<input type="checkbox" aria-label="质量过滤"' + (qualityFilter === 'on' ? ' checked' : '') + '>';
+    const controls = '<main>' + control.repeat(qualityFilter === 'unknown' ? 2 : 1) + '</main>';
     const clear = handleOnly ? '<script>delete window.__INITIAL_STATE__</script>' : '';
-    return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page.replace('</section>', controls + '</section>').replace('<body', () => initial() + clear + '<body'));
+    return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page.replace('</section>', controls + '</section>').replace('<body', () => initial() + clear + '<body'));
   }
   if (/^\/user\d+$/.test(u.pathname)) await sleep(1500); // 别人的主页故意慢一点
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': [`twid=u%3D${ME}; Path=/; Secure`, 'ct0=csrf; Path=/; Secure'] }).end(page.replace('<body', () => initial() + '<body'));
@@ -336,6 +399,15 @@ suite: try {
   const confirm = async (yes = true) => { await p.until("document.getElementById('confirm').open", '确认框'); await click(yes ? '#confirmYes' : '#confirm button'); };
 
   const text = (sel) => p.run(`document.querySelector(${JSON.stringify(sel)}).textContent`);
+  const nightVisible = "document.getElementById('nightStop').checkVisibility() && document.getElementById('idle').hidden && document.getElementById('nav').hidden";
+  const minimizeNight = async () => {
+    await click('#nightMinimize');
+    await p.until("document.getElementById('idleOpen').checkVisibility() && document.getElementById('view-settings').checkVisibility()", '收起后仍可在设置页查看进度');
+  };
+  const closeNightSummary = async () => {
+    await click('#idleSum form button');
+    await p.until("!document.getElementById('idleSum').open && document.getElementById('view-settings').checkVisibility() && document.getElementById('nav').checkVisibility() && document.getElementById('view-idle').hidden", '关闭总结后返回设置页');
+  };
   const tab = async (t) => {
     await click(`nav [data-go=${t === 'hot' ? 'read' : t}]`);
     if (t === 'hot') {
@@ -465,6 +537,11 @@ suite: try {
       assert.equal(await p.run(consent), granted);
       assert.deepEqual(errors, []);
       step('英文设置页可导出诊断，取消保留记录，确认只清空日志，名册和授权不变');
+      await x.run("location.href='/settings/notifications/filters?font-test'");
+      await x.until('!!window.probe', '质量过滤页首次绘制前的账号握手');
+      assert.deepEqual(await x.run('[probe.loaded, probe.layout, afterHello]'), [false, 'wide', 'loaded']);
+      assert.deepEqual(errors, []);
+      step('页面字体受 CSP 限制时，账号诊断仍能识别布局，且不提前加载字体');
       break suite;
     }
     if (identityOnly === 'active') {
@@ -483,6 +560,42 @@ suite: try {
   assert.equal(await p.run(hello), 'done');
   assert.equal(await p.run("document.getElementById('nav').hidden"), false);
   step('数据说明：同意之前不连 X、不读数据，同意后才开始');
+  if (process.env.MILESTONES_ONLY === '1') {
+    await p.run(`(async () => {
+      const R = await import('./lib/relations.js');
+      const at = ago => { const d = new Date(); d.setDate(d.getDate() - ago); return +d; };
+      const state = R.emptyState();
+      for (const [id, name, incoming, outgoing] of [['1', '小橘', 150, 100], ['2', '小黑', 100, 1], ['3', '小白', 1, 100]]) {
+        state.users[id] = { id, name, handle: 'cat' + id, iFollow: true, followsMe: true };
+        state.known[id] = true;
+        state.followingIds.push(id);
+        state.followerIds.push(id);
+        state.met[id] = at(Math.max(incoming, outgoing));
+        state.events.push({id, type:'in', at:at(incoming)}, {id, type:'follow', at:at(outgoing)});
+      }
+      state.events.sort((a,b) => a.at - b.at);
+      state.based = true;
+      await chrome.storage.local.set({state_${ME}: state});
+    })()`);
+    await cdp('Page.reload', {}, p.sessionId);
+    for (const [lang, label, head, big] of [
+      ['zh', '和 小橘 互关满 100 天', '互关满 100 天', '100 天'],
+      ['en', 'You and 小橘 have followed each other for 100 days', '100 days mutual', '100 days'],
+    ]) {
+      if (lang === 'en') await p.run("chrome.storage.local.set({lang:'en'})");
+      await p.until(`document.getElementById('days')?.textContent.includes(${JSON.stringify(label)})`, label, 10000);
+      assert.equal(await p.run("document.querySelectorAll('#days .todo-row .mini').length"), 1);
+      await click('#days .todo-row .mini');
+      await p.until("document.getElementById('cardDlg').open", '打开纪念卡');
+      const card = await p.run("document.getElementById('cardImg').ariaLabel");
+      assert.ok(card.startsWith(head) && card.includes('@cat1') && card.endsWith(big), card);
+      await p.shot('互关百日-' + lang);
+      await click('#cardDlg form button');
+    }
+    assert.deepEqual(errors, []);
+    step('互关百日：两种昨日回关都不误报，真正满百天的提醒和卡片中英文一致');
+    break suite;
+  }
   assert.ok(await p.run("location.pathname==='/src/panel.html' && document.title==='往来簿' && document.body.innerText.trim().length>10"));
   assert.deepEqual(await p.run("Array.from(document.querySelectorAll('nav button'), b=>b.textContent)"), ['今日','名册','发现','统计','设置']);
   await p.shot('0-首次打开');
@@ -522,6 +635,34 @@ suite: try {
     assert.ok(Date.now() >= scanProbe.retryAt);
     assert.deepEqual(scanProbe.Followers, ['first', 'c|20', 'c|40']);
     await click('#resumeScan');
+    if (staleCursor) {
+      // 后台续扫时 X 拒绝旧游标：保留断点和最近一次完整名单，等用户确认后才从头核对粉丝。
+      const roster = () => p.run(`chrome.storage.local.get('state_${ME}').then(({state_${ME}:s})=>JSON.stringify([s?.followerIds,s?.events]))`);
+      const before = await roster();
+      await p.until("scanNoticeText.textContent.includes('新旧名单无法衔接') && scanCheckpoint.checkVisibility() && resumeScan.textContent==='重新核对'", '过期游标被拒后提示从头核对', 15000);
+      assert.deepEqual(scanProbe.Followers, ['first', 'c|20', 'c|40', 'first', 'c|40'], '过期游标被拒后不自动重扫');
+      assert.deepEqual(await readSaved(), saved, '过期游标被拒后原断点仍在');
+      assert.equal(await roster(), before, '未完成的扫描不更新名册和事件');
+      await click('#resumeScan');
+      await p.until("document.getElementById('confirm').open", '确认框');
+      assert.match(await p.run("document.getElementById('confirm').textContent"), /从头重新扫描一整轮/, '确认框说明会整轮重扫');
+      await confirm(false);
+      await p.until("navigator.locks.query().then(({held})=>!held.some(l=>l.name.startsWith('scan_')))", '取消确认后释放扫描锁');
+      await p.until(paused, '取消重新核对后保留续扫入口');
+      assert.deepEqual(await readSaved(), saved);
+      assert.deepEqual(scanProbe.Followers.length, 5, '取消后不请求');
+      step('后台续扫遇到过期游标：不自动重扫，取消重新核对后断点与最近一次完整名单均保留');
+      scanProbe.rechecking = true;
+      await click('#resumeScan');
+      await confirm(true);
+      await p.until("scanNoticeText.textContent.includes('完整扫描已完成') && !scanCheckpoint.checkVisibility()", '确认重新核对后扫完粉丝', 30000);
+      assert.deepEqual(scanProbe.Followers.slice(5), ['first', 'c|20', 'c|40', 'c|60', 'c|80']);
+      // 后台重新核对会清掉断点、整轮重扫（background-scan.js：request.restart 时 clearCheckpoint），正在关注也重新读一遍。
+      assert.deepEqual(scanProbe.Following, ['first', 'c|50', 'first', 'c|50'], '重新核对是完整的一轮');
+      assert.equal(await readSaved(), null);
+      step('确认后清掉断点从头完整核对，完成后删除断点');
+      return;
+    }
     await p.until("scanNoticeText.textContent.includes('完整扫描已完成') && !scanCheckpoint.checkVisibility()", '从断点继续到末页', 26000);
     assert.equal(scanProbe.early, false);
     assert.deepEqual(scanProbe.Following, ['first', 'c|50']);
@@ -530,23 +671,18 @@ suite: try {
     step((restartOnly ? '重启 Chrome 后' : '重开侧栏后') + '核实本人，恢复 40 人断点，后台页没有用户名仍可接续，未重读第二页');
   }
 
-  if (handleOnly) {
+  if (process.env.FULL_ONLY === '1' || handleOnly) {
     assert.equal(await text('#account .handle'), '@me_test');
     assert.doesNotMatch(await text('#message'), /未识别到当前账号的用户名/);
     assert.match(await scan(true), /^快速扫描完成。只核对/);
     assert.equal(await p.run(`chrome.storage.local.get('scanJob_${ME}').then(o=>o.scanJob_${ME}.quality)`), 'off');
     assert.equal(calls.following, 2);
     assert.equal(calls.fans, 0);
-    step('无个人主页入口时按本人 ID 识别用户名并完成后台快速扫描');
-  }
-  if (process.env.FULL_ONLY === '1' || handleOnly) {
+    step(handleOnly ? '无个人主页入口时按本人 ID 识别用户名并完成后台快速扫描' : '完成后台快速扫描');
     if (resumeIdentity) await resumeWithSameAccount();
-    else {
-      await click('#scanFull');
-      await p.until("!document.getElementById('progress').hidden", '开始完整扫描', 6000);
-      await p.until("document.getElementById('progress').hidden", '完成完整扫描', 20000);
-      assert.match(await text('#scanNoticeText'), /完整扫描已完成/);
-    }
+    else assert.match(await scan(false), /完整扫描已完成/);
+    // 每次启动后台扫描都检测一次质量过滤；过期游标多一次确认后的重新核对。
+    assert.deepEqual(qualityChecks, Array(resumeIdentity ? (staleCursor ? 5 : 4) : 3).fill('off'));
     await tab('roster');
     assert.equal(await groups(), '0,20,50,50');
     assert.equal(await x.run("location.pathname"), '/home');
@@ -578,6 +714,542 @@ suite: try {
     step('后台完整扫描更新名册，原标签页未跳转');
     break suite;
   }
+  if (process.env.POST_TOOLS_ONLY === '1') {
+    // 把右上角、被引用的帖子、底部操作栏放在不同容器中。缩窄后仅名字允许省略。
+    const quote = '<div role="link" class="quote"><div data-testid="User-Name"><a href="/user8/status/888"><time>昨天</time></a></div>引用帖只保留原文<div role="group"></div></div>';
+    const card = (n, name, body) => `<article data-testid="tweet" id="t${n}"><div class="avatar">${name[0]}</div><div class="main">
+      <div class="head"><div data-testid="User-Name"><a href="/demo${n}">${name}</a> <a href="/demo${n}/status/${n}"><time>@demo${n} · 2 小时</time></a></div>
+        <div class="actions"><span class="mutual">已互关</span><div><div><button data-testid="caret">•••</button></div></div></div></div>
+      <div data-testid="tweetText">${body}</div>${n === 1001 ? quote : ''}
+      <div role="group" class="bottom"><button data-testid="reply">回复 7</button><button data-testid="retweet">转帖</button><button data-testid="like">喜欢 15</button>
+        <a href="/demo${n}/status/${n}/analytics">1,258</a><button aria-label="Grok">Grok</button><button data-testid="bookmark">书签</button><button>分享</button></div>
+    </div></article>`;
+    const html = `<style>body{background:#000;color:#e7e9ea;font:15px/1.45 system-ui;color-scheme:dark}
+      [data-testid=AppTabBar_Profile_Link]{display:none}article{padding:12px 14px 5px;display:flex;gap:10px;border-bottom:1px solid #2f3336}
+      a{color:inherit;text-decoration:none}.avatar{background:#174354;flex:none;width:38px;height:38px;border-radius:50%;text-align:center;line-height:38px}
+      .main{flex:1;min-width:0}.head,.actions,.bottom{display:flex;align-items:center;justify-content:space-between;color:#8c969f}
+      .head{height:28px}.actions{flex:none;gap:6px}.actions>div{display:flex;align-items:center}
+      [data-testid=User-Name]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      [data-testid=User-Name] a:first-child{font-weight:bold;color:#e7e9ea}
+      .mutual{padding:1px 9px;color:#00ba8b;border:1px solid #536471;border-radius:20px;font-size:12px}
+      .bottom{margin-top:8px;font-size:12px;height:32px}.bottom button,[data-testid=caret]{padding:0;background:none;border:0;color:inherit;font:inherit}
+      .quote{border:1px solid #2f3336;border-radius:14px;margin:10px 0;padding:12px}</style>` +
+      card(1001, '远山的旅行笔记', '下班绕道去河边走了走，刚好赶上今天的落日。') +
+      card(1002, '小桥', '今天出门竟然没下雨。') + card(1003, '南风', '周末准备去哪里？');
+    await cdp('Page.bringToFront', {}, x.sessionId);
+    const resize = (width, height = 530) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false }, x.sessionId);
+    await resize(360);
+    await x.run(`document.getElementById('list').innerHTML=${JSON.stringify(html)};
+      window.postClicks=0;document.querySelectorAll('article').forEach(a=>a.addEventListener('click',()=>window.postClicks++));`);
+    const geometry = () => x.run(`[scrollY,document.documentElement.scrollWidth,...[...document.querySelectorAll('article,.bottom>*,[data-testid=caret]')].map(el=>{
+      const {x,y,width,height}=el.getBoundingClientRect();return [x,y,width,height]})]`);
+    const before = await geometry();
+    assert.equal(before[1], 360);
+    const config = patch => p.run(`chrome.storage.local.set(${JSON.stringify(patch)})`);
+    const toggle = '#t1001 [data-wlb-tools-toggle]', later = '#t1001 [data-wlb-later]', image = '#t1001 [data-wlb-postcard]';
+    const visible = sel => `document.querySelector(${JSON.stringify(sel)})?.checkVisibility({visibilityProperty:true})`;
+    const wait = (expr, what) => x.until(expr, what, 4000);
+    const press = async sel => {
+      await wait(visible(sel), sel + ' 可见');
+      const pos = await x.run(`(()=>{const el=document.querySelector(${JSON.stringify(sel)}), r=el.getBoundingClientRect(),
+        x=r.x+r.width/2,y=r.y+r.height/2;return el.contains(document.elementFromPoint(x,y))?{x,y}:null})()`);
+      assert.ok(pos, sel + ' 不被菜单、原帖或其他按钮遮挡');
+      for (const type of ['mousePressed','mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, ...pos, button: 'left', clickCount: 1 }, x.sessionId);
+    };
+    const opened = "document.querySelector('[data-wlb-tools-actions]:popover-open')";
+    await config({ postcardBtn: true, lang: 'zh' });
+    await wait(visible(image), '单开截图时可直接点击');
+    assert.ok(!await x.run(visible(toggle)));
+    assert.deepEqual(await geometry(), before, '单开不改变底栏、更多按钮及帖子位置');
+    await config({ capture: true, 'wlbTrail:999': { enabled: true, items: [] } });
+    await wait(visible(toggle), '双开显示统一入口');
+    assert.equal(await x.run("document.querySelectorAll('.head [data-wlb-tools]').length"), 3);
+    assert.equal(await x.run("document.querySelectorAll('.quote [data-wlb-tools],[role=group] :is([data-wlb-tools],[data-wlb-postcard],[data-wlb-later])').length"), 0);
+    assert.deepEqual(await geometry(), before, '合并工具不挤压原生操作栏');
+    await x.shot('帖子工具-收起-360');
+    await press(toggle);
+    await wait(opened + ' && ' + visible(later), '打开截图和稍后再回菜单');
+    assert.deepEqual(await geometry(), before, '浮层不改变帖子位置和滚动位置');
+    await x.shot('帖子工具-展开-360');
+    await press(toggle);
+    await wait('!' + opened + ' && !' + visible(image), '再次点入口收起');
+    await press(toggle);
+    await wait(visible(image), '键盘关闭前菜单可见');
+    for (const type of ['keyDown','keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, x.sessionId);
+    await wait('!' + opened + ' && !' + visible(later), 'Escape 收起菜单');
+    await press(toggle);
+    await press(later);
+    const marked = "chrome.storage.local.get('wlbTrail:999').then(r=>r['wlbTrail:999'].items.filter(i=>i.later).map(i=>i.id).join())";
+    await p.until(marked + ".then(s=>s==='1001')", '仅外层帖子标记稍后再回', 4000);
+    await wait('!' + opened + " && !!document.querySelector('#t1001 [data-wlb-later][aria-pressed=true]')", '标记后自动收起');
+    await press(toggle);
+    await press(later);
+    await p.until(marked + ".then(s=>s==='')", '再次点击取消稍后再回', 4000);
+    await wait('!' + opened, '取消标记后收起');
+    await press(toggle);
+    await press(image);
+    const dialog = "document.querySelector('[data-wlb-editor]')?.shadowRoot";
+    await wait(dialog + ".querySelector('canvas').width===1440", '截图编辑器出现预览');
+    await x.run(dialog + ".querySelector('header button').click()");
+    await wait("!document.querySelector('[data-wlb-editor]') && !" + opened, '退出截图后无残留菜单');
+    assert.equal(await x.run('window.postClicks'), 0, '点击工具不打开帖子');
+    await resize(590);
+    await press(toggle);
+    await wait(opened + ' && ' + visible(image), '桌面宽度打开菜单');
+    await x.shot('帖子工具-展开-590');
+    await press(toggle);
+    await wait('!' + opened, '切换语言前关闭菜单');
+    await config({ lang: 'en' });
+    await wait("document.querySelector('#t1001 [data-wlb-later]')?.getAttribute('aria-label')==='Reply later'", '切换为英文');
+    await resize(590, 388);
+    await x.run(`document.body.insertAdjacentHTML('beforeend','<style>body{background:white;color:#0f1419;color-scheme:light}article,.quote{border-color:#cfd9de}.avatar{color:#fff}.head,.actions,.bottom{color:#536471}[data-testid=User-Name] a:first-child{color:#0f1419}</style>')`);
+    const bottomToggle = '#t1003 [data-wlb-tools-toggle]';
+    await press(bottomToggle);
+    await wait(opened + ' && ' + visible('#t1003 [data-wlb-postcard]'), '浅色英文菜单打开');
+    await x.shot('帖子工具-英文-590');
+    assert.ok(await x.run(`(()=>{const menu=${opened}, r=menu.getBoundingClientRect();
+      return !menu.hasAttribute('data-dark') && r.top>=0 && r.bottom<=document.querySelector('${bottomToggle}').getBoundingClientRect().top})()`), '底部菜单向上展开');
+    await config({ postcardBtn: false });
+    await wait('!' + opened + " && !document.querySelector('[data-wlb-postcard]') && " + visible(later), '关闭截图仅保留稍后再回图标');
+    assert.ok(!await x.run(visible(toggle)));
+    await x.run("document.querySelector('#t1001 time').parentNode.href='/demo1001/status/7777'");
+    await wait("document.querySelector('#t1001 [data-wlb-later]')?.dataset.wlbLater==='7777'", '卡片复用更新绑定');
+    await press(later);
+    await p.until(marked + ".then(s=>s==='7777')", '单开直接标记复用后新帖子', 4000);
+    await x.run("const originalCard = document.querySelector('#t1001'); originalCard.replaceWith(originalCard.cloneNode(true))");
+    await wait("document.querySelectorAll('#t1001 [data-wlb-tools]').length===1 && document.querySelector('#t1001 [data-wlb-later]')?.ariaPressed==='true'", '重建帖子后仅一个入口');
+    await press(later);
+    await p.until(marked + ".then(s=>s==='')", '重建后的新按钮仍能取消标记', 4000);
+    await resize(360);
+    await x.run("document.querySelector('#t1001 .actions').remove()");
+    await wait("document.querySelector('#t1001 .head [data-wlb-later]')", '无更多按钮时保留标题行入口');
+    await press(later);
+    await p.until(marked + ".then(s=>s==='7777')", '窄屏无更多按钮时仍能点击', 4000);
+    await x.run("document.querySelector('#t1001 .head').insertAdjacentHTML('beforeend','<div class=actions><button data-testid=caret>•••</button></div>')");
+    await wait("document.querySelector('#t1001 .actions [data-wlb-later]') && document.querySelectorAll('#t1001 [data-wlb-tools]').length===1", '菜单晚到时移动同一入口');
+    await config({ capture: false });
+    await wait("!document.querySelector('[data-wlb-tools],[data-wlb-postcard],[data-wlb-later]')", '全部关闭移除入口及浮层');
+    assert.deepEqual(errors, []);
+    step('帖子右上角快捷工具，底栏位置不变，真实点击、窄屏、双语、复用和引用隔离');
+    break suite;
+  }
+
+  if (process.env.VIEWS_ONLY === '1') {
+    await p.run("chrome.storage.local.set({postcardBtn:true,capture:false})");
+    await x.run("location.href='/home?tl'");
+    await cdp('Page.bringToFront', {}, x.sessionId);
+    await x.until("document.querySelectorAll('[data-wlb-postcard]').length===4", '帖子截图入口');
+    assert.equal(await x.run("document.querySelectorAll('[role=group] [data-wlb-postcard]').length"), 0, '首页底栏没有截图按钮');
+    await x.run(`document.querySelectorAll('[role=group]').forEach((g,i)=>{
+      g.style.cssText='display:flex;width:430px;color:#71767b;align-items:stretch';
+      g.firstChild.remove();
+      g.insertAdjacentHTML('afterbegin','<div style="flex:1;height:30px;display:flex;align-items:center"><button style="height:20px">喜欢</button></div><div style="display:flex;flex-direction:column"><button aria-label="Grok 操作" style="height:20px">Grok</button></div>');
+    })`);
+    await x.until("document.querySelectorAll('[data-wlb-views]').length===4", '补回查看次数');
+    assert.equal(await x.run("document.querySelector('[data-wlb-views]').title.split(' ')[0]"), '1000');
+    assert.equal(await x.run("(()=>{const [a,b]=document.querySelectorAll('[role=group] button');return b.getBoundingClientRect().y-a.getBoundingClientRect().y})()"), 0);
+    assert.equal(await p.run(posts), 0);
+    await x.run(`document.querySelector('[role=group]').insertAdjacentHTML('afterbegin','<a href="/user401/status/1001/analytics">1000</a>')`);
+    await x.until("document.querySelectorAll('[data-wlb-views]').length===3", '原生查看次数优先');
+    await x.run("document.querySelectorAll('article')[1].querySelector('time').parentElement.href='/other/status/9988'");
+    await x.until("document.querySelectorAll('[data-wlb-views]').length===2", '卡片复用后不串数');
+    // 直接打开个人主页，再模拟站内导航。各页使用不同帖号，避免上一页的缓存掩盖漏读。
+    await x.run("location.href='/me_test'");
+    await x.until("location.pathname==='/me_test' && typeof get==='function'", '打开个人主页');
+    const routes = [
+      ['/me_test', 'UserTweetsV2'],
+      ['/user2', 'UserTweets'],
+      ['/me_test/with_replies', 'UserTweetsAndRepliesV2'],
+      ['/user2/with_replies', 'UserTweetsAndReplies'],
+      ['/search?q=test', 'SearchTimeline'],
+      ['/me_test/status/2050', 'TweetDetail'],
+      ['/i/bookmarks', 'Bookmarks'],
+      ['/me_test/reposts', 'UserRepostsTimeline'],
+      ['/user2/likes', 'Likes'],
+    ];
+    for (const [index, [path, op]] of routes.entries()) {
+      const id = 2000 + 10 * index;
+      const detail = op === 'TweetDetail';
+      const quote = '<div role="link"><a role="link" href="/user8/status/888"><time>引用</time></a><a role="link" href="/user8/status/888/analytics">9000</a></div>';
+      const article = (handle, tid, body, grok) => `<article data-testid="tweet"><div data-testid="User-Name"><a role="link" href="/${handle}/status/${tid}"><time>1h</time></a></div><div><button data-testid="caret">…</button></div>${body}
+        <div role="group"><div><button data-testid="like">喜欢</button></div>${grok ? '<div><button aria-label="Grok 操作">Grok</button></div>' : ''}
+        <div><button data-testid="bookmark">书签</button></div></div></article>`;
+      const html = article('me_test', id, detail ? `<a role="link" href="/me_test/status/${id}/analytics">18 查看</a>` : quote, true) +
+        article('user2', id + 1, '', false) + article('user3', id + 2, '', true);
+      await x.run(`history.pushState({},'',${JSON.stringify(path)});document.getElementById('list').innerHTML=${JSON.stringify(html)};
+        get('${op}', {viewsCase:${id}}).then(()=>true)`);
+      await x.until(`document.querySelectorAll('[data-wlb-views]').length===${detail ? 1 : 2}`, op + ' 查看次数', 3000);
+      await x.until("document.querySelectorAll('article [data-wlb-tools] [data-wlb-postcard]').length===3", op + ' 截图入口', 3000);
+      assert.equal(await x.run("document.querySelectorAll('[role=group] [data-wlb-tools],div[role=link] [data-wlb-tools]').length"), 0, op + ' 入口不进入底栏和引用');
+      assert.deepEqual(await x.run("[...document.querySelectorAll('article')].map(a=>a.querySelector('[data-wlb-views]')?.textContent ?? null)"),
+        [detail ? null : '18', '72', null], op + ' 主帖、回复和无数字帖各自匹配');
+    }
+    assert.equal(await p.run(posts), 0, '关闭记录时跨页展示不入库');
+    await p.run("chrome.storage.local.set({capture:true})");
+    await x.run("location.href='/i/lists/12345?tl'");
+    await x.until("document.querySelectorAll('[data-wlb-postcard]').length===4", '列表页');
+    assert.equal(await x.run("document.querySelectorAll('[role=group] [data-wlb-tools]').length"), 0, '列表页底栏无快捷工具');
+    await x.run(`document.querySelector('[role=group]').insertAdjacentHTML('afterbegin','<div><button aria-label="Grok actions">Grok</button></div>')`);
+    await x.until("document.querySelectorAll('[data-wlb-views]').length===1", '开启帖子记录时也能补回查看次数');
+    await p.until(`${posts}.then(n=>n===4)`, '只记录列表中的四条帖子', 3000);
+    await x.run(`history.pushState({}, '', '/i/bookmarks');
+      document.querySelector('article time').parentElement.href='/me_test/status/3000';
+      get('Bookmarks', {viewsCase:3000}).then(()=>true)`);
+    await x.until("document.querySelector('[data-wlb-views]')?.textContent==='18'", '开启记录时书签页也显示查看次数', 3000);
+    assert.equal(await p.run(posts), 4, '补充查看次数不能扩大记录范围');
+    assert.deepEqual(errors, []);
+    step('Grok 对齐、查看数补位、原生优先、卡片复用和记录开关');
+    break suite;
+  }
+
+  if (churn) {
+    for (const [i, u] of people) u.blue = i === 72;
+    await p.run("chrome.storage.local.set({cool:0})");
+    await tab('settings');
+    await options('idle');
+    await click('#idleGo');
+    await confirm();
+    await p.until(nightVisible, '确认后自动进入独立挂机页');
+    const round = n => p.until(`chrome.storage.local.get('taskJob_999').then(({taskJob_999:j})=>j?.reason==='idle'&&j.sum.rounds===${n})`, '人数不符仍完成第 ' + n + ' 轮', 45000);
+    await round(1);
+    assert.deepEqual(relationChecks, ['72', '121']);
+    assert.deepEqual(calls.create, ['121']);
+    assert.equal(calls.fans, 2);
+    await p.until("document.getElementById('nightLog').textContent.includes('user121')", '显示本轮已回关账号');
+    assert.match(await text('#nightLog'), /user72/);
+    assert.match(await text('#nightAudit'), /不符|差异|未核准/);
+    await minimizeNight();
+    await p.until("document.getElementById('idleText').textContent.includes('完整名册待核准后更新')", '显示完整名册待核准');
+    assert.match(await text('#idleText'), /人数不符，仅处理核验通过的账号/);
+    await click('#idleOpen');
+    await p.until(nightVisible, '从状态栏返回挂机页');
+    people.set(122, { iFollow: false, followsMe: true, blue: true });
+    // 只在临时浏览器中把下一轮闹钟提前，使用扩展原有的调度和核验路径。
+    await p.run(`(async()=>{
+      const {taskJob_999:j}=await chrome.storage.local.get('taskJob_999');
+      const delay=j.waitUntil-j.events.at(-1).at;
+      if(delay<30*60000-1000 || delay>45*60000)throw Error('轮次间隔超出 30 到 45 分钟');
+      await chrome.storage.local.set({taskJob_999:{...j,waitUntil:Date.now()}});
+      await chrome.alarms.create('taskJob_999',{when:Date.now()+200});
+    })()`);
+    // 关闭面板，不再让任何侧栏代码参与第二轮日志记录。
+    await cdp('Page.close', {}, p.sessionId);
+    for (const end = Date.now() + 45000; Date.now() < end && !calls.create.includes('122');) await sleep(150);
+    assert.ok(calls.create.includes('122'), '关闭面板后后台仍执行第二轮');
+    p = await openPanel();
+    await p.until(nightVisible, '重新打开面板直接进入运行中的挂机页');
+    await round(2);
+    const { taskJob_999: j, state_999: roster } = await p.run("chrome.storage.local.get(['taskJob_999','state_999'])");
+    assert.deepEqual([j.sum.full, j.sum.quick, j.sum.limited], [1, 1, 2]);
+    assert.deepEqual(relationChecks, ['72', '121', '122']);
+    assert.deepEqual(calls.create, ['121', '122']);
+    assert.deepEqual(calls.destroy, []);
+    assert.equal(calls.fans, 3);
+    assert.deepEqual(roster.followerIds, []);
+    assert.deepEqual(roster.lost, {});
+    assert.equal(roster.followersAt, 0);
+    assert.deepEqual(j.events.filter(e => e.type === 'round').map(e => e.round), [1, 2]);
+    assert.deepEqual(j.events.filter(e => e.type === 'action').map(e => [e.round, e.result]), [[1, 'skipped'], [1, 'ok'], [2, 'ok']]);
+    assert.equal(j.sum.skipped, 1);
+    assert.match(await text('#nightRound'), /2/);
+    const history = await text('#nightLog');
+    for (const account of ['user72', 'user121', 'user122']) assert.ok(history.includes(account), '重开后日志保留 ' + account);
+    await p.shot('挂机-两轮恢复');
+    await click('#nightStop');
+    await p.until("document.getElementById('idleSum').open", '停止后展示两轮总结');
+    assert.match(await text('#idleSumList'), /扫描 2 次，完整 1 次，增量 1 次.*回关 2 个/s);
+    assert.match(await text('#idleSumList'), /跳过\D*1/);
+    assert.match(await text('#idleSumList'), /挂了 \d\d:\d\d:\d\d，跑了 2 轮/);
+    assert.equal(await text('#idleSum form button'), '返回设置');
+    await p.shot('挂机-两轮总结');
+    await click('#nightSummary > summary');
+    await p.until("document.querySelector('#nightSummary ol').checkVisibility() && document.querySelector('#nightSummary ol').textContent.includes('user122')", '总结可回看过程记录');
+    assert.equal(await p.run("document.querySelectorAll('#nightSummary ol li').length"), j.events.length + 1, '总结包含完整日志和停止事件');
+    await closeNightSummary();
+    await p.until("chrome.storage.local.get('taskJob_999').then(r=>!r.taskJob_999)", '当前任务及过程记录随总结关闭清除');
+    await p.shot('挂机-结束返回设置');
+    assert.deepEqual(errors, []);
+    step('名单持续变化时逐人核验，关闭侧栏后仍执行第二轮，重开恢复两轮记录，停止弹总结后回设置');
+    break suite;
+  }
+
+  if (process.env.IDLE_PROGRESS_ONLY === '1') {
+    await tab('settings');
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 1, mobile: false }, p.sessionId);
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }, p.sessionId);
+    const startedAt = Date.now() - 4356000;
+    const audit = { following: 2879, followingTotal: 2879, followers: 3043, followersTotal: 3042,
+      quality: 'off', followingOK: true, followersOK: false, partial: true, mismatch: true, headCount: 50, rateCount: 1,
+      startedAt: startedAt + 3000, endedAt: startedAt + 1055000 };
+    const event = (s, type, props) => ({ at: startedAt + s * 1000, round: 1, type, ...props });
+    const events = [event(0, 'start'), event(3, 'scan', { incremental: false }), event(5, 'quality'),
+      event(101, 'followers', { following: 2879, followingTotal: 2879 }),
+      event(320, 'wait', { reason: 'scanRate', until: startedAt + 1005000, op: 'Followers', got: 2500, total: 3042 }),
+      event(1006, 'continue', { reason: 'scanRate' }), event(1050, 'head'), event(1055, 'result', { audit }),
+      event(1056, 'plan', { follow: 7, unfollow: 8 }), event(1062, 'action', { handle: 'demo_6', action: 'follow', result: 'ok' })];
+    const job = { kind: 'idle', viewerId: ME, handle: 'me_test', taskId: 'progress', phase: 'running',
+      startedAt, roundNo: 1, audit, events, partial: true, mismatch: true, followingOK: true,
+      sum: { at: startedAt, rounds: 1, quick: 0, full: 1, limited: 1, rateCount: 1, skipped: 0, failed: 0,
+        follow: Array.from({ length: 6 }, (_, i) => '@demo_' + (i + 1)), unfollow: [] },
+      got: 6, total: 15, round: { follow: 6, unfollow: 0 }, followIds: ['7'], pending: '7',
+      remaining: ['8','9','10','11','12','13','14','15'], skipped: [], action: 'follow' };
+    const nightShot = async (label) => {
+      assert.ok(await p.run(nightVisible), label + ' 应显示独立挂机页');
+      assert.ok(await p.run("document.documentElement.scrollWidth <= innerWidth && document.getElementById('nightStop').getBoundingClientRect().bottom <= innerHeight + 1"), label + ' 屏内可停止且不横向溢出');
+      assert.doesNotMatch(await text('#view-idle'), /undefined|NaN|Invalid Date|\[object Object\]/);
+      await p.shot(label);
+    };
+    const show = async (patch, expected) => {
+      Object.assign(job, patch);
+      await p.run(`chrome.storage.local.set({taskJob_${ME}:${JSON.stringify(job)}})`);
+      await p.until(`document.getElementById('idleText').textContent.includes('${expected}')`, expected, 3000);
+      assert.equal(await p.run("document.getElementById('idleBar').value"), job.got);
+    };
+    await p.run(`chrome.storage.local.set({state_${ME}:{users:{7:{id:'7',handle:'demo_7'},8:{id:'8',handle:'demo_8'}}}})`);
+    await p.run('location.reload()').catch(()=>{});
+    await p.until("document.readyState === 'complete' && !!document.getElementById('account')?.textContent.includes('me_test')", '加载示例账号');
+    await tab('settings');
+    await show({}, '正在回关 @demo_7');
+    await p.until(nightVisible, '进入挂机页');
+    assert.match(await text('#nightStatus'), /@demo_7/);
+    assert.match(await text('#nightElapsed'), /01:1[23]:\d\d/);
+    assert.match(await text('#nightRound'), /1/);
+    assert.match(await text('#nightStats'), /6/);
+    assert.match((await text('#nightAudit')).replaceAll(',', ''), /3043.*3042/s);
+    assert.match(await text('#nightLog'), /\d\d:\d\d:\d\d/);
+    await nightShot('挂机-深色-360');
+    await minimizeNight();
+    assert.match(await text('#idleText'), /6 \/ 15/);
+    job.sum.follow.push('@demo_7');
+    await show({ pending: null, got: 7, round: { follow: 7, unfollow: 0 } }, '下一位 · 取关 @demo_8');
+    await show({ pending: '8', remaining: job.remaining.slice(1), action: 'unfollow' }, '正在取关 @demo_8');
+    await p.shot('挂机-实时进度');
+    await click('#idleOpen');
+    await p.until(nightVisible, '展开查看正在取关的账号');
+    assert.match(await text('#nightStatus'), /@demo_8/);
+    job.sum.unfollow.push('@demo_8');
+    await show({ pending: null, got: 8, round: { follow: 7, unfollow: 1 } }, '已回关 7 · 已取关 1');
+    await show({ phase: 'waiting', reason: 'quota', waitUntil: Date.now()+60000 }, '15 分钟');
+    assert.doesNotMatch(await text('#nightStatus'), /X 限流/);
+    job.sum.rateCount++;
+    events.push(event(4356, 'wait', { reason: 'rate', until: job.waitUntil }));
+    await show({ reason: 'rate', partial: true, mismatch: true, followingOK: true }, '后重新核验');
+    assert.match(await text('#idleText'), /人数不符，仅处理核验通过的账号.*X 限流.*已回关 7 · 已取关 1/s);
+    assert.ok(await p.run("!document.getElementById('idleBar').hidden"));
+    assert.match(await text('#nightStatus'), /限流|限速/);
+    const timer = await text('#nightElapsed'), status = await text('#nightStatus'), log = await text('#nightLog');
+    await p.until(`document.getElementById('nightElapsed').textContent!==${JSON.stringify(timer)} && document.getElementById('nightStatus').textContent!==${JSON.stringify(status)}`, '用时与等待倒计时逐秒刷新', 3500);
+    assert.equal(await text('#nightLog'), log, '计时刷新不重复生成日志');
+    await nightShot('挂机-逐人核验限流');
+    await show({ phase: 'running', reason: '', followingOK: false, followIds: ['9'], candidates: { '9': { handle: 'latest_9' } } }, '下一位 · 回关 @latest_9');
+    assert.match(await text('#idleText'), /关注名单未核准，只回关/);
+    await show({ phase: 'waiting', reason: 'idle', last: { ...job.round, partial: true, limited: true, followingOK: false } }, '上一轮回关 7 个');
+    assert.doesNotMatch(await text('#idleText'), /还剩|undefined|已跳过本轮/);
+    assert.match(await text('#idleText'), /关注名单未核准，只回关/);
+    events.push(event(4357, 'continue', { reason: 'rate' }), event(4357, 'round', job.round), event(4357, 'wait', { reason: 'idle', until: job.waitUntil }));
+    await show({ followingOK: true, last: { ...job.round, partial: true, limited: true, followingOK: true } }, '仅处理核验通过的账号');
+    assert.doesNotMatch(await text('#nightStatus'), /只回关/);
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, p.sessionId);
+    await nightShot('挂机-浅色-360');
+    await show({ reason: 'idle', last: { ...job.round, blueLeft: 2, outLeft: 4 } }, '上一轮回关 7 个');
+    assert.ok(await p.run("document.getElementById('idleBar').hidden"));
+    assert.deepEqual(errors, []);
+    await show({ audit: { ...audit, followers: 3034, followersTotal: 3033 }, last: { op: 'Followers', got: 3034, total: 3033, mismatch: 1 }, waitUntil: Date.now()+2400000 }, '后自动重扫');
+    assert.match(await text('#idleText'), /粉丝 3034 \/ 3033.*人数不符，已跳过本轮/s);
+    assert.equal(await p.run("document.getElementById('idleSum').open"), false);
+    await p.shot('挂机-人数不符自动重扫');
+    await show({ audit: undefined, last: { op: 'Followers', got: 3036, total: 3035, mismatch: 2 } }, '连续跳过 2 轮');
+    assert.equal((await text('#nightFollowers')).replaceAll(',', ''), '3036 / 3035');
+    assert.equal(await text('#nightFollowersState'), '不符');
+    assert.match(await text('#nightStatus'), /自动开始完整扫描/);
+    const scan = { taskId: job.taskId, viewerId: ME, roundNo: 2, phase: 'running', incremental: true, op: 'Following', got: 42, total: 3000,
+      quality: 'off', startedAt: Date.now(), audit: { incremental: true, rateCount: 0 }, events: [{ round: 2, type: 'quality', at: Date.now() }] };
+    const stage = async (patch, expected) => {
+      Object.assign(scan, patch);
+      await p.run(`chrome.storage.local.set({scanJob_${ME}:${JSON.stringify(scan)}})`);
+      await p.until(`document.getElementById('idleText').textContent.includes('${expected}')`, expected, 3000);
+      assert.ok(await p.run("document.getElementById('idleBar').hidden && document.documentElement.scrollWidth <= innerWidth"));
+    };
+    const scanning = { ...job, roundNo: 2, phase: 'scanning', incremental: true, reason: '', waitUntil: 0 };
+    const stale = { ...scan, roundNo: 1, events: [event(3, 'action', { handle: 'stale_record', result: 'ok' })] };
+    await p.run(`chrome.storage.local.set({taskJob_${ME}:${JSON.stringify(scanning)},scanJob_${ME}:${JSON.stringify(stale)}})`);
+    await p.until("document.getElementById('nightRound').textContent.includes('2')", '下一轮等待新扫描进度');
+    assert.doesNotMatch(await text('#nightLog'), /stale_record/, '不重复展示上一轮扫描日志');
+    await stage({}, '快速扫描 · 正在关注 42 / 3000');
+    assert.match(await text('#nightRound'), /2/);
+    assert.doesNotMatch((await text('#nightAudit')).replaceAll(',', ''), /3034/, '不把上一轮人数当作本轮核对结果');
+    scan.audit.following = scan.audit.followingTotal = 3000;
+    scan.audit.followingOK = true;
+    await stage({ op: 'Followers', got: 0 }, '增量扫描 · 正在读取最新粉丝');
+    await stage({ got: 42 }, '增量扫描 · 已读取最近 42 位粉丝');
+    assert.doesNotMatch(await text('#idleText'), /3000/);
+    assert.doesNotMatch((await text('#nightAudit')).replaceAll(',', ''), /42\s*\/\s*3000/, '增量头部数量不与全部粉丝比较');
+    Object.assign(scan.audit, { incremental: false, fallback: true });
+    scan.events.push({ round: 2, type: 'fallback', at: Date.now() });
+    await stage({ fallback: true, incremental: false }, '名单未衔接，已转完整扫描');
+    assert.match(await text('#nightLog'), /完整扫描|全扫/);
+    await stage({ rechecking: true, got: 3000 }, '正在补扫最新粉丝');
+    await nightShot('挂机-补扫');
+    scan.audit.rateCount = 1;
+    scan.events.push({ round: 2, type: 'wait', reason: 'scanRate', at: Date.now(), until: Date.now()+300000 });
+    await stage({ phase: 'waiting', waitUntil: Date.now()+300000 }, 'X 限流');
+    assert.match(await text('#idleText'), /补扫.*后继续/s);
+    await nightShot('挂机-补扫限流');
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 750, deviceScaleFactor: 1, mobile: false }, p.sessionId);
+    await p.run("chrome.storage.local.set({lang:'en'})");
+    await p.until("document.getElementById('idleText').textContent.includes('Rechecking recent followers')", '英文补扫状态');
+    assert.match(await text('#idleText'), /X rate limit/);
+    assert.doesNotMatch(await p.run("document.getElementById('view-idle').innerText"), /[\u4e00-\u9fff]/, '英文页面不混入固定中文文案');
+    await nightShot('挂机-英文-320');
+    await stage({ phase: 'running', incremental: true, rechecking: false, fallback: false }, 'Incremental scan');
+    await p.run("chrome.storage.local.set({lang:'zh'})");
+    await p.until("document.getElementById('idleText').textContent.includes('增量扫描')", '切回中文');
+    await stage({ phase: 'waiting', retryAt: Date.now()+60000, waitUntil: 0 }, '后台加载中断');
+    assert.doesNotMatch(await text('#nightStatus'), /X 限流/, '页面重试和限流分开显示');
+    await stage({ retryAt: 0, verifyAt: Date.now()+60000, verifying: true }, '待复核');
+    assert.match(await text('#nightStatus'), /复核|核对|重试/);
+    const older = Array.from({ length: 40 }, (_, i) => event(1100 + i * 7, 'action', { action: 'follow', result: 'ok', handle: 'history_' + i }));
+    const history = { ...scanning, events: [...events, ...older].sort((a, b) => a.at - b.at) };
+    await p.run(`chrome.storage.local.set({taskJob_${ME}:${JSON.stringify(history)}})`);
+    await p.until("document.getElementById('nightMore').checkVisibility()", '整晚记录可分页回看');
+    assert.doesNotMatch(await text('#nightLog'), /@history_0\b/);
+    await click('#nightMore');
+    await p.until("document.getElementById('nightLog').textContent.includes('@history_0')", '可展开更早记录');
+    assert.equal((await text('#nightLog')).match(/@history_\d+/g)?.length, 40, '展开时不丢失或重复记录');
+    const summary = { ...job, phase: 'complete', reason: 'cancelled', audit: { followers: 2500, followersTotal: 3042 },
+      sum: { at: startedAt, end: startedAt + 16500, rounds: 3, quick: 2, full: 1, limited: 1, follow: [], unfollow: [] } };
+    await p.run(`chrome.storage.local.remove('scanJob_${ME}').then(()=>chrome.storage.local.set({taskJob_${ME}:${JSON.stringify(summary)}}))`);
+    await p.until("document.getElementById('idleSum').open", '展示含部分核准的总结');
+    assert.match(await text('#idleSumList'), /扫描 3 次，完整 1 次，增量 2 次.*其中 1 轮人数不符，仅处理核验通过的账号/s);
+    assert.match((await text('#idleSumList')).replaceAll(',', ''), /00:00:16.*本轮未扫完.*粉丝 2500 \/ 3042/s);
+    await closeNightSummary();
+    await p.run(`chrome.storage.local.set({taskJob_${ME}:${JSON.stringify({ ...job, kind: 'batch', taskId: 'manual', phase: 'paused', reason: 'restart' })}})`);
+    await p.until("document.getElementById('taskResume').checkVisibility()", '普通批量暂停仍展示原继续入口');
+    assert.ok(await p.run("document.getElementById('view-idle').hidden && !document.getElementById('idleOpen').checkVisibility()"));
+    assert.deepEqual(errors, []);
+    step('挂机逐人进度、限流、人数差异、增量与补扫、转全扫、双语提示和轮次总结');
+    break suite;
+  }
+
+  if (process.env.IDLE_CHECK_ONLY === '1') {
+    await tab('settings');
+    await options('idle');
+    const check = "document.getElementById('idleCheck')";
+    const dialog = "document.getElementById('confirm').open";
+    await p.run("document.getElementById('idleGo').scrollIntoView({block:'center'})");
+    await click('#idleGo + .setting-help');
+    await p.until("document.querySelector('#options-idle .setting-tip:popover-open')", '显示挂机帮助');
+    assert.match(await text('#options-idle .setting-tip:popover-open'), /首轮完整扫描.*随机等待 30 到 45 分钟.*约每 3 小时.*自动改为完整扫描.*逐人核验.*遇到 X 限流会自动等待/s);
+    await p.shot('挂机-扫描说明');
+    await click('#idleGo + .setting-help');
+    for (const state of ['on', 'unknown', 'off']) {
+      qualityFilter = state;
+      await click('#idleGo');
+      await p.until(`${check}.checkVisibility() && ${check}.textContent.trim() && !${dialog}`, '挂机前显示质量过滤检查状态', 3000);
+      if (state === 'off') {
+        await p.until(dialog, '已关闭质量过滤才弹出挂机确认框', 15000);
+        assert.match(await text('#confirmText'), /质量过滤已关闭/);
+        assert.match(await text('#confirmText'), /首轮完整扫描.*30 到 45 分钟.*约每 3 小时.*逐人核验.*关注名单未核准时只回关/s);
+        await p.shot('挂机-已关闭过滤-待确认');
+        await confirm(false);
+        await p.until('!' + dialog, '取消挂机确认');
+      } else {
+        const expected = state === 'on' ? '质量过滤已开启' : '无法确认';
+        await p.until(`${check}.textContent.includes('${expected}') && !document.getElementById('idleGo').disabled`, expected + '，允许重试', 15000);
+        assert.equal(await p.run(dialog), false, expected + '时不进入挂机确认');
+        if (state === 'on') assert.ok(await p.run("document.getElementById('idleFilters').checkVisibility()"), '提供打开质量过滤设置的入口');
+        await p.shot('挂机-' + expected);
+      }
+      assert.equal(qualityChecks.at(-1), state, '每次点击都重新读取质量过滤');
+      assert.ok(await p.run("document.getElementById('view-idle').hidden && document.getElementById('view-settings').checkVisibility()"), '预检未通过或取消确认时留在设置页');
+      assert.deepEqual(await p.run(`chrome.storage.local.get(['taskJob_${ME}', 'scanJob_${ME}'])`), {}, '未确认不创建任务');
+      assert.deepEqual([calls.following, calls.fans, calls.create, calls.destroy], [0, 0, [], []], '未确认不读取名单或操作关注关系');
+    }
+    const paused = { taskId: 'idle-test', viewerId: ME, handle: 'me_test', phase: 'paused', reason: 'restart', kind: 'idle', days: 7 };
+    await p.run(`chrome.storage.local.set({taskJob_${ME}:${JSON.stringify(paused)}})`);
+    await p.until(nightVisible + " && document.getElementById('nightResume').checkVisibility()", '独立挂机页显示暂停任务和继续入口');
+    assert.doesNotMatch(await text('#view-idle'), /undefined|NaN|Invalid Date/);
+    for (const state of ['on', 'off']) {
+      qualityFilter = state;
+      await click('#nightResume');
+      await p.until(dialog, '继续挂机前重新检测', 15000);
+      assert.match(await text('#confirmText'), state === 'on' ? /质量过滤已开启/ : /质量过滤已关闭/);
+      assert.equal(await text('#confirmYes'), state === 'on' ? '打开 X 过滤设置' : '确认继续');
+      await confirm(false);
+      assert.deepEqual(await p.run(`chrome.storage.local.get(['taskJob_${ME}', 'scanJob_${ME}'])`), { ['taskJob_' + ME]: paused });
+    }
+    assert.deepEqual(qualityChecks, ['on', 'unknown', 'off', 'on', 'off']);
+    const interrupted = { op: 'Followers', got: 1200, total: 3027, phase: 'foreground', runId: 'test', saved: true };
+    const stopped = { ...paused, phase: 'error', reason: 'scan', scanFailure: interrupted,
+      sum: { at: Date.now() - 180000, rounds: 0, full: 0, quick: 0, follow: [], unfollow: [] } };
+    await p.run(`chrome.storage.local.set({taskJob_${ME}:${JSON.stringify(stopped)},scanJob_${ME}:${JSON.stringify(interrupted)}})`);
+    await p.until("document.getElementById('idleSum').open", '展示中断总结');
+    assert.match(await text('#idleSumWhy'), /翻页中断.*1200 \/ 3027.*进度已保留/s);
+    assert.doesNotMatch(await text('#idleSumWhy'), /质量过滤/);
+    await p.shot('挂机-翻页中断');
+    await closeNightSummary();
+    assert.deepEqual([calls.following, calls.fans, calls.create, calls.destroy], [0, 0, [], []]);
+    assert.deepEqual(errors, []);
+    step('睡眠挂机启动前检测质量过滤，开启或未知阻止启动，关闭后可取消确认');
+    break suite;
+  }
+
+  if (process.env.SETTINGS_ONLY === '1') {
+    await tab('settings');
+    const sections = ['pages', 'relations', 'idle', 'birthday', 'backup', 'about', 'models'];
+    for (const name of sections) {
+      assert.equal(await p.run(`document.querySelector('#options-${name}')?.open`), false, name + ' 默认折叠');
+    }
+    assert.ok(await p.run("!!document.querySelector('#options-idle #idleGo') && !!document.querySelector('#options-birthday #joined')"), '睡眠挂机、账号生日独立分区');
+    await p.until("document.querySelector('#rewardImg').naturalWidth > 0 && document.querySelector('#rewardImg').checkVisibility()", '直接显示赞赏码', 5000);
+    assert.ok(await p.run("document.querySelector('#view-settings').lastElementChild === document.querySelector('#reward')"), '赞赏码置底');
+    const tip = "[...document.querySelectorAll('[role=tooltip]')].find(el=>el.checkVisibility() && el.textContent.trim())";
+    const checks = "[...document.querySelectorAll('#options-pages input[type=checkbox]')].map(el=>el.checked)";
+    const fits = () => p.run("document.documentElement.scrollWidth <= innerWidth && document.querySelector('#view-settings').scrollWidth <= innerWidth");
+    const settle = () => p.run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+    for (const lang of ['zh', 'en']) {
+      await p.run(`chrome.storage.local.set({lang:'${lang}'})`);
+      await p.until(`document.documentElement.lang.startsWith('${lang}')`, '切换设置语言');
+      for (const theme of ['light', 'dark']) for (const width of [320, 400]) {
+        const label = '设置-' + lang + '-' + theme + '-' + width;
+        await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }, p.sessionId);
+        await cdp('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false }, p.sessionId);
+        await p.run('scrollTo(0,0)');
+        await settle();
+        assert.ok(await fits(), label + ' 首页横向溢出');
+        await p.shot(label + '-首页');
+        for (const name of sections) {
+          await options(name);
+          await settle();
+          assert.ok(await fits(), label + ' ' + name + ' 展开横向溢出');
+          if (name === 'pages') {
+            const help = '#options-pages button.setting-help';
+            const before = await p.run(checks);
+            await p.run(`document.querySelector('${help}').scrollIntoView({block:'nearest'})`);
+            await p.shot(label + '-展开');
+            const point = await p.run(`(()=>{const r=document.querySelector('${help}').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+            await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point }, p.sessionId);
+            await p.until(`!!(${tip})`, '悬停显示帮助', 3000);
+            await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 }, p.sessionId);
+            await p.until(`!(${tip})`, '移开收起帮助', 3000);
+            await click(help);
+            await p.until(`!!(${tip})`, '点击问号显示帮助', 3000);
+            await settle();
+            assert.ok(await p.run(`(()=>{const r=(${tip}).getBoundingClientRect(); return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight})()`), label + ' 帮助浮层越界');
+            assert.deepEqual(await p.run(checks), before, '查看帮助不改变开关');
+            await p.shot(label + '-提示');
+            await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, p.sessionId);
+            await p.until(`!(${tip})`, 'Escape 关闭帮助', 3000);
+          }
+          await click('#options-' + name + ' > summary');
+        }
+      }
+    }
+    assert.deepEqual(errors, []);
+    step('设置分区、底部赞赏码、问号帮助、双语明暗主题及 320/400 像素布局');
+    break suite;
+  }
+
   if (process.env.LABELS_ONLY === '1') {
     await p.run(`(async()=>{
       const state=(await import('./lib/relations.js')).emptyState();
@@ -788,7 +1460,6 @@ suite: try {
     assert.equal(await p.run("document.querySelectorAll('#people .detail').length"), 1);
     assert.match(await text('#people'), /用户32/);
     const checkUnfollow = async selector => {
-      await p.until(`document.querySelector('${selector}')?.checkVisibility()`, '取关按钮加载完成', 5000);
       assert.ok(await p.run(`(()=>{const btn=document.querySelector('${selector}');return btn===btn.parentElement.lastElementChild && Math.abs(btn.getBoundingClientRect().right-btn.parentElement.getBoundingClientRect().right+parseFloat(getComputedStyle(btn.parentElement).paddingRight))<2})()`), '取关按钮在最右侧');
       await click(selector);
       await p.until("document.getElementById('confirm').open", '单人取关确认', 3000);
@@ -813,13 +1484,50 @@ suite: try {
   }
 
   if (commentsOnly) {
-    if (noModels) {
-      assert.equal(await p.run('chrome.runtime.getManifest().version'), JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
-      await tab('settings');
-      assert.equal(await p.run("document.querySelector('#options-models, #modelSlot, #modelDialog, [data-model]') !== null"), false);
-      assert.doesNotMatch(await text('#view-settings'), /本地模型|Local models/i);
-      await tab('today');
+    assert.equal(await p.run('chrome.runtime.getManifest().version'), JSON.parse(readFileSync(root + '/manifest.json', 'utf8')).version);
+    const modelAction = (name, action) => click(`[data-model="${name}"] [data-action="${action}"]`);
+    async function status(name, expected) {
+      const sel = `[data-model="${name}"]`;
+      await p.until(`document.querySelector('${sel}').dataset.status === '${expected}' || !!document.querySelector('${sel} .modelError')`, name + ' ' + expected, 60000);
+      assert.equal(await p.run(`document.querySelector('${sel}').dataset.status`), expected, await text(sel));
     }
+    await tab('settings');
+    await options('models');
+    await status('bge', 'empty');
+    assert.equal(await p.run("!!document.querySelector('[data-model=e5], [data-action=select]')"), false);
+    assert.equal(modelRequests.length, 0);
+    await p.shot('模型设置-初始');
+    if (commentsOnly === 'models') {
+      await modelAction('bge','download');
+      await status('bge','downloading');
+      await modelAction('bge','cancel');
+      await status('bge','empty');
+      await modelAction('bge','download');
+      await status('bge','saved');
+      await modelAction('bge','load');
+      await status('bge','ready');
+      await modelAction('bge','unload');
+      await status('bge','saved');
+      await modelAction('bge','load');
+      await status('bge','ready');
+      const beforeRestart = modelRequests.length;
+      const exited = once(chrome, 'exit');
+      await cdp('Browser.close');
+      assert.deepEqual(await exited, [0, null]);
+      chrome = startChrome();
+      assert.equal((await cdp('Extensions.loadUnpacked', { path: root })).id, id);
+      x = await newPage('https://x.com/home', 1100, 800);
+      await x.until("document.readyState==='complete'", '重开模拟首页');
+      p = await openPanel();
+      await p.until("document.querySelector('#account')?.textContent.includes('@me_test') && document.querySelector('#view-today').checkVisibility()", '重开侧栏');
+      await tab('settings');
+      await options('models');
+      await status('bge','saved');
+      assert.equal(modelRequests.length, beforeRestart);
+      await p.shot('模型设置-重开');
+      step('模型管理：下载取消、持久化、加载、卸载、Chrome 重启后保留文件且未自动加载');
+    }
+    await tab('today');
     await p.run("chrome.storage.local.set({capture:true})");
     await p.run(`(async()=>{
       const d=await import('./lib/db.js');
@@ -828,7 +1536,7 @@ suite: try {
         make('8001','阿远聊写作','互关 30 天后，我统计了 100 个账号，发现只有 7 个还在真正交流。'),
         make('8002','小林的创作笔记','我复盘了一个月的互关记录，发现后来常聊天的几个人，都是从讨论一个具体问题开始的。'),
         make('8003','小波','把相机的白平衡改成手动，整场照片的颜色就一致了。'),
-        make('8004','Jamie','I tracked 100 mutual follows for a month. Only six people replied again after our first conversation.'),
+        make('8004','Jamie','In this experiment, I tracked 100 mutual follows for a month. Only six people replied again after our first conversation.'),
         make('8005','Taylor','I measured how long it takes to export large photos from a camera.'),
         make('8006','引流','Want mutual follows and real conversations? Follow and DM me for a course.'),
       ]);
@@ -837,24 +1545,25 @@ suite: try {
     })()`);
     await click('#todayRead');
     const openReply = '#readList [data-id="8001"] .readReply';
+    const englishReply = '#readList [data-id="8004"] .readReply';
     await p.until(`document.querySelector('${openReply}')`, '写评论入口');
     await x.run("document.body.insertAdjacentHTML('beforeend','<textarea id=reply>已有内容</textarea>')");
     const before = writeRequests.length;
     await p.shot('发现-值得读');
-    await click(openReply);
-    if (noModels) {
-      assert.doesNotMatch(await text('#commentEditor'), /管理模型|下载模型|Manage models|Download a model|BGE|E5/i);
-      assert.equal(await p.run("document.querySelector('.manageModels, .commentBge, .commentE5, .commentResults') !== null"), false);
+    const downloads = modelRequests.length;
+    for (const button of [englishReply, openReply]) {
+      await click(button);
+      assert.doesNotMatch(await text('#commentEditor'), /管理模型|下载模型|Manage models|Download a model|BGE|E5|可以这样追问/i);
+      assert.equal(await p.run("!!document.querySelector('.manageModels,.commentAngle,.commentResults,.commentZh,.commentEn,.commentBoth')"), false);
+      if (button === englishReply) await click('.commentClose');
     }
     assert.equal(await p.run("document.querySelector('.commentCopy').disabled"), true);
     await click('.commentQuote');
     assert.match(await p.run('commentDraft.value'), /^「互关 30 天后.*」/);
-    await p.run("commentDraft.value='';commentDraft.dispatchEvent(new Event('input'))");
-    await click('.commentAngle');
-    await p.run("commentDraft.value += ' 我会把这两种分开看。';commentDraft.dispatchEvent(new Event('input'))");
+    await p.run("commentDraft.value += '我会把这两种分开看。';commentDraft.dispatchEvent(new Event('input'))");
     const draft = await p.run('commentDraft.value');
-    assert.match(draft, /互关当天.*分开看/);
-    assert.equal(await p.run('commentDraft.value'), draft);
+    assert.match(draft, /互关 30 天后[^]*分开看/);
+    assert.equal(modelRequests.length, downloads);
     assert.deepEqual(await p.run('window.copies'), []);
     for (const [theme,width] of [['dark',400], ['light',320]]) {
       await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]},p.sessionId);
@@ -874,9 +1583,171 @@ suite: try {
     await cdp('Input.dispatchKeyEvent', {type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27}, p.sessionId);
     await p.until("!document.querySelector('#commentEditor')", '关闭清空');
     assert.equal(await x.run("document.querySelector('#reply').value"), '已有内容');
-    if (noModels) {
+    // 目标是最早的跨月收藏，早于旧版评论参考的 7 天 / 48 条上限。
+    const volume = process.env.HISTORY_STRESS === '1' ? 2500 : 65;
+    await p.run(`(()=>{
+      const make=(id,handle,text,age=1,saved=false)=>({id:String(id),handle,text,seenAt:Date.now()-age*864e5-id,types:saved?['photo']:[],saved});
+      const topics=['早餐记录，牛奶燕麦加蓝莓。','周末去深圳湾跑步，边跑边听技术博客。','编程入门课先练习排查网页加载慢的问题。','给小店做订阅定价时，按月付费的用户多了一些。'];
+      const items=Array.from({length:${volume - 1}},(_,i)=>make(20000+i,'writer'+i,'第 '+i+' 条，'+topics[i%topics.length],1+i%29,i>=2000));
+      items.push(make(8888,'lin','小猫把水碗打翻了，洒得满地都是，又跑去舔爪子。',70,true));
+      return chrome.storage.local.set({'wlbTrail:999':{enabled:false,items},'wlbTrail:888':{items:[make(9999,'other','猫咪在家把装水的容器弄倒了')]}});
+    })()`);
+    await click('[data-target=trail]');
+    await p.until("document.querySelectorAll('#trailList .hot').length===40", '足迹首页');
+    await sel('trailSearch','@lin');
+    const firstHit = "document.querySelector('#trailList .hot a')?.href";
+    assert.match(await p.run(firstHit), /\/lin\/status\/8888$/);
+    await sel('trailSearch','舔爪子 水碗');
+    assert.equal(await p.run("document.querySelectorAll('#trailList .hot').length"), 1);
+    await click('#trailMemory');
+    await sel('trailSearch', '@lin 水碗 小猫');
+    await click('#trailFind');
+    await p.until("trailCancel.hidden", '指定账号的检索');
+    assert.match(await p.run(firstHit), /\/lin\/status\/8888$/);
+    assert.match(await text('#trailList'), /可能相关/);
+    await sel('trailKind','video');
+    await click('#trailFind');
+    assert.doesNotMatch(await text('#trailList'), /水碗/);
+    await sel('trailKind','');
+    await sel('trailPeriod','week');
+    await sel('trailSearch','@lin');
+    await click('#trailFind');
+    assert.doesNotMatch(await text('#trailList'), /水碗/);
+    await sel('trailPeriod','');
+    await sel('trailTab','saved');
+    await click('#trailFind');
+    assert.match(await text('#trailList'), /水碗/);
+    await sel('trailTab','');
+    assert.equal(await p.run("trailEnabled.checked"), false);
+    assert.equal(await p.run("document.documentElement.scrollWidth<=innerWidth"), true);
+    step('足迹检索：账号隔离、跨月收藏、关键词、记忆线索和筛选，未自动开启记录');
+    assert.ok(await p.run("document.querySelector('#trailManage').checkVisibility()"));
+    await click('#trailManage');
+    await p.until('modelDialog.open', '足迹内管理');
+    await status('bge', commentsOnly === 'models' ? 'ready' : 'empty');
+    if (commentsOnly !== 'models') {
+      assert.ok(await p.run("modelDialog.querySelector('[data-model=bge] [data-action=download]').checkVisibility()"));
+      await p.shot('足迹-可选下载');
+    }
+    await click('#modelClose');
+    if (commentsOnly === 'models') {
+      if (volume > 100) {
+        await sel('trailSearch','周末去深圳湾跑步，边跑边听技术播客');
+        const start = Date.now();
+        await click('#trailFind');
+        await p.until("!trailCancel.hidden && document.querySelector('.trailReason[data-match=similar]')", '首批语义结果先显示', 15000);
+        const progress = await p.run("document.querySelector('.trailSearchBox progress').value");
+        assert.ok(progress >= 8 && progress < volume);
+        console.log('首批语义候选已显示（含 CDP 与轮询）', Date.now() - start, 'ms，已比对', progress, '条');
+        await p.shot('足迹-比对中');
+        await click('#trailCancel');
+        assert.match(await text('.trailMessage'), /停止/);
+        assert.match(await text('#trailList'), /深圳湾/);
+      }
+      await sel('trailSearch','猫咪在家把装水的容器弄倒了');
+      await click('#trailFind');
+      await p.until("!trailCancel.hidden", '可取消');
+      await click('#trailCancel');
+      await status('bge','ready');
+      assert.match(await text('.trailMessage'), /停止/);
+      const cold = Date.now();
+      await click('#trailFind');
+      const compared = "trailCancel.hidden && document.querySelector('.trailMessage').textContent.includes('比对 " + volume + " 条')";
+      await p.until(compared, '比对 ' + volume + ' 条', volume > 100 ? 300000 : 60000);
+      assert.match(await p.run(firstHit), /\/lin\/status\/8888$/);
+      assert.match(await text('#trailList'), /可能相关/);
+      assert.doesNotMatch(await text('#trailList'), /other/);
+      const warm = Date.now();
+      await sel('trailSearch','宠物把水泼到了地板上');
+      await p.run("trailSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))");
+      await p.until(compared, '换说法复用索引', 60000);
+      assert.match(await p.run(firstHit), /\/lin\/status\/8888$/);
+      assert.equal(await p.run("document.querySelector('.trailReason').dataset.match"), 'similar');
+      console.log(volume + ' 条搜索（含 CDP 与轮询），取消后重新查找 / 换词', warm-cold, Date.now()-warm, 'ms');
+      await p.run('scrollTo(0,0)');
+      await p.shot('足迹-凭记忆找-320');
+      await sel('trailSearch','@lin 水碗');
+      await click('#trailFind');
+      await p.until("trailCancel.hidden", '原文匹配');
+      assert.equal(await p.run("document.querySelector('.trailReason').dataset.match"), 'literal');
+      await click('#trailList .hot .btns button:last-of-type');
+      await p.until("!document.querySelector('#trailList .hot')", '删除后移除结果');
+      await status('bge','saved');
+      await tab('settings');
+      await options('models');
+      assert.equal(await p.run("document.querySelector('#trail').textContent"), '');
+      const other = await openPanel();
+      await other.until("document.querySelector('[data-model=bge]')?.dataset.status==='saved'", '重开侧栏只共享文件，不自动加载');
+      await modelAction('bge','load');
+      await status('bge','ready');
+      assert.equal(modelRequests.length, downloads);
+      for (const [theme,width] of [['dark',400], ['light',320]]) {
+        await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]},p.sessionId);
+        await cdp('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false},p.sessionId);
+        await sleep(150);
+        assert.equal(await p.run("document.documentElement.scrollWidth<=innerWidth"), true);
+        await p.shot('模型设置-'+theme+'-'+width);
+      }
+      await p.run("chrome.storage.local.set({lang:'en'})");
+      await p.until("modelCard.textContent.includes('Semantic history search') && modelCard.textContent.includes('Unload')", '模型管理英文');
+      assert.equal(await p.run("document.documentElement.scrollWidth<=innerWidth"), true);
+      await p.shot('模型设置-英文');
+      await p.run("chrome.storage.local.set({lang:'zh'})");
+      await p.until("modelCard.textContent.includes('足迹语义搜索')", '模型管理中文');
+      await other.until("document.querySelector('[data-model=bge]')?.dataset.status==='saved'", '另一窗口只共享文件');
+      await other.run("document.querySelector('[data-go=settings]').click();document.querySelector('#options-models > summary').click();document.querySelector('[data-model=bge] [data-action=load]').click()");
+      await other.until("document.querySelector('[data-model=bge]').dataset.status==='ready'", '另一窗口加载同一个文件');
+      await modelAction('bge','delete');
+      await confirm(false);
+      await status('bge','ready');
+      await modelAction('bge','delete');
+      await confirm();
+      await status('bge','empty');
+      await other.until("document.querySelector('[data-model=bge]').dataset.status==='empty'", '删除时其他窗口也释放实例');
+      await cdp('Page.close', {}, other.sessionId);
+      await tab('read');
+      await click('[data-target=trail]');
+      await p.until("document.querySelector('#trailList .hot')", '删除模型后保留足迹');
+      await click('#trailMemory');
+      await sel('trailSearch','@writer3 定价 订阅');
+      await click('#trailFind');
+      await p.until("trailCancel.hidden && document.querySelector('#trailList .hot a')?.href.endsWith('/writer3/status/20003')", '删除模型后按文字线索找回帖子');
+      assert.match(await text('#trailManage'), /添加语义搜索/);
+      await status('bge','empty');
+      assert.equal(modelRequests.length, downloads);
+      step('删除 BGE 后保留足迹，文字线索可以继续检索，不自动重新下载');
+      await click('#trailManage');
+      await p.until('modelDialog.open', '从足迹选装 BGE');
+      assert.equal(modelRequests.length, downloads);
+      await modelAction('bge','download');
+      await status('bge','saved');
+      assert.deepEqual(modelRequests.slice(downloads).sort(), [...modelFiles.keys()].sort());
+      await click('#modelClose');
+      await status('bge','saved');
+      await click('#trailFind');
+      await p.until("trailCancel.hidden && document.querySelector('.trailMessage').textContent.includes('比对 1 条')", '选装后按需加载');
+      await status('bge','ready');
+      step('从足迹主动选装 BGE，仅下载指定的三个文件，回到足迹点查找才加载');
+      await tab('settings');
+      await options('models');
+      // 残留的旧版 E5 仅能清理。无需下载或读取 135 MB 的权重。
+      const seedOld = () => p.run("new Promise((ok,fail)=>{const q=indexedDB.open('wanglaibu-models');q.onsuccess=()=>{const tx=q.result.transaction('models','readwrite');tx.objectStore('models').put({revision:'legacy'},'e5');tx.oncomplete=()=>{q.result.close();const ch=new BroadcastChannel('wlb-model-files');ch.postMessage('e5');ch.close();ok(1)};tx.onerror=fail}})");
+      await seedOld();
+      await p.until("document.querySelector('[data-model=e5]')?.dataset.status==='saved'", '旧 E5 可清理');
+      assert.equal(await p.run("document.querySelectorAll('[data-model=e5] button').length"), 1);
+      await modelAction('e5','delete');
+      await confirm();
+      await p.until("!document.querySelector('[data-model=e5]')", 'E5 清理后隐藏');
+      await seedOld();
+      await p.until("!!document.querySelector('[data-model=e5]')", '再次模拟旧记录');
+      assert.equal(modelRequests.length, downloads + modelFiles.size);
+      await click('#wipe');
+      await confirm();
+      await p.until("!document.querySelector('#view-consent').hidden && import('./lib/model-files.js').then(async m=>!await m.installed('bge')&&!await m.installed('e5'))", '清空本机数据移除所有模型');
+      step('BGE 本地语义召回、取消与换词、删除足迹卸载、跨窗口清理、旧 E5 只能删除');
+    } else {
       assert.deepEqual(modelRequests, []);
-      step('免模型包：无模型设置和检索入口，无模型下载请求，保留原句引用、规则追问和手动评论草稿');
+      step('BGE 未下载：设置与足迹可管理，文字线索检索、手写草稿和打开管理窗口均未发起下载');
     }
     assert.deepEqual(writeRequests.slice(before), []);
     assert.deepEqual(errors, []);
@@ -924,153 +1795,42 @@ suite: try {
     step('无基线直接快扫两轮，互关增减准确，粉丝请求为零，未跳转，完整扫描可用');
     break suite;
   }
-  const originalTab = await p.run("chrome.tabs.query({url:'https://x.com/*'}).then(([t])=>t.id)");
-  const initialScan = scan();
-  await p.until("document.getElementById('progressText').textContent.includes('X 限流') && document.getElementById('bar').value===20", '限流时保留已读进度');
-  await p.shot('0-扫描等待');
-  await p.until("document.getElementById('progressText').textContent.includes('加载失败') && document.getElementById('bar').value===40", '临时错误在原页等待重试');
-  await p.until("document.getElementById('bar').max===100 && document.getElementById('bar').value>0 && !document.getElementById('stop').hidden", '前台扫描显示进度和停止按钮', 30000);
-  assert.deepEqual(await p.run("chrome.tabs.query({url:'https://x.com/*'}).then(ts=>ts.map(t=>[t.id,t.active,t.url]))"), [[originalTab,true,'https://x.com/me_test/followers']]);
-  assert.equal(await p.run("document.getElementById('hold').checkVisibility()"), true);
-  await p.shot('0-前台扫描');
-  assert.match(await initialScan, /^扫描完成。现状已记下/);
-  step('扫描在原 X 标签页打开粉丝名单，显示进度和停止按钮，不创建临时页');
+  // 0.3.0 起扫描在后台专用页进行：429 按 X 给出的重置时间等待，503 后由专用页重试，原 X 标签不跳转。
+  assert.match(await scan(false), /^完整扫描已完成/);
+  assert.equal(await x.run('location.pathname'), '/home');
   assert.equal(await p.run("document.querySelectorAll('.ledger').length"), 0);
   assert.equal(calls.direct404, 0);
   assert.ok(calls.limited > 1 && calls.transient > 1);
   await tab('roster');
   assert.equal(await groups(), '0,20,50,50');
   assert.equal(await p.run("document.querySelectorAll('#people img').length"), 0);
-  step('首次扫描只记现状：没回关我 20，我没回关 50，互关 50；中途 429 和 503 分别等待、原页续扫');
+  step('首次扫描只记现状：没回关我 20，我没回关 50，互关 50；后台页遇到 429 和 503 分别等待、续扫，原标签页未跳转');
 
-  // 保留原名单页，切换到同一个窗口的其他标签，再重开侧栏。核对游标，避免从头重扫也被算作续扫。
+  // 后台扫描断点：限流时可暂停，放弃后不再请求、名册不变。
+  // 断点续扫、重开侧栏与重启 Chrome 续扫见 IDENTITY_ONLY=carry CHECKPOINT_ONLY=1 / RESTART_ONLY=1，过期游标见 background-scan 单测。
   await tab('today');
-  if (restartOnly) {
-    // 第二页和末页各换一名粉丝，确保只有合并了断点和新页才能得到正确名册。
-    for (let i = 21; i <= 40; i++) people.get(i).at = 2;
-    people.get(110).followsMe = people.get(111).followsMe = false;
-    people.set(121, { followsMe: true, at: 1 });
-    people.set(122, { followsMe: true });
-  }
-  scanProbe = { Following: [], Followers: [], retryAt: 0, early: false, wait: restartOnly ? 10 : 6 };
+  scanProbe = { Following: [], Followers: [], retryAt: 0, early: false, wait: 8 };
   const snapshot = () => p.run(`chrome.storage.local.get('state_${ME}').then(({state_${ME}:s})=>[s.based,s.followerIds,Object.keys(s.known),Object.keys(s.lost),s.events])`);
   const baseline = await snapshot();
   await click('#scanFull');
-  await p.until("document.getElementById('progressText').textContent.includes('X 限流') && document.getElementById('bar').value===40 && document.getElementById('pauseScan').checkVisibility()", '读到 40 人后限流，允许暂停');
-  const otherTab = await p.run(`chrome.tabs.get(${originalTab}).then(t=>chrome.tabs.create({windowId:t.windowId,url:'about:blank',active:true})).then(t=>t.id)`);
-  await x.until('document.hidden', '原名单标签隐藏');
-  await sleep(1100);
-  assert.deepEqual(scanProbe.Followers, ['first', 'c|20', 'c|40'], '切走时不再翻页');
+  await p.until("document.getElementById('progressText').textContent.includes('X 限流') && document.getElementById('bar').value===40 && document.getElementById('pauseScan').checkVisibility()", '后台分页限流时保留 40 人，允许暂停', 18000);
   await click('#pauseScan');
-  const paused = "document.getElementById('progress').hidden && document.getElementById('scanCheckpoint').checkVisibility() && document.getElementById('checkpointText').textContent.includes('40')";
-  await p.until(paused, '暂停后显示断点人数');
-  assert.match(await text('#checkpointNote'), /请保持浏览器和原名单页打开.*可能需要重新扫描/);
-  assert.doesNotMatch(await text('#checkpointNote'), /可以关闭浏览器/);
-  if (restartOnly) {
-    const checkpointRows = () => p.run(`(async()=>{
-      const cp=await (await import('./lib/scan-checkpoint.js')).loadCheckpoint('${ME}',{withUsers:true});
-      return cp && [cp.runId,cp.op,cp.got,cp.cursor,cp.users.map(u=>u.id)];
-    })()`);
-    const saved = await checkpointRows();
-    assert.deepEqual(saved.slice(1, 4), ['Followers', 40, 'c|40']);
-    assert.equal(saved[4][20], '121', '第二页的新粉已存入断点');
-    const exited = once(chrome, 'exit');
-    await cdp('Browser.close');
-    assert.deepEqual(await exited, [0, null], '原浏览器完整退出');
-    chrome = startChrome();
-    assert.equal((await cdp('Extensions.loadUnpacked', { path: root })).id, id, '相同扩展和资料夹');
-    assert.ok(!(await cdp('Target.getTargets')).targetInfos.some((t) => t.url.startsWith('https://x.com/')), '没有恢复原名单页');
-    const home = await newPage('https://x.com/home', 1100, 800);
-    await home.until("document.readyState==='complete'", '重开 X 首页');
-    p = await openPanel();
-    await p.until(paused, '重启浏览器后识别同一账号的断点');
-    assert.equal(await text('#account .handle'), '@me_test');
-    assert.equal(await p.run("document.getElementById('resumeScan').disabled"), true, '重启后仍遵守限流时间');
-    assert.deepEqual(await checkpointRows(), saved, '重启后原断点游标和记录不变');
-    assert.deepEqual(await snapshot(), baseline, '断点不覆盖正式名单');
-    await p.shot('0-重启恢复断点');
-    await p.until("!document.getElementById('resumeScan').disabled", '到期后允许手动续扫', 15000);
-    assert.ok(Date.now() >= scanProbe.retryAt);
-    assert.deepEqual(scanProbe.Followers, ['first', 'c|20', 'c|40'], '重启后不自动翻页');
-    await click('#resumeScan');
-    await p.until("document.getElementById('confirm').open || (document.getElementById('progress').hidden && document.getElementById('scanCheckpoint').hidden && document.getElementById('message').textContent.includes('扫描完成'))", '跨进程续扫到末尾');
-    assert.equal(scanProbe.early, false);
-    assert.equal(calls.direct404, 0);
-    assert.deepEqual(scanProbe.Following, ['first', 'c|50'], '重启后不重读正在关注');
-    if (staleCursor) {
-      assert.deepEqual(scanProbe.Followers, ['first', 'c|20', 'c|40', 'first', 'c|40'], '过期游标被拒后不自动重扫');
-      // 测试用普通标签模拟侧栏。隐藏标签的 dialog close 事件要到重新可见时才触发。
-      await cdp('Page.bringToFront', {}, p.sessionId);
-      await confirm(false);
-      await p.until("navigator.locks.query().then(({held})=>!held.some(l=>l.name.startsWith('scan_')))", '取消确认后释放扫描锁');
-      await p.until(paused, '取消重新核对后保留续扫入口');
-      assert.deepEqual(await checkpointRows(), saved, '过期游标被拒后原断点仍在');
-      assert.deepEqual(await snapshot(), baseline, '未完成的扫描不更新名册和事件');
-      assert.deepEqual(errors, []);
-      step('过期游标被拒后取消重新核对，原断点与最近一次完整名单均保留');
-      await click('#resumeScan');
-      await p.until("document.getElementById('confirm').open", '再次尝试旧位置');
-      assert.deepEqual(scanProbe.Followers.slice(5), ['first', 'c|40']);
-      await cdp('Page.bringToFront', {}, p.sessionId);
-      scanProbe.rechecking = true;
-      await confirm(true);
-      await p.until("document.getElementById('progress').hidden && document.getElementById('scanCheckpoint').hidden && document.getElementById('message').textContent.includes('扫描完成')", '确认重新核对后扫完粉丝');
-      assert.deepEqual(scanProbe.Followers.slice(7), ['first', 'c|20', 'c|40', 'c|60', 'c|80']);
-      assert.deepEqual(scanProbe.Following, ['first', 'c|50']);
-    } else {
-      assert.equal(await p.run("document.getElementById('confirm').open"), false, '有效断点不应要求从头核对');
-      assert.deepEqual(scanProbe.Followers, ['first', 'c|20', 'c|40', 'first', 'c|40', 'c|60', 'c|80'], '新名单页只核对首页，然后从断点开始，不重复读取第二页');
-    }
-    assert.equal(await checkpointRows(), null, '完成后删除断点');
-    const [based, ids, known, lost, events] = await snapshot();
-    const expected = [...baseline[1].slice(0, 20), '121', ...baseline[1].slice(20).filter((id) => !['110', '111'].includes(id)), '122'];
-    assert.equal(based, true);
-    assert.deepEqual(ids, expected, '完整 100 人，含断点第二页和重启后的末页');
-    assert.deepEqual(known.sort(), [...expected].sort());
-    assert.deepEqual(lost, ['110', '111']);
-    assert.deepEqual(events.map((e) => e.type + e.id).sort(), ['in121', 'in122', 'out110', 'out111']);
-    assert.deepEqual(errors, []);
-    step(staleCursor ? '确认后只重新核对粉丝，100 人名单与事件准确' : '退出 Chrome 后用新进程、新 X 标签重开，保留限流期限，核对首页后从 c|40 继续，100 人名单与事件准确');
-    break suite;
-  }
-  await p.run('window.beforeCheckpointReload=true');
-  await cdp('Page.reload', {}, p.sessionId);
-  await p.until('!window.beforeCheckpointReload && ' + paused, '重开侧栏后断点仍在');
+  await p.until("document.getElementById('progress').hidden && document.getElementById('scanCheckpoint').checkVisibility() && document.getElementById('checkpointText').textContent.includes('40')", '暂停后显示断点人数', 5000);
   assert.equal(await p.run("document.getElementById('resumeScan').disabled"), true, '限流期间禁止提前续扫');
-  assert.deepEqual(await snapshot(), baseline, '尚未完成的粉丝扫描不改写基准');
-  await p.shot('0-断点等待');
-  await p.until("!document.getElementById('resumeScan').disabled", '限流结束后允许续扫', 15000);
-  assert.ok(Date.now() >= scanProbe.retryAt);
-  assert.equal(await p.run(`chrome.tabs.get(${otherTab}).then(t=>t.active)`), true, '等待期间不抢回前台');
-  assert.deepEqual(scanProbe.Followers, ['first', 'c|20', 'c|40']);
-  await p.shot('0-继续扫描');
-  await click('#resumeScan');
-  await x.until('!document.hidden', '点击继续后回到原名单页');
-  await p.until("document.getElementById('progress').hidden && document.getElementById('scanCheckpoint').hidden && document.getElementById('message').textContent.includes('扫描完成')", '续扫至名单末尾，清除断点');
+  assert.equal(await x.run('location.pathname'), '/home');
+  assert.deepEqual(await snapshot(), baseline, '暂停时不改写名册');
+  await p.shot('0-后台断点');
+  await click('#discardScan');
+  await confirm();
+  await p.until("document.getElementById('scanCheckpoint').hidden", '放弃断点后移除续扫入口');
+  await sleep(Math.max(0, scanProbe.retryAt - Date.now()) + 1500);
+  assert.deepEqual(scanProbe.Followers, ['first', 'c|20', 'c|40'], '放弃后不再翻页');
   assert.equal(scanProbe.early, false);
-  assert.deepEqual(scanProbe.Following, ['first', 'c|50'], '不重复读取正在关注');
-  assert.deepEqual(scanProbe.Followers, ['first', 'c|20', 'c|40', 'c|40', 'c|60', 'c|80'], '从失败的游标恢复，成功页不重读');
-  assert.deepEqual(await snapshot(), baseline, '续扫后名单与事件完整无重复');
-  await p.run(`chrome.tabs.remove(${otherTab})`);
+  assert.deepEqual(await snapshot(), baseline, '放弃断点保留最近的完整名单和事件');
   scanProbe = null;
   assert.deepEqual(errors, []);
-  step('扫描断点：切走不翻页，限流可暂停，重开侧栏后到期再回原名单续扫，已成功的页不重读');
-  if (process.env.CHECKPOINT_ONLY === '1') {
-    // 独立入口额外验证长限流，不把尚未解除的限流带到其他场景里。
-    scanProbe = { Following: [], Followers: [], retryAt: 0, early: false, wait: 70 };
-    await click('#scanFull');
-    await p.until(paused, '长限流自动保存并暂停', 16000);
-    assert.equal(await p.run("document.getElementById('resumeScan').disabled"), true);
-    await p.shot('0-长限流自动保存');
-    await click('#discardScan');
-    await confirm();
-    await p.until("document.getElementById('scanCheckpoint').hidden", '放弃断点后移除续扫入口');
-    assert.deepEqual(scanProbe.Followers, ['first', 'c|20', 'c|40']);
-    assert.deepEqual(await snapshot(), baseline, '放弃断点保留最近的完整名单和事件');
-    assert.deepEqual(errors, []);
-    step('长限流自动保存断点，主动放弃后不重试、不改写名单');
-    break suite;
-  }
+  step('后台扫描限流可暂停，限流期间不能提前续扫，放弃断点后不再请求、名册不变');
+  await p.until("!document.getElementById('scanFull').hidden && !document.getElementById('scan').disabled", '限流和冷却结束后可再次扫描', 20000);
 
   people.get(30).name = '用户30，名字特别特别特别特别特别长';
   people.get(30).followsMe = false; // 互关的人取关我
@@ -1078,7 +1838,7 @@ suite: try {
   people.set(121, { iFollow: false, followsMe: true, blue: false }); // 新粉丝
   people.get(5).followsMe = true; // 原来没回关的回关了
   await tab('today');
-  assert.equal(await scan(), '扫描完成。');
+  assert.equal(await scan(), '完整扫描已完成，打开名册查看结果。');
   assert.deepEqual(await p.run("[...document.querySelectorAll('.ledger .sum b')].map(b => b.textContent)"), ['2', '2']);
   assert.match(await text('.came'), /用户5你也关注了 TA/);
   assert.match(await text('.came'), /用户121你没关注 TA/);
@@ -1358,7 +2118,6 @@ suite: try {
 
   await tab('today');
   await tab('settings');
-  await options('about');
   await p.until("document.getElementById('rewardImg').complete", '赞赏码读取');
   assert.equal(await p.run("document.getElementById('reward').hidden"), !existsSync(root + '/src/reward.png'));
   await p.run("document.getElementById('reward').scrollIntoView()");
@@ -1372,7 +2131,7 @@ suite: try {
   // 手动快速扫描不读取单向粉丝，完整扫描再核对一进一出。
   for (let i = 201; i <= 260; i++) people.set(i, { iFollow: false, followsMe: true, blue: false });
   await tab('today');
-  assert.equal(await scan(), '扫描完成。');
+  assert.equal(await scan(), '完整扫描已完成，打开名册查看结果。');
   const beforeQuick = await snapshot();
   people.set(301, { iFollow: false, followsMe: true, blue: true, at: 9, name: '用户301' });
   people.get(250).followsMe = false; // 没关注的人走了，快速扫描认不出来
@@ -1383,7 +2142,7 @@ suite: try {
   assert.equal(calls.fans, 0, '手动快扫不请求粉丝页');
   assert.deepEqual(await snapshot(), beforeQuick, '未扫粉丝不更改原粉丝记录');
   await p.shot('7-快速扫描');
-  assert.equal(await scan(), '扫描完成。');
+  assert.equal(await scan(), '完整扫描已完成，打开名册查看结果。');
   assert.match(await text('.came'), /用户301/);
   assert.match(await text('.left'), /用户250/);
   assert.doesNotMatch(await text('#days'), /认不出/);
@@ -1445,10 +2204,10 @@ suite: try {
 
   // 把记录拨早，造出几天的历史
   await p.run(`(async()=>{const k='state_${ME}';const s=(await chrome.storage.local.get(k))[k];const D=864e5,n=Date.now();s.history=[[40,90],[30,96],[21,93],[12,110],[5,131],[1,158],[0,s.counts.followers]].map(([d,v])=>({at:n-d*D,n:v}));
-    for(const id in s.met)s.met[id]-=8*D;const m=s.followingIds.filter(i=>s.known[i]);s.events.unshift({id:m[5],at:n-100*D,type:'in'},{id:m[1],at:n-20*D,type:'in'},{id:m[1],at:n-18*D,type:'out'},{id:m[1],at:n-5*D,type:'in'},{id:'301',at:n-D,type:'in'});s.events.sort((a,b)=>a.at-b.at);await chrome.storage.local.set({[k]:s});setTimeout(()=>location.reload(),50)})()`);
+    for(const id in s.met)s.met[id]-=8*D;const m=s.followingIds.filter(i=>s.known[i]);s.events.unshift({id:m[5],at:n-150*D,type:'in'},{id:m[5],at:n-100*D,type:'follow'},{id:m[1],at:n-20*D,type:'in'},{id:m[1],at:n-18*D,type:'out'},{id:m[1],at:n-5*D,type:'in'},{id:'301',at:n-D,type:'in'});s.events.sort((a,b)=>a.at-b.at);await chrome.storage.local.set({[k]:s});setTimeout(()=>location.reload(),50)})()`);
   await sleep(1000);
   await p.until("/个人关注满 7 天还没回关/.test(document.getElementById('days').textContent)", '回关期限提醒');
-  assert.match(await text('#days'), /关注你满 100 天/);
+  assert.match(await text('#days'), /互关满 100 天/);
   await p.shot('7-提醒');
   await p.run("[...document.querySelectorAll('.todo')].find(b=>/满 7 天/.test(b.textContent)).click()");
   const lateN = await p.run("document.querySelectorAll('#people li.row').length");
@@ -1528,22 +2287,6 @@ suite: try {
   if (shots) writeFileSync(shots + '/7-小结图.png', Buffer.from((await p.run("document.getElementById('week').toDataURL()")).split(',')[1], 'base64'));
   step('统计：粉丝曲线能点能按方向键，看得到当天谁来谁走；走了又回来；周小结图');
 
-  // 扫描中途 X 页面被切走：停下来等，切回来接着扫完
-  await cdp('Page.enable', {}, x.sessionId);
-  const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: "Object.defineProperty(document,'hidden',{get:()=>true,configurable:true})" }, x.sessionId);
-  await click('#scanFull');
-  await p.until("!document.getElementById('progress').hidden", '等待断点检查后开始完整扫描');
-  assert.equal(await p.run("document.getElementById('hold').checkVisibility()"), true, '扫描时要提示别切走');
-  await p.until("/已暂停，切回 X 页面就继续/.test(document.getElementById('progressText').textContent)", '暂停提示');
-  await p.shot('7-扫描暂停');
-  await sleep(3000);
-  assert.equal(await p.run("document.getElementById('progress').hidden"), false, '切走后扫描不该自己结束');
-  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier }, x.sessionId);
-  await x.run('delete document.hidden');
-  await p.until("document.getElementById('progress').hidden", '切回来扫完', 90000);
-  assert.equal(await text('#message'), '扫描完成。');
-  assert.equal(await p.run("document.getElementById('hold').checkVisibility()"), false);
-  step('扫描时提示别切走；切走就暂停，切回来接着扫完');
 
   // 备份：导出，清掉备注，再恢复
   await tab('settings');
@@ -1570,12 +2313,12 @@ suite: try {
 
   await tab('settings');
   assert.match(await text('#kept'), /用户30/);
-  for (const group of ['pages','relations','backup','about']) {
+  for (const group of ['pages','relations','idle','birthday','backup','about']) {
     await options(group);
     await click('#options-' + group + ' > summary');
     assert.ok(await p.run(`!document.querySelector('#options-${group} .card').checkVisibility()`));
   }
-  await options('pages');
+  await options('models');
   await p.run('scrollTo(0,0)');
   await p.shot('8-设置');
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }, p.sessionId);
@@ -1618,8 +2361,8 @@ suite: try {
   await click('#analyticsZh');
   await options('about');
   assert.equal(await p.run("document.querySelector('#view-settings a[href^=mailto]').href"), 'mailto:mail@liqq.me');
-  assert.equal(await p.run("document.querySelector('#options-about > :last-child a').href"), 'https://github.com/lqqk7/wanglaibu');
-  await p.run("document.querySelector('#options-about > :last-child a').scrollIntoView()");
+  assert.equal(await p.run("document.querySelector('#options-about a[href^=\"https://github.com/\"]').href"), 'https://github.com/lqqk7/wanglaibu');
+  await p.run("document.querySelector('#options-about a[href^=\"https://github.com/\"]').scrollIntoView()");
   await p.shot('8-设置底');
   step('X 分析页汉化：只换分析页，开关当场生效，关掉还原；反馈邮箱');
 
@@ -1654,15 +2397,16 @@ suite: try {
   const want = blueFans.slice(0, 2).map(String);
   await p.run(`chrome.storage.local.set({scanCool: 0, cool: 0, idleDays: 3}).then(()=>chrome.storage.local.remove(['cool_${ME}','actions_${ME}','scan_${ME}','full_${ME}']))`);
   await tab('settings');
-  await options('relations');
+  await options('idle');
   await p.until("document.getElementById('idleDays').value === '3'", '门槛同步');
   const made = calls.create.length, gone = calls.destroy.length;
   await click('#idleGo');
   await p.until("document.getElementById('confirm').open", '挂机确认框');
-  assert.match(await text('#confirmText'), /电脑保持唤醒.*浏览器别关.*X 页面别动/s);
+  assert.match(await text('#confirmText'), /电脑唤醒.*Chrome 运行.*当前 X 账号登录/s);
   assert.match(await text('#confirmText'), /风险由你自己承担/);
   await confirm();
-  await p.until("/这一轮正在进行/.test(document.getElementById('idleText').textContent)", '第一轮开始');
+  await p.until(nightVisible, '进入独立挂机页');
+  await p.until("/这一轮正在进行|正在检测 X 质量过滤|完整扫描/.test(document.getElementById('idleText').textContent)", '第一轮开始');
   assert.equal(await p.run("document.getElementById('idleGo').disabled"), true);
   await p.until("/后开始下一轮/.test(document.getElementById('idleText').textContent)", '第一轮结束', 150000);
   assert.deepEqual(calls.create.slice(made).sort(), want.sort(), '只回关没回关的蓝 V');
@@ -1670,16 +2414,15 @@ suite: try {
   assert.equal(dropped.length, 13, '一轮共 15 个名额：回关 2 个，剩下 13 个用来取关');
   assert.ok(dropped.every((i) => !people.get(+i).followsMe), '只取关没回关我的');
   const nextIn = await p.run("(()=>{const m=document.getElementById('idleText').textContent.match(/(\\d+):(\\d+):(\\d+)|(\\d+):(\\d+) 后/);return m[1]?(+m[1])*60+ +m[2]:+m[4]})()");
-  assert.ok(nextIn >= 29 && nextIn <= 60, '下一轮隔 30 到 60 分钟：' + nextIn);
+  assert.ok(nextIn >= 29 && nextIn <= 45, '下一轮隔 30 到 45 分钟：' + nextIn);
   assert.match(await text('#idleText'), /上一轮回关 2 个、取关 13 个；没回关的蓝 V 还剩 0 个/);
-  assert.ok(await p.run('chrome.storage.local.get().then(o=>!!o.full_' + ME + ')'), '记下完整扫描时间');
-  await click('#idleStop');
+  assert.ok(await p.run('chrome.storage.local.get("taskJob_' + ME + '").then(o=>!!o.taskJob_' + ME + '?.fullAt)'), '记下完整扫描时间');
+  await click('#nightStop');
   await p.until("document.getElementById('idle').hidden && !document.getElementById('idleGo').disabled", '停止挂机');
-  await said(/挂机已停止/, '停止提示');
   await p.until("document.getElementById('idleSum').open", '挂机总结');
   const sumText = await text('#idleSumList');
   assert.match(sumText, /跑了 1 轮/);
-  assert.match(sumText, /扫描 1 次：快速 0 次，完整 1 次/);
+  assert.match(sumText, /扫描 1 次，完整 1 次，增量 0 次/);
   assert.match(sumText, /回关 2 个/);
   assert.match(sumText, /取关 13 个/);
   assert.doesNotMatch(sumText, /失败/);
@@ -1688,18 +2431,24 @@ suite: try {
   assert.match(whoText, /回关的 2 个人/);
   for (const i of want) assert.ok(whoText.includes('@user' + i), '回关名单有 @user' + i);
   await p.shot('9-挂机总结');
-  await click('#idleSum button');
-  await p.until("!document.getElementById('idleSum').open", '关掉总结');
+  await closeNightSummary();
   assert.equal(await p.run("chrome.storage.local.get('idleSum').then(o=>!!o.idleSum)"), false, '结过账就删掉');
+  await p.until(`chrome.storage.local.get('taskJob_${ME}').then(o=>!o.taskJob_${ME})`, '关闭总结后删除挂机任务');
   // 侧边栏关掉时来不及弹，下次打开补上
-  await p.run(`chrome.storage.local.set({idleSum:{handle:'me_test',at:Date.now()-2*36e5-5*6e4,end:Date.now(),rounds:3,quick:2,full:1,follow:['@a'],unfollow:['@b','@c'],failed:1,fans0:100,fans1:98}}).then(()=>setTimeout(()=>location.reload(),50))`);
-  await sleep(1000);
+  // 0.3.3 每次连接都会消费旧版总结。先关掉侧栏，再由后台写入旧数据并重开，避免旧侧栏抢先读走。
+  await cdp('Page.close', {}, p.sessionId);
+  const swTarget = (await cdp('Target.getTargets')).targetInfos.find((t) => t.type === 'service_worker' && t.url === `chrome-extension://${id}/src/sw.js`);
+  const { sessionId: swSession } = await cdp('Target.attachToTarget', { targetId: swTarget.targetId, flatten: true });
+  await cdp('Runtime.evaluate', { expression: `chrome.storage.local.set({idleSum:{handle:'me_test',at:Date.now()-2*36e5-5*6e4,end:Date.now(),rounds:3,quick:2,full:1,follow:['@a'],unfollow:['@b','@c'],failed:1,fans0:100,fans1:98}})`, awaitPromise: true }, swSession);
+  await cdp('Target.detachFromTarget', { sessionId: swSession });
+  p = await openPanel();
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 400, height: 760, deviceScaleFactor: 2, mobile: false }, p.sessionId);
   await p.until("document.getElementById('idleSum')?.open", '重开补总结');
   assert.match(await text('#idleSumWhy'), /上次挂机在侧边栏关掉/);
   assert.match(await text('#idleSumList'), /挂了 2 小时 5 分钟，跑了 3 轮.*回关 1 个.*取关 2 个.*失败 1 个.*粉丝 100 → 98（-2）/s);
   await click('#idleSum button');
   assert.equal(await p.run("chrome.storage.local.get('idleSum').then(o=>!!o.idleSum)"), false);
-  step('睡眠挂机：开始前提示保持唤醒、别关浏览器、别动 X 页面；一轮先扫描，回关完蓝 V 后剩下的名额取关没回关的，共 15 个；下一轮隔 30 到 60 分钟；停了弹总结，侧边栏关掉的下次打开补上');
+  step('睡眠挂机：开始前提示保持唤醒、Chrome 运行和 X 登录；一轮先扫描，回关完蓝 V 后剩下的名额取关没回关的，共 15 个；下一轮隔 30 到 45 分钟；停了弹总结，侧边栏关掉的下次打开补上');
 
   // 主页时间线关注按钮：四种关系各一个；默认关，打开后才有
   people.set(401, { iFollow: false, followsMe: false });
@@ -1869,7 +2618,7 @@ suite: try {
       {...post,id:'999990',uid:id,handle:'${friend}',toMe:'${ME}',replyTo:'${ME}'}]);
   })()`);
   await tab('settings');
-  await options('relations');
+  await options('birthday');
   await p.run(`(()=>{
     const joined=document.querySelector('#joined'), now=new Date();
     now.setFullYear(now.getFullYear()-4);

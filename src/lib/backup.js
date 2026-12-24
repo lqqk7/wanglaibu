@@ -71,23 +71,50 @@ function cleanPost(v) {
 }
 const cleanReply = (v) => { const r = obj(v); return ID.test(r.id) && ID.test(r.me) && ID.test(r.uid) && num(r.at) ? { id: String(r.id), me: String(r.me), uid: String(r.uid), at: r.at } : null; };
 
-// 同意记录、记帖开关、冷却和操作次数不进备份：换电脑要重新同意，恢复也不能绕过限速
+// 同意记录、记帖开关、需额外可选权限的开关、冷却和操作次数不进备份：换电脑要重新同意和授权，恢复也不能绕过限速
+const cleanMode = (v) => (['off', 'mark', 'fold'].includes(v) ? v : 'off');
+const cleanAllow = (v) => [...new Set(arr(v).filter((x) => typeof x === 'string' && /^\w{1,15}$/.test(x)).map((x) => x.toLowerCase()))].slice(0, 500);
+function cleanClean(v) {
+  const c = obj(v);
+  const mode = cleanMode(c.mode);
+  const allow = cleanAllow(c.allow);
+  return mode === 'off' && !allow.length ? null : { mode, allow };
+}
+
 export function make(saved, posts, replies, at, sent = [], includeReading = false) {
   const accounts = Object.fromEntries(Object.entries(saved).filter(([k]) => /^state_\d+$/.test(k)).map(([k, v]) => [k.slice(6), v]));
-  const trails = {}, readings = {};
+  const trails = {}, readings = {}, cleans = {};
   for (const [key, value] of Object.entries(saved)) {
     if (includeReading && /^reading_\d{1,25}$/.test(key)) {
       const id = key.slice('reading_'.length);
       readings[id] = normalizeReading(value);
       accounts[id] ??= emptyState();
     }
+    if (/^wlbClean:\d{1,25}$/.test(key)) {
+      const id = key.slice('wlbClean:'.length);
+      const mode = cleanMode(value);
+      if (mode !== 'off') {
+        cleans[id] = { mode, allow: cleans[id]?.allow || [] };
+        accounts[id] ??= emptyState();
+      }
+      continue;
+    }
+    if (/^wlbCleanAllow:\d{1,25}$/.test(key)) {
+      const id = key.slice('wlbCleanAllow:'.length);
+      const allow = cleanAllow(value);
+      if (allow.length) {
+        cleans[id] = { mode: cleans[id]?.mode || 'off', allow };
+        accounts[id] ??= emptyState();
+      }
+      continue;
+    }
     if (!/^wlbTrail:\d{1,25}$/.test(key)) continue;
     const id = key.slice('wlbTrail:'.length);
     trails[id] = cleanTrail(value);
     accounts[id] ??= emptyState();
   }
-  const { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs } = saved;
-  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs }, accounts, posts, replies, sent, trails, readings };
+  const { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs, showDays, showReplies, showLastChat, showTags, profileBond } = saved;
+  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs, showDays, showReplies, showLastChat, showTags, profileBond }, accounts, posts, replies, sent, trails, readings, cleans };
 }
 
 // 不是往来簿的备份，返回 null
@@ -109,8 +136,14 @@ export function read(text) {
   if ([0, 3, 5, 7].includes(set.idleDays)) settings.idleDays = set.idleDays;
   if (ID.test(set.hotListId)) settings.hotListId = set.hotListId;
   if (typeof set.mediaSaveAs === 'boolean') settings.mediaSaveAs = set.mediaSaveAs;
+  if (typeof set.showDays === 'boolean') settings.showDays = set.showDays;
+  if (typeof set.showReplies === 'boolean') settings.showReplies = set.showReplies;
+  if (typeof set.showLastChat === 'boolean') settings.showLastChat = set.showLastChat;
+  if (typeof set.showTags === 'boolean') settings.showTags = set.showTags;
+  if (typeof set.profileBond === 'boolean') settings.profileBond = set.profileBond;
   const readings = map(d.readings, (value, id) => accounts[id] && normalizeReading(value));
   const trails = map(d.trails, (value, id) => accounts[id] && cleanTrail(value));
+  const cleans = map(d.cleans, (value, id) => accounts[id] && cleanClean(value));
   const sent = arr(d.sent).map(cleanReply).filter(Boolean).map((r) => ({ ...r, direction: 'out' }));
-  return { readings, trails, sent, at: num(d.at) || 0, accounts, settings, posts: arr(d.posts).map(cleanPost).filter(Boolean), replies: arr(d.replies).map(cleanReply).filter(Boolean) };
+  return { readings, trails, cleans, sent, at: num(d.at) || 0, accounts, settings, posts: arr(d.posts).map(cleanPost).filter(Boolean), replies: arr(d.replies).map(cleanReply).filter(Boolean) };
 }

@@ -63,6 +63,26 @@ function fixture(count, { hidden = false, fetch } = {}) {
   return { window, document, location, messages, load, scan, send, hello, loadProfile, time: () => clock };
 }
 
+test('账号握手在首次排版前也能判断宽窄，不能读取会触发页面字体加载的窗口尺寸', async () => {
+  const x = fixture(3);
+  x.location.pathname = '/settings/notifications/filters';
+  x.document.readyState = 'loading';
+  Object.defineProperty(x.window, 'innerWidth', { get() { throw Error('账号握手强制排版'); } });
+  let width = 767;
+  x.window.matchMedia = query => {
+    assert.equal(query, '(width < 768px)');
+    return { matches: width < 768 };
+  };
+  const first = await x.hello();
+  assert.equal(first.diagnostic.layout, 'narrow');
+  assert.equal(first.diagnostic.loaded, false);
+  width = 768;
+  x.document.readyState = 'complete';
+  const next = await x.hello();
+  assert.equal(next.diagnostic.layout, 'wide');
+  assert.equal(next.diagnostic.loaded, true);
+});
+
 test('无导航时用本人的 X 页面资料，忽略其他主页，切号后不复用原账号', async () => {
   const x = fixture(3);
   x.location.pathname = '/SomeoneElse';
@@ -588,6 +608,21 @@ test('批量关系核对匹配后方可写一次，关系变化、响应不全�
     await write();
     assert.equal((await write()).halt, true);
     assert.equal(writes, mode === 'match' ? 1 : 0);
+  }
+});
+
+test('挂机逐人核验限流等待，单人失败跳过，切号和未授权停止，均不产生写入许可', async () => {
+  for (const [status, kind] of [[429, 'rate'], [404, 'skip'], [500, 'skip'], [401, 'halt'], [403, 'halt']]) {
+    const f = fixture(1, { fetch: async () => ({
+      status, ok: false, json: async () => ({}), headers: { get: k => k === 'retry-after' ? '30' : null },
+    }) });
+    const params = { id: '123', expected: { iFollow: false, followsMe: true }, idle: true };
+    const now = f.time();
+    const r = await f.scan({ type: 'checkRelation', ...params });
+    if (kind === 'rate') assert.ok(r.waitUntil >= now + 30000);
+    else if (kind === 'skip') assert.equal(r.skipped, true);
+    else assert.equal(r.halt, true);
+    assert.equal((await f.scan({ type: 'relation', action: 'follow', ...params })).halt, true);
   }
 });
 

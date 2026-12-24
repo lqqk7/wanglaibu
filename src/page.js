@@ -2,7 +2,7 @@
 (() => {
   if (window.__wanglaibuLoaded) return;
   window.__wanglaibuLoaded = true;
-  const { isRetryLabel, normUser, parseUserPage, parseInitialViewer, parsePosts, parseOverview, parseCount, isEarned, parseByIds, findQuery, parseUsers, parseMedia } = globalThis.__wanglaibuParse;
+  const { isRetryLabel, normUser, parseUserPage, parseInitialViewer, parsePosts, parsePostViews, parseOverview, parseCount, isEarned, parseByIds, findQuery, parseUsers, parseMedia } = globalThis.__wanglaibuParse;
 
   // X 网页版对所有访客公开的固定值，不是谁的私钥；抓到页面自己用的就换成那个
   let bearer = 'Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
@@ -214,19 +214,27 @@
     } else if (op === 'accountOverviewDailyQuery') {
       overview = parseOverview(body(), JSON.parse(new URL(url, location.origin).searchParams.get('variables') || '{}')) || overview;
     } else {
-      const json = (ctxOn || relOn || mediaOn || capture) ? body() : null;
+      // 按返回的帖子结构补查看数。FEEDS 只决定哪些来源允许进入帖子库。
+      const showViews = !/^\/(?:messages|i\/chat)(?:\/|$)/.test(location.pathname) &&
+        !/^(?:Dm|Chat|ConversationHistory)/i.test(op) && /tweet|timeline|profile|bookmark|likes|search|communit|feed/i.test(op);
+      const json = (ctxOn || relOn || mediaOn || capture || showViews) ? body() : null;
       if (!json) return;
       if (mediaOn) {
         const items = parseMedia(json);
         if (items.length) send('media', { items });
       }
+      if (showViews) {
+        const items = parsePostViews(json);
+        if (items.length) send('views', { items, viewerId: viewerId() });
+      }
       if (!FEEDS.has(op) && op !== 'NotificationsTimeline') return;
-      if (ctxOn) for (const p of parsePosts(json)) remember(p);
+      const rows = ctxOn || capture ? parsePosts(json) : [];
+      if (ctxOn) for (const p of rows) remember(p);
       if (relOn && FEEDS.has(op)) { const users = parseUsers(json); if (users.length) send('rels', { users }); }
       if (!capture || !FEEDS.has(op)) return;
       const me = viewerId();
       if (!me) return;
-      const posts = parsePosts(json).map((p) => ({ ...p, sources: [source[op]], viewerId: me, toMe: p.replyTo === me ? me : '' }));
+      const posts = rows.map((p) => ({ ...p, sources: [source[op]], viewerId: me, toMe: p.replyTo === me ? me : '' }));
       for (const p of posts) fed.add(p.id);
       if (posts.length) fedNewest = Math.max(...posts.map((p) => p.postedAt));
       if (posts.length) send('posts', { posts });
@@ -640,7 +648,8 @@
     const counts = totals();
     const terminal = !me.stop && !!m.end;
     const end = terminal && (op !== 'Followers' || (!!counts && (counts.followers === 0 || list.size > 0)));
-    return { ok: true, end, terminal, caught: caught(), stopped: me.stop, users: [...list.values()], counts, resumed: !!m.resumed, ...partial };
+    return { ok: true, end, terminal, caught: caught(), stopped: me.stop, users: [...list.values()], counts, resumed: !!m.resumed,
+      ...(terminal && m.until > Date.now() && { waitUntil: m.until }), ...partial };
   }
 
   // 往下翻列表页，帖子由上面的监听记下。最多翻 screens 屏；连着 3 屏没新帖，或者新读到的一页全是 hours 小时以前的，就停
@@ -714,9 +723,18 @@
     reportHttp(d.reqId, 'checkRelation', res?.status, res?.status === 429);
     const json = await res?.json().catch(() => null);
     if (!sameViewer(d.viewerId, d.handle) || revision !== identityRevision) return halt;
+    if (d.idle && (res?.status === 429 || rateError(json))) {
+      const until = resetAt(k => res?.headers?.get(k));
+      return { ok: false, waitUntil: until > Date.now() ? until : Date.now() + 60000 };
+    }
     const { source, target } = json?.relationship || {};
-    if (!res?.ok || source?.id_str !== d.viewerId || target?.id_str !== d.id ||
-        typeof source.following !== 'boolean' || typeof source.followed_by !== 'boolean') return halt;
+    if ((source?.id_str && source.id_str !== d.viewerId) || (target?.id_str && target.id_str !== d.id)) return halt;
+    if (!res?.ok || json?.errors?.length || source?.id_str !== d.viewerId || target?.id_str !== d.id ||
+        typeof source.following !== 'boolean' || typeof source.followed_by !== 'boolean') {
+      const unavailable = [50, 63, 108].includes(json?.errors?.[0]?.code);
+      return d.idle && (!res || res.ok || res.status === 404 || res.status >= 500 || unavailable)
+        ? { ok: false, skipped: true } : halt;
+    }
     if (source.following !== d.expected.iFollow || source.followed_by !== d.expected.followsMe ||
         source.blocking || source.blocked_by || source.follow_request_sent) return { ok: false, skipped: true };
     checked = { id: d.id, owner: d.viewerId, at: Date.now(), iFollow: source.following, followsMe: source.followed_by };
@@ -753,7 +771,9 @@
   const handlers = {
     hello: () => {
       const id = viewerId();
-      const diagnostic = { layout: window.innerWidth < 768 ? 'narrow' : 'wide', loaded: document.readyState === 'complete' };
+      const diagnostic = { loaded: document.readyState === 'complete' };
+      // 首次绘制前读 innerWidth 会强制排版，让网页的字体 CSP 错误归到扩展。这里只需判断断点。
+      if (window.matchMedia) diagnostic.layout = window.matchMedia('(width < 768px)').matches ? 'narrow' : 'wide';
       const handle = viewerHandle(id, diagnostic);
       awaitingProfile = !!id && !handle;
       if (awaitingProfile && diagnostic.loaded && !diagnostic.conflict) probeSelf(id).catch(() => {});

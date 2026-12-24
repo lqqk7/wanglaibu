@@ -1,0 +1,90 @@
+[
+  [
+    ["怎样判断新用户没回来是卡在注册还是没看懂产品？", "How do I tell whether sign-up friction or confusion about the product keeps newcomers from returning?"],
+    ["把首日流失的人按有没有完成开户拆开访谈，后一组再看能否独立做完第一个任务。", "Interview dropouts separately depending on whether they finished onboarding. Ask those who did to attempt a first task without help."],
+    ["我们在首页加了产品演示，下载量翻了一倍。", "A homepage demo doubled our app downloads."],
+    ["注册流程改成免密码后，客服每天少处理一半重置请求。", "Passwordless sign-up cut password reset tickets in half."],
+    ["想提升新用户留存？关注再私信我领增长课。", "Want better user retention? Follow and DM me for a growth course."],
+    ["老用户续费失败怎么发账单提醒？", "How should we send billing reminders after a failed subscription renewal?"]
+  ],
+  [
+    ["长文写到一半读者都跑了，怎么定位具体是哪段？", "How can I pinpoint the paragraph where people quit reading a long article?"],
+    ["每个小标题埋一个可见事件，算相邻两节之间的读者损失，找到断崖再重写。", "Track when each subheading enters the viewport and compare consecutive section counts. Rewrite the one with the steepest drop."],
+    ["标题换成疑问句后点击率更高了。", "Question headlines earned more clicks."],
+    ["长文拆成连载后，每周发两期更容易坚持。", "Splitting essays into twice-weekly installments made publishing manageable."],
+    ["文章完读率低的朋友来互关，一起涨粉！", "Low article completion rates? Follow for follow and grow your audience!"],
+    ["怎么给长文中引用的图片标注授权？", "How should I credit licensed photos in my essay?"]
+  ],
+  [
+    ["播客里两个人的音量忽大忽小，后期怎么办？", "How do I even out the volume of two speakers on a podcast in post?"],
+    ["先分轨匹配两位嘉宾的响度，再轻压峰值，听众不用反复拧旋钮了。", "Match the loudness of each guest on separate tracks, then gently compress peaks so listeners can leave the dial alone."],
+    ["麦克风离墙远一点，房间回声小了很多。", "Moving the mic away from the wall reduced room echo."],
+    ["远程访谈前拍手一次，剪辑时可以对齐两段录音。", "Clap once before remote interviews to sync both recordings in the edit."],
+    ["播客剪辑调音接单，评论区留联系方式。", "Offering podcast mixing services. Drop your contact details below."],
+    ["如何在播客章节里嵌入不同封面？", "How can I add a different cover image to each podcast chapter?"]
+  ],
+  [
+    ["换了相机后照片总偏黄，怎么还原现场颜色？", "My new camera gives everything a yellow tint. How do I recover true colors?"],
+    ["同一光源下先拍灰卡，后期用吸管点中性灰，把白平衡同步到整批照片。", "Photograph a gray card in the same light, sample it with the eyedropper and sync white balance across the shoot."],
+    ["夜景噪点多，三脚架加长曝光可以降低感光度。", "For noisy night shots, use a tripod and longer exposure to lower ISO."],
+    ["导出照片时把最长边缩小，上传快很多。", "Resizing the long edge on export speeds up photo uploads."],
+    ["摄影调色交流群开放了，关注我领预设。", "Join our photography color grading group. Follow for free presets."],
+    ["怎样找回误删的相机存储卡照片？", "How do I recover deleted pictures from a camera memory card?"]
+  ],
+  [
+    ["咖啡喝着酸又淡，水温不变先调什么？", "My coffee tastes sour and weak. What can I change without raising the water temperature?"],
+    ["萃取不足时把豆子磨细一格，保持粉水比不动再尝一杯。", "For underextraction, grind one step finer and taste again with the same brew ratio."],
+    ["咖啡放凉后有苦味，下一壶可以缩短浸泡时间。", "If your coffee turns bitter as it cools, shorten the next steep."],
+    ["开封的豆子按每次用量分装冷冻，避免反复解冻。", "Freeze beans in single servings to avoid repeated thawing."],
+    ["酸甜平衡的手冲配方，点赞关注后进群领取。", "Like and follow for access to our balanced pour-over recipes."]
+  ],
+  [
+    ["跨时区同事每天醒来都在等别人回复，怎么减少空转？", "Our team wakes up blocked on replies from other time zones. How can we reduce the wait?"],
+    ["下班前写清下一班能直接做的事、待定选项和默认决定，没人在线也能交接。", "Before logging off, leave the next shift actionable steps, open choices and a default decision so work can continue asynchronously."],
+    ["远程会议轮换主持人后，新人更敢发言。", "Rotating remote meeting hosts encouraged newcomers to speak."],
+    ["日历显示两地当地时间，避免把电话约到半夜。", "Displaying both local times in the calendar avoids midnight calls."],
+    ["远程工作效率社群招人，转发后私信。", "Recruiting for a remote productivity community. Repost and DM."]
+  ],
+  [
+    ["阳台番茄开了花却不结果，能帮它授粉吗？", "Can I help pollinate balcony tomatoes that bloom but never set fruit?"],
+    ["无风时中午轻弹花枝，让花粉落到柱头上。", "On still days gently tap the flower stem at noon to shake pollen onto the stigma."],
+    ["番茄裂果通常跟浇水忽多忽少有关。", "Inconsistent watering can cause tomatoes to split."],
+    ["阳台光线不足时幼苗容易徒长。", "Seedlings grow leggy on poorly lit balconies."],
+    ["阳台种菜互助群，关注领取番茄丰产秘籍。", "Follow for tomato harvest secrets and join our balcony garden club."]
+  ],
+  [
+    ["坐火车过隧道时写的笔记反复丢失，怎么做离线保存？", "My notes disappear in train tunnels. How can the editor save work offline?"],
+    ["每次输入先落到本机数据库，网络恢复后再按修改序号逐条上传。", "Persist each edit in a local database and queue revisions for upload in order when connectivity returns."],
+    ["笔记的全文搜索改成按标题优先排序，找东西快多了。", "Giving note titles priority in full-text search made retrieval faster."],
+    ["导出笔记时将图片和正文一起打包，方便迁移。", "Bundle images with exported notes for easier migration."],
+    ["离线笔记软件限时优惠，点主页链接购买。", "Limited deal on an offline notebook app. Buy via the link in my bio."]
+  ],
+  [
+    ["刚学外语，背过的词看得懂却说不出来，怎么练？", "I recognize foreign words on paper but can't produce them when talking. How should I practice?"],
+    ["遮住外语原文，只看场景图，限时口头造句，练习主动提取。", "Hide the written phrase and describe a picture aloud against the clock to train active recall."],
+    ["反复听慢速新闻，记录听不清的连读。", "Replay slow news broadcasts and note where words run together."],
+    ["看小说只查反复出现的生词，阅读节奏更好。", "When reading fiction, only look up unfamiliar words that keep recurring."],
+    ["告别哑巴外语，评论打卡免费领取口语课。", "Speak a foreign language fluently. Comment for my free speaking course."]
+  ],
+  [
+    ["自行车停在楼道太占地方，小户型怎么收纳？", "My bicycle blocks the hallway. How can I store it in a tiny apartment?"],
+    ["把前轮挂在墙钩上竖放，车把转向墙面，门口就空出来了。", "Hang the front wheel vertically on a wall hook and turn the handlebars inward to clear the entryway."],
+    ["通勤骑车时用后货架代替双肩包，背上没那么热。", "A rear rack instead of a backpack keeps my back cooler on bike commutes."],
+    ["折叠车上地铁前记得套好车袋。", "Bag your folding bike before taking the subway."],
+    ["小户型自行车收纳神器，点头像领券。", "Bike storage hacks for small spaces. Tap my profile for coupons."]
+  ],
+  [
+    ["怎么知道备份的文件真能用，避免出事才发现损坏？", "How can I check my file backups actually work before a disaster?"],
+    ["每月随机抽取一个归档，恢复到空目录，再把校验和跟原始清单核对。", "Each month restore a random archive into an empty folder and compare checksums against the original manifest."],
+    ["按内容去重后，云备份的存储账单减半。", "Deduplicating cloud backups halved our storage bill."],
+    ["把备份任务挪到凌晨后，白天上传不再卡顿。", "Scheduling backups overnight freed up daytime upload bandwidth."],
+    ["专业文件备份方案，关注后领取免费试用。", "Follow us for a free trial of professional file backup software."]
+  ],
+  [
+    ["面包出炉外壳脆，装袋后就软了，怎么保持口感？", "My bread has a crisp crust until I bag it. How do I keep the crunch?"],
+    ["先在网架上完全晾凉再放进纸袋，避免余热凝结的水汽把表皮泡软。", "Cool the loaf completely on a rack before using a paper bag so trapped steam won't soften the exterior."],
+    ["面团发酵过头，烤出来容易塌陷。", "Overproofing dough can make a loaf collapse in the oven."],
+    ["切面包用锯齿刀，切片更整齐。", "Use a serrated knife to get even bread slices."],
+    ["私信获取脆皮面包课程，关注有折扣。", "DM for our crusty bread class. Followers get a discount."]
+  ]
+]

@@ -4,6 +4,9 @@
 (() => {
   const TEXT = {
     zh: {
+      chat: '上次聊过', reply: '上次回复', chatTitle: '和 @{handle} 上次聊过', replyTitle: '与 @{handle} 的上次回复',
+      open: '查看原帖', mine: '我', close: '关闭', loading: '正在读取本机记录…', unavailable: '暂时无法读取本机记录。',
+      missing: '本机只记下了这次回复的时间和帖子编号。', partial: '只显示本机记录到的内容。正文按发布时间保留 30 天，可能有截断或缺少上文。', cut: '正文可能已截断',
       follow: '关注', back: '回关', following: '已关注', mutual: '已互关', requested: '已申请', busy: '…',
       full: '15 分钟内满 15 次了，约 {n} 分钟后再点', failed: '没关注上：{e}',
       tipFollow: '往来簿：你们还没互相关注，点一下关注', tipBack: '往来簿：TA 关注了你，点一下回关', tipFollowing: '往来簿：你关注了 TA，TA 还没回关', tipMutual: '往来簿：你们互相关注', tipRequested: '往来簿：TA 锁了账号，关注申请已发出',
@@ -11,6 +14,9 @@
       renamed: '曾用名：{old}', noteLabel: '备注：{text}', notePlaceholder: '写备注，回车保存', noteTitle: '点击修改往来簿备注',
     },
     en: {
+      chat: 'Last exchange', reply: 'Last reply', chatTitle: 'Last exchange with @{handle}', replyTitle: 'Last reply with @{handle}',
+      open: 'View post', mine: 'You', close: 'Close', loading: 'Reading local history…', unavailable: 'Local history is unavailable.',
+      missing: 'Only the time and post ID of this reply are available.', partial: 'Local records only. Text is kept for 30 days from publication and may be truncated or missing context.', cut: 'Text may be truncated',
       follow: 'Follow', back: 'Follow back', following: 'Following', mutual: 'Mutual', requested: 'Requested', busy: '…',
       full: '15 follows in 15 minutes reached. Try again in about {n} min', failed: 'Couldn’t follow: {e}',
       tipFollow: 'Wanglaibu: you don’t follow each other. Click to follow', tipBack: 'Wanglaibu: they follow you. Click to follow back', tipFollowing: 'Wanglaibu: you follow them, they don’t follow back', tipMutual: 'Wanglaibu: you follow each other', tipRequested: 'Wanglaibu: protected account, follow request sent',
@@ -26,9 +32,15 @@
   let on = false, ready = false, lang = 'zh', queued = false;
   let settings = {}, counts = {}, account, syncSeq = 0;
   const handles = new Map();
+  const chats = new Map(); // 只缓存可见作者的入口类型，不缓存正文
+  let chatDialog;
   let early = []; // 首次读设置前收到的关系消息先暂存，避免刷新页面首屏竞态丢失
 
-  const me = () => decodeURIComponent(document.cookie.match(/(?:^|; )twid=([^;]+)/)?.[1] || '').match(/u=(\d+)/)?.[1] || null;
+  const me = () => {
+    const value = document.cookie.match(/(?:^|;\s*)twid=([^;]+)/)?.[1] || '';
+    try { return decodeURIComponent(value).replace(/^"|"$/g, '').match(/^u=(\d{1,25})$/)?.[1] || null; }
+    catch { return null; }
+  };
   const listPage = () => /^\/i\/lists\/\d+\/?$/.test(location.pathname);
   const here = () => location.pathname === '/home' || /^\/\w{1,15}\/status\/\d+\/?$/.test(location.pathname);
   const T = (k, p = {}) => TEXT[lang][k].replace(/\{(\w+)\}/g, (m, x) => p[x] ?? m);
@@ -140,15 +152,16 @@
   // 在帖子正文上方渲染轻标签行（绝不碰右上角关注按钮所在的 slot 兄弟顺序）
   function paintTag(art, u, personalOnly, profileName = null) {
     const replies = !personalOnly && settings.showReplies && counts[u.id];
+    const chat = !personalOnly && settings.showLastChat && !art.hasAttribute('data-wlb-folded') && chats.get(u.id)?.kind;
     const local = locals.get(u.id);
     const loc = personalOnly ? { labels: local?.groups || [], note: local?.note }
       : { ...local, labels: local?.labels || [], note: (settings.followBtn || feedPath === '/home') ? local?.note : '' };
     const mark = profileName ? PROFILE_MARK : TAG_MARK;
     let bar = art.querySelector(`[${mark}]`);
     if (bar && profileName && bar.previousElementSibling !== profileName) profileName.after(bar);
-    if (!(loc.note || loc.outs || loc.prev || loc.labels.length || replies)) { bar?.remove(); return; }
+    if (!(loc.note || loc.outs || loc.prev || loc.labels.length || replies || chat)) { bar?.remove(); return; }
     const d = dark();
-    const sig = JSON.stringify([u.id, lang, d, loc.outs, loc.prev, loc.note, loc.labels, replies]);
+    const sig = JSON.stringify([u.id, lang, d, loc.outs, loc.prev, loc.note, loc.labels, replies, chat, chat && u.handle]);
     if (bar && bar.dataset.sig === sig) return;
     if (bar?.querySelector('input') && bar.dataset.author === u.id) return;
     // 找到包含名字和右侧菜单的标题行，纯图片帖和引用帖也放在外层作者下方。
@@ -175,6 +188,15 @@
     const labels = [...loc.labels];
     if (replies) labels.push(lang === 'zh' ? '回复你 ' + replies + ' 次' : replies + ' replies to you');
     for (const label of labels) bar.append(chip('span', clip(label), d ? 'background:#173346;color:#91D0FF' : 'background:#E7F4FF;color:#095889', label));
+    if (chat) {
+      const btn = chip('button', T(chat), 'cursor:pointer;background:transparent;border:1px solid currentColor;font:inherit;color:' + (d ? '#74C8F7' : '#096BA6'), T(chat + 'Title', u));
+      btn.type = 'button';
+      btn.setAttribute('data-wlb-last-chat', '');
+      btn.setAttribute('aria-haspopup', 'dialog');
+      btn.addEventListener('click', e => openChat(e, art, u, chat), true);
+      bar.append(btn);
+      if (chatDialog?.art === art && chatDialog.id === u.id) chatDialog.button = btn;
+    }
     if (loc.outs) {
       const txt = loc.outs > 1 ? T('unfollowedMany', { n: loc.outs }) : T('unfollowedTag');
       bar.append(chip('span', txt, d ? 'background:rgba(244,33,46,.16);color:#FF8B94;border:1px solid rgba(244,33,46,.35);font-weight:700' : 'background:#FDECEC;color:#C0281B;border:1px solid #F5B8B3;font-weight:700', T('unfollowed', { n: loc.outs })));
@@ -188,6 +210,131 @@
       btn.addEventListener('click', (e) => editNote(e, u), true);
       bar.append(btn);
     }
+  }
+
+  function loadChats(viewer, visible) {
+    for (const uid of chats.keys()) if (!visible.has(uid)) chats.delete(uid);
+    const ids = [...visible].filter(uid => !chats.has(uid));
+    for (let i = 0; i < ids.length; i += 64) {
+      const batch = ids.slice(i, i + 64);
+      const pending = {};
+      for (const id of batch) chats.set(id, pending);
+      chrome.runtime.sendMessage({ type: 'wlbLastChat', viewer, ids: batch }).catch(() => null).then(rows => {
+        if (viewer !== me() || viewer !== account) return;
+        if (!Array.isArray(rows)) {
+          // 旧窗口暂时占用数据库时，下次页面变化再试，避免每帧重复请求。
+          setTimeout(() => {
+            for (const uid of batch) if (chats.get(uid) === pending) chats.delete(uid);
+          }, 10000);
+          return;
+        }
+        for (const { uid, kind } of rows) {
+          if (chats.get(uid) === pending && (kind === 'chat' || kind === 'reply')) chats.set(uid, { kind });
+        }
+        if (rows.length) later();
+      });
+    }
+  }
+
+  function closeChat() {
+    if (!chatDialog) return;
+    const { host, dialog, button, timer } = chatDialog;
+    chatDialog = null;
+    clearInterval(timer);
+    dialog.close();
+    host.remove();
+    if (button.isConnected) button.focus({ preventScroll: true });
+  }
+
+  function checkChat() {
+    if (!chatDialog) return;
+    const { host, button, art, handle, id, viewer, path, link } = chatDialog;
+    if (!chrome.runtime?.id || !settings.showLastChat || viewer !== account || viewer !== me() ||
+        path !== location.pathname || !host.isConnected || !button.isConnected || !art.contains(button) ||
+        handleOf(art) !== handle || rels.get(handle)?.id !== id || postLink(art) !== link ||
+        art.hasAttribute('data-wlb-folded') || document.querySelector('[role="dialog"][aria-modal="true"],dialog[open]')) return closeChat();
+    host.toggleAttribute('data-dark', dark());
+  }
+
+  async function openChat(e, art, u, kind) {
+    e.preventDefault();
+    e.stopPropagation();
+    const viewer = me(), handle = u.handle.toLowerCase(), button = e.currentTarget;
+    if (!e.isTrusted || !on || !settings.showLastChat || !viewer || viewer !== account || !here() ||
+        !chrome.runtime?.id || !button.isConnected || art.hasAttribute('data-wlb-folded') ||
+        handleOf(art) !== handle || rels.get(handle)?.id !== u.id || document.querySelector('[role="dialog"][aria-modal="true"],dialog[open]')) return;
+    closeChat();
+    const node = (tag, text) => {
+      const el = document.createElement(tag);
+      if (text) el.textContent = text;
+      return el;
+    };
+    const host = node('div');
+    host.setAttribute('data-wlb-chat-dialog', '');
+    host.toggleAttribute('data-dark', dark());
+    const root = host.attachShadow({ mode: 'closed' });
+    const dialog = node('dialog'), header = node('header'), title = node('h2', T(kind + 'Title', u));
+    const close = node('button', '×'), body = node('div', T('loading'));
+    title.id = 'title';
+    dialog.setAttribute('aria-labelledby', 'title');
+    close.setAttribute('aria-label', T('close'));
+    close.onclick = closeChat;
+    dialog.oncancel = e => { e.preventDefault(); closeChat(); };
+    dialog.onclick = e => {
+      if (e.target !== dialog) return;
+      const b = dialog.getBoundingClientRect();
+      if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) closeChat();
+    };
+    body.setAttribute('aria-live', 'polite');
+    header.append(title, close);
+    dialog.append(header, body);
+    root.append(node('style', `
+      :host{all:initial}
+      dialog{--fg:#0f1419;--muted:#536471;--bg:#fff;--block:#f2f5f7;--mine:#e7f4ff;--link:#08689f;
+        box-sizing:border-box;width:min(430px,calc(100vw - 24px));max-height:82dvh;overflow:auto;overscroll-behavior:contain;
+        border:0;border-radius:20px;padding:0 20px 18px;color:var(--fg);background:var(--bg);font:14px/1.5 system-ui;box-shadow:0 10px 60px #0003}
+      :host([data-dark]) dialog{--fg:#eff3f4;--muted:#acb9c3;--bg:#161e27;--block:#222e3a;--mine:#10334b;--link:#80cef9;color-scheme:dark}
+      dialog::backdrop{background:#03131f70}
+      header,section div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      header{position:sticky;top:0;padding:16px 0 12px;background:var(--bg)}
+      h2{margin:0;font-size:17px;overflow-wrap:anywhere}
+      button{flex:none;width:32px;height:32px;font:22px/1 system-ui;cursor:pointer;border:0;border-radius:50%;color:inherit;background:var(--block)}
+      section{background:var(--block);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+      section.mine{background:var(--mine)}
+      section div{font-size:12px;flex-wrap:wrap}
+      time,small,footer{color:var(--muted);font-size:12px}
+      blockquote{margin:5px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+      a{color:var(--link);text-underline-offset:2px}
+    `), dialog);
+    document.body.append(host);
+    const current = chatDialog = { host, dialog, button, art, handle, id: u.id, viewer, path: location.pathname,
+      link: postLink(art), timer: setInterval(checkChat, 500) };
+    dialog.showModal();
+    const data = await chrome.runtime.sendMessage({ type: 'wlbLastChat', viewer, id: u.id }).catch(() => ({ error: true }));
+    checkChat();
+    if (chatDialog !== current) return;
+    if (data?.error) { body.textContent = T('unavailable'); return; }
+    if (!data?.lines?.length) { chats.set(u.id, {}); closeChat(); later(); return; }
+    title.textContent = T(data.kind + 'Title', u);
+    body.replaceChildren();
+    for (const line of data.lines) {
+      const section = node('section'), head = node('div'), link = node('a', T('open'));
+      if (line.mine) section.className = 'mine';
+      link.href = 'https://x.com/i/status/' + line.id;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      const time = node('time', new Date(line.at).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' }));
+      head.append(node('strong', line.mine ? T('mine') : '@' + u.handle), time, link);
+      section.append(head);
+      if (line.text) {
+        const quote = node('blockquote', line.text);
+        quote.dir = 'auto';
+        section.append(quote);
+        if (line.truncated) section.append(node('small', T('cut')));
+      } else section.append(node('small', T('missing')));
+      body.append(section);
+    }
+    body.append(node('footer', T('partial')));
   }
 
   function editNote(e, u) {
@@ -296,6 +443,7 @@
 
   function scan() {
     queued = false;
+    checkChat();
     if (!on || !chrome.runtime?.id) return;
     const self = me();
     if (self !== account) { clear(); rels.clear(); sync(); return; }
@@ -313,10 +461,12 @@
       feedPath = here() || (listPage() && settings.showTags) ? location.pathname : '';
     }
     if (!feedPath) {
+      chats.clear();
       for (const n of document.querySelectorAll(`[${MARK}], [${TAG_MARK}]`)) n.remove();
       return;
     }
     const list = feedPath.startsWith('/i/lists/');
+    const visible = new Set();
     for (const art of document.querySelectorAll('article[data-testid="tweet"]')) {
       if (art.closest('[role="dialog"]')) continue;
       const h = handleOf(art);
@@ -328,6 +478,7 @@
         art.querySelector(`[${TAG_MARK}]`)?.remove();
         continue;
       }
+      if (!list && settings.showLastChat && !art.hasAttribute('data-wlb-folded')) visible.add(u.id);
       paintTag(art, u, list);
       if (list || !settings.followBtn) { b?.remove(); continue; }
       // 帖子页主帖 X 自己带了「关注」，同样是关注就不重复显示；回关、已关注、已互关还有额外信息，照常显示
@@ -346,10 +497,36 @@
       else if (b.previousElementSibling) b.parentElement.prepend(b); // Grok 晚画出来插到了前面，挪回最左
       paint(b, u);
     }
+    if (!overlay && settings.showLastChat) loadChats(self, visible);
     if (!overlay) restoreReplyPosition();
   }
   const later = () => { if (!queued) { queued = true; requestAnimationFrame(scan); } };
   const watch = new MutationObserver(later);
+  const theme = new MutationObserver(later);
+  const watchTheme = () => {
+    theme.disconnect();
+    if (on && settings.showLastChat && document.body) theme.observe(document.body, { attributeFilter: ['style', 'class'] });
+  };
+  document.addEventListener('DOMContentLoaded', watchTheme, { once: true });
+
+  window.addEventListener('pagehide', closeChat);
+  window.addEventListener('keydown', e => {
+    if (!chatDialog || e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    closeChat();
+  }, true);
+  window.cookieStore?.addEventListener('change', e => {
+    if (on && [...e.changed, ...e.deleted].some(c => c.name === 'twid')) { checkChat(); later(); }
+  });
+  chrome.runtime.onMessage.addListener((msg, sender) => {
+    if (msg?.type !== 'wlbChatChange' || sender.id !== chrome.runtime.id || !on || !settings.showLastChat) return;
+    if (!msg.changes) { closeChat(); chats.clear(); }
+    else {
+      for (const uid of chats.keys()) if (msg.changes.includes(account + ':' + uid)) chats.delete(uid);
+    }
+    later();
+  });
 
   function note(b, text) {
     b.dataset.note = '1';
@@ -392,9 +569,9 @@
 
   function ingestRels(users) {
     for (const u of users) {
-      if (!/^\d+$/.test(u?.id) || !/^\w{1,15}$/.test(u.handle)) continue;
+      if (typeof u?.id !== 'string' || !/^\d{1,25}$/.test(u.id) || typeof u.handle !== 'string' || !/^\w{1,15}$/.test(u.handle)) continue;
       const old = rels.get(u.handle.toLowerCase());
-      if (old?.iFollow && !u.iFollow && Date.now() - (old.at || 0) < 6e4) continue; // 刚点完关注，X 旧数据还没跟上
+      if (old?.id === u.id && old.iFollow && !u.iFollow && Date.now() - (old.at || 0) < 6e4) continue; // 刚点完关注，X 旧数据还没跟上
       rels.set(u.handle.toLowerCase(), { ...u, at: Date.now() });
     }
     if (rels.size > 5000) rels.delete(rels.keys().next().value);
@@ -410,40 +587,45 @@
   });
 
   function clear() {
+    closeChat();
+    chats.clear();
     feedPath = '';
     replyAnchor = null;
     document.querySelector(`[${PROFILE_MARK}]`)?.remove();
     document.querySelector('[data-wlb-bond]')?.remove();
     for (const n of document.querySelectorAll(`[${MARK}], [${TAG_MARK}]`)) n.remove();
   }
+  const needsRoster = s => s.followBtn || s.showTags || s.showDays || s.profileBond;
   async function sync() {
     if (!chrome.runtime?.id) return;
     const seq = ++syncSeq;
-    const self = (await chrome.storage.local.get('consent')).consent ? me() : null;
-    const keys = ['showDays', 'showTags', 'showReplies', 'profileBond', 'consent', 'followBtn', 'lang', ...(self ? ['state_' + self] : [])];
-    const got = await chrome.storage.local.get(keys);
+    const got = await chrome.storage.local.get(['showDays', 'showTags', 'showReplies', 'showLastChat', 'profileBond', 'consent', 'followBtn', 'lang']);
     const { consent, followBtn, lang: setting } = got;
+    const self = consent ? me() : null;
+    const roster = self && needsRoster(got) ? (await chrome.storage.local.get('state_' + self))['state_' + self] : null;
     const latest = consent && self && got.showReplies ? await chrome.runtime.sendMessage({ type: 'wlbRelationship', viewer: self }).catch(() => null) : null;
     if (seq !== syncSeq) return;
     counts = latest || {};
     if (account && account !== self) rels.clear();
     account = self;
-    settings = { followBtn, showDays: got.showDays, showTags: got.showTags, profileBond: got.profileBond, showReplies: got.showReplies };
+    settings = { followBtn, showDays: got.showDays, showTags: got.showTags, profileBond: got.profileBond, showReplies: got.showReplies, showLastChat: got.showLastChat === true };
     clear();
     lang = ['zh', 'en'].includes(setting) ? setting : /^zh\b/i.test(navigator.language) ? 'zh' : 'en';
-    const want = !!(consent && (followBtn || got.showTags || got.showDays || got.showReplies || got.profileBond));
+    const want = !!(consent && (followBtn || got.showTags || got.showDays || got.showReplies || got.profileBond || settings.showLastChat));
     ready = true;
     const buffered = early;
     early = [];
-    if (want) buildLocalIndex(self && got['state_' + self]);
+    if (want) buildLocalIndex(roster);
     if (want) {
       on = true;
-      watch.observe(document, { childList: true, subtree: true });
+      watch.observe(document, { childList: true, subtree: true, ...(settings.showLastChat ? { attributeFilter: ['href', 'data-wlb-folded'] } : {}) });
+      watchTheme();
       for (const users of buffered) ingestRels(users);
       later();
     } else if (!want && on) {
       on = false;
       watch.disconnect();
+      theme.disconnect();
       clear();
       rels.clear();
       locals.clear();
@@ -451,9 +633,16 @@
   }
   chrome.storage.onChanged.addListener((c, area) => {
     if (area !== 'local') return;
-    if (c.consent || c.followBtn || c.lang || c.showDays || c.showTags || c.showReplies || c.profileBond) sync();
+    if (c.consent || c.showLastChat) {
+      if (!on && (c.consent?.newValue || c.showLastChat?.newValue)) ready = false;
+      settings.showLastChat = false;
+      closeChat();
+      chats.clear();
+      later();
+    }
+    if (c.consent || c.followBtn || c.lang || c.showDays || c.showTags || c.showReplies || c.profileBond || c.showLastChat) sync();
     const self = on && account;
-    if (self && c['state_' + self]) { buildLocalIndex(c['state_' + self].newValue); later(); }
+    if (self && needsRoster(settings) && c['state_' + self]) { buildLocalIndex(c['state_' + self].newValue); later(); }
   });
   sync();
 })();

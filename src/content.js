@@ -13,11 +13,11 @@
     ? chrome.runtime.sendMessage({ type: 'scanSeed' }).catch(() => null) : null;
   async function syncAllow() {
     if (gone()) return;
-    const { consent, capture, replyCtx, followBtn, mediaBtn, showTags, showDays, showReplies, profileBond } =
-      await chrome.storage.local.get(['consent', 'capture', 'replyCtx', 'followBtn', 'mediaBtn', 'showTags', 'showDays', 'showReplies', 'profileBond']);
-    toPage({ type: 'allow', seed: consent && seed ? await seed : null, agreed: !!consent, capture: !!capture, ctx: !!replyCtx, follow: !!(followBtn || showTags || showDays || showReplies || profileBond), media: !!mediaBtn });
+    const { consent, capture, replyCtx, followBtn, mediaBtn, showTags, showDays, showReplies, showLastChat, profileBond } =
+      await chrome.storage.local.get(['consent', 'capture', 'replyCtx', 'followBtn', 'mediaBtn', 'showTags', 'showDays', 'showReplies', 'showLastChat', 'profileBond']);
+    toPage({ type: 'allow', seed: consent && seed ? await seed : null, agreed: !!consent, capture: !!capture, ctx: !!replyCtx, follow: !!(followBtn || showTags || showDays || showReplies || showLastChat || profileBond), media: !!mediaBtn });
   }
-  chrome.storage.onChanged.addListener((c, area) => area === 'local' && (c.consent || c.capture || c.replyCtx || c.followBtn || c.mediaBtn || c.showDays || c.showTags || c.showReplies || c.profileBond) && syncAllow());
+  chrome.storage.onChanged.addListener((c, area) => area === 'local' && (c.consent || c.capture || c.replyCtx || c.followBtn || c.mediaBtn || c.showDays || c.showTags || c.showReplies || c.showLastChat || c.profileBond) && syncAllow());
 
   // 只认开关自己的名称。设置页还包含其他过滤选项，不能按位置或整页文案猜测。
   const qualityLabels = new Set([

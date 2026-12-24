@@ -2,7 +2,7 @@ import { recordDiagnostic } from './diagnostics.js';
 // 快扫和完整扫描由 MV3 后台持有。侧栏只订阅状态，名单和游标留在同一笔 IndexedDB 事务内。
 import { ask, call, taskIdentity } from './x-port.js';
 import { saveCheckpoint, loadCheckpoint, clearCheckpoint } from './scan-checkpoint.js';
-import { alignHead, finishScan } from './scan-merge.js';
+import { alignHead, finishScan, mergeIdleHead, idlePool } from './scan-merge.js';
 import { emptyState, scanWait, applyFollowing } from './relations.js';
 import { pickLang } from './i18n.js';
 import { scanBadgeState, setScanBadge } from './scan-badge.js';
@@ -14,6 +14,19 @@ const settings = 'https://x.com/settings/notifications/filters';
 const active = job => ['checking', 'running', 'waiting'].includes(job?.phase);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fail = phase => { throw new Error(phase); };
+
+// 日志与本轮扫描一起落盘，唤醒后接着记。每页只更新进度，日志只记阶段变化。
+function scanEvent(job, type, details) {
+  if (!job.idle) return;
+  job.events.push({ at: Date.now(), round: job.roundNo, type, ...details });
+  if (job.events.length > 128) job.events.shift();
+}
+
+function scanWaitEvent(job, reason, until) {
+  if (!job.idle) return;
+  if (reason === 'scanRate') job.audit.rateCount++;
+  scanEvent(job, 'wait', { reason, until, op: job.op, got: job.got, total: job.total });
+}
 
 async function closeOwned({ tabId, url }, restored = false) {
   if (!tabId || !url) return;
@@ -39,7 +52,7 @@ async function notify(job) {
   });
 }
 
-async function run(job, control, cp) {
+async function run(job, control, cp, headIds) {
   const { viewerId: id, handle, runId, startedAt } = job;
   const k = key(id), last = 'scan_' + id, account = 'state_' + id;
   const initialGot = cp?.got || 0;
@@ -54,6 +67,11 @@ async function run(job, control, cp) {
     if (job.recovering && (patch.got > initialGot || (patch.op && patch.op !== job.op))) job.recovering = false;
     if (patch.got != null && cp?.at) job.savedAt = cp.at;
     Object.assign(job, patch);
+    if (job.idle && patch.got != null) {
+      const side = job.op === 'Following' ? 'following' : 'followers';
+      job.audit[side] = job.got;
+      job.audit[side + 'Total'] = job.total ?? null;
+    }
     if (!job.checkOnly) await store.set({ [k]: { ...job } });
   }
   let previousDocument;
@@ -96,14 +114,19 @@ async function run(job, control, cp) {
       sleep(11000).then(() => null),
     ]);
     check();
+    if (job.idle) job.audit.quality = 'unknown';
     if (result?.ok && result.handle && result.handle !== handle.toLowerCase() && job.quick) fail('account');
     if (!result?.ok || result.handle !== handle.toLowerCase() || typeof result.enabled !== 'boolean') fail('unknown');
-    if (result.enabled) fail('filter');
+    if (result.enabled) {
+      if (job.idle) job.audit.quality = 'filter';
+      fail('filter');
+    }
     // 设置页不一定显示个人资料链接。接受“关闭”前，再核对同一文档的登录账号和用户名。
     const hi = taskIdentity(await ask(tabId, { type: 'hello' }, 1500), job, 'verify');
     check();
     if (!hi?.ok || !hi.documentId || hi.documentId !== previousDocument) fail('unknown');
     if (hi.viewerId !== id || hi.handle?.toLowerCase() !== handle.toLowerCase()) fail('account');
+    if (job.idle) job.audit.quality = 'off';
   }
   // 单独检查不持有扫描任务。
   if (job.checkOnly) {
@@ -116,6 +139,7 @@ async function run(job, control, cp) {
   }
   async function wait(until) {
     if (!Number.isSafeInteger(until) || until <= Date.now()) fail('page');
+    scanWaitEvent(job, 'scanRate', until);
     await store.set({ [last]: { at: 0, quick: job.quick, waitUntil: until } });
     await update({ phase: 'waiting', waitUntil: until, focus: false });
     await chrome.alarms.create(k, { when: until });
@@ -154,11 +178,112 @@ async function run(job, control, cp) {
     return r;
   }
 
+  async function position(tabId) {
+    const fetchHead = () => ask(tabId, { type: 'scanPosition', head: true, op: 'Followers', viewerId: id, handle }, 15000);
+    let h = await fetchHead();
+    // 等原请求，不重复翻页。
+    if (h.pending && h.viewerId === id && !control.stop) h = await fetchHead();
+    check();
+    if (h.viewerId !== id) fail('account');
+    return h;
+  }
+
+  // 每次从新的粉丝首页开始，最多读三页。完整扫描末页已经落盘，限流后只需重做这一步。
+  async function freshHead(previous, first) {
+    const head = new Map(), visited = new Set();
+    let cursor = '';
+    for (let page = 0; page < 3; page++) {
+      const h = !page && first ? first :
+        await position(await open('https://x.com/' + handle + '/followers', false, cursor));
+      if (h.waitUntil > Date.now() && !h.ok) return wait(h.waitUntil);
+      if (!h.ok || !Array.isArray(h.users) || !h.cursor || (!h.terminal && !h.users.length)) fail('page');
+      if ((h.seed || '') !== cursor || visited.has(h.cursor)) {
+        if (h.waitUntil > Date.now()) return wait(h.waitUntil);
+        if (!head.size) fail('stale');
+        return { head: [...head.values()], joined: null, counts: h.counts, cursor };
+      }
+      visited.add(h.cursor);
+      for (const u of h.users) {
+        if (!/^\d{1,25}$/.test(u?.id) || typeof u.id !== 'string' || u.id === id) fail('stale');
+        head.set(u.id, u);
+      }
+      const rows = [...head.values()];
+      const joined = mergeIdleHead(previous, rows, h.terminal);
+      if (job.incremental) await update({ got: rows.length, total: h.counts?.followers });
+      if (joined || page === 2) {
+        if ((!joined || first) && h.waitUntil > Date.now()) return wait(h.waitUntil);
+        return { head: rows, joined, counts: h.counts, cursor: h.cursor, terminal: h.terminal };
+      }
+      if (h.waitUntil > Date.now()) return wait(h.waitUntil);
+      cursor = h.cursor;
+      await sleep(3500);
+    }
+  }
+
+  async function complete(following, followers, counts) {
+    await authorized();
+    const data = await store.get(account);
+    const now = Date.now();
+    const next = finishScan({ ...emptyState(), ...data[account] }, following, followers, counts, now);
+    if (!next) fail('incomplete');
+    check();
+    if (Number.isSafeInteger(counts?.following) && following.length !== counts.following) {
+      recordDiagnostic('COUNT_MISMATCH', { mode: 'full', op: 'Following', check: 'mismatch', delta: following.length - counts.following });
+    }
+    await store.set({ [account]: next, [last]: { at: now, quick: false }, [k]: { ...job, phase: 'complete' } });
+    job.phase = 'complete';
+    await clearCheckpoint(id, runId);
+  }
+
+  async function idleCheck(following, scanned) {
+    const incremental = job.incremental;
+    if (!incremental) scanEvent(job, 'head');
+    await update({ rechecking: !incremental, verifying: false });
+    const result = await freshHead(incremental ? headIds.map(id => ({ id })) : scanned);
+    if (!result) return; // 限流，闹钟会唤醒
+    const { head, joined, counts } = result;
+    job.audit.headCount = head.length;
+    if (incremental && !joined) {
+      scanEvent(job, 'fallback');
+      Object.assign(job.audit, { incremental: false, fallback: true });
+      await update({ incremental: false, fallback: true, got: 0, total: counts?.followers });
+      return 'full';
+    }
+    // 增量只用这次实际见到的人。头部无法衔接时也不能把两张名单强行拼成完整结果。
+    const fans = incremental ? head : joined || [...new Map([...scanned, ...head].map(u => [u.id, u])).values()];
+    const followingOK = following.length === counts?.following;
+    const mismatch = !followingOK || !joined || !Number.isSafeInteger(counts?.followers) ||
+      (incremental && !result.terminal ? head.length > counts.followers : fans.length !== counts.followers);
+    const partial = incremental || mismatch;
+    // 只查最新粉丝时不将首段人数与整份名单相比。X 未给出总数也不能显示为已核准。
+    const followersOK = !Number.isSafeInteger(counts?.followers) ? null :
+      !joined || fans.length > counts.followers ? false :
+      incremental && !result.terminal ? null : fans.length === counts.followers;
+    Object.assign(job.audit, { following: following.length, followingTotal: counts?.following ?? null });
+    await update({ rechecking: false, verifying: true, got: fans.length, total: counts?.followers });
+    await quality();
+    await authorized();
+    Object.assign(job.audit, { endedAt: Date.now(), partial, mismatch, followersOK,
+      followingOK: Number.isSafeInteger(counts?.following) ? followingOK : null });
+    Object.assign(job, { verifying: false, followingOK, partial, mismatch, observedCount: fans.length,
+      headIds: (joined || head).slice(0, 200).map(u => u.id) });
+    if (!partial) return complete(following, fans, counts);
+    const pool = idlePool(following, fans, followingOK);
+    if (!pool) fail('stale');
+    // 保留原来的完整名册和时间戳。子任务只交出可实时核验的候选。
+    await store.set({ [last]: { at: Date.now(), quick: incremental },
+      [k]: { ...job, pool, phase: 'complete' } });
+    job.pool = pool;
+    job.phase = 'complete';
+    await clearCheckpoint(id, runId);
+  }
+
   try {
     await chrome.alarms.create(k, { periodInMinutes: 1 });
     try {
       await quality();
       job.quality = 'off';
+      scanEvent(job, 'quality');
     } catch (e) {
       // 快扫只使用正在关注中明确返回的双向关系，不按粉丝名单缺失推断取关。
       if (!job.quick || !['filter', 'unknown'].includes(e.message)) throw e;
@@ -195,9 +320,17 @@ async function run(job, control, cp) {
       }
       cp = { runId, startedAt, op: 'Followers', got: 0, cursor: '', at: Date.now(), total: r.counts?.followers, users: [] };
       if (!await saveCheckpoint(id, cp, [], { following })) fail('save');
+      if (job.idle) {
+        const followingTotal = r.counts?.following ?? null;
+        job.audit.following = following.length;
+        job.audit.followingTotal = followingTotal;
+        scanEvent(job, 'followers', { following: following.length, followingTotal });
+      }
       await update({ op: cp.op, got: 0, total: cp.total });
     }
     if (!following) fail('stale');
+    if (job.idle && job.incremental && await idleCheck(following) !== 'full') return;
+    if (job.idle && cp.terminal) return await idleCheck(following, cp.users);
     let users = new Map(cp.users.map(u => [u.id, u]));
     let paged = false, retried = false;
     const cursors = new Set();
@@ -208,17 +341,15 @@ async function run(job, control, cp) {
       const prior = users.size;
       let resume, r;
       if (prior || cp.terminal) {
-        const position = () => ask(tabId, { type: 'scanPosition', head: true, op: 'Followers', viewerId: id, handle }, 15000);
-        let h = await position();
-        // 先等原请求，避免超时后直接重发。在此期间不推进游标。
-        if (h.pending && h.viewerId === id && !control.stop) h = await position();
-        check();
-        if (h.viewerId !== id) fail('account');
+        const h = await position(tabId);
         if (h.waitUntil > Date.now() && !h.terminal && (!paged || !h.ok)) return await wait(h.waitUntil);
         if (cp.terminal) {
           // 末页已入断点。复核时只比对当前首页和总数，不用末页游标再次翻页。
           if (!h.ok) fail('page');
-          if (h.counts?.followers !== prior) fail('incomplete');
+          if (h.counts?.followers !== prior) {
+            await update({ got: prior, total: h.counts?.followers });
+            fail('incomplete');
+          }
           if (!Array.isArray(h.users) || (prior && !h.users.length) ||
               h.users.some((u, i) => u.id !== cp.users[i]?.id) || (h.terminal && h.users.length !== prior)) fail('stale');
           r = { end: true, terminal: true, counts: h.counts };
@@ -239,25 +370,42 @@ async function run(job, control, cp) {
             cp = { runId, startedAt, op: 'Followers', tabId, documentId: h.documentId, got: users.size,
               cursor: h.cursor, total: h.total ?? cp.total, at: Date.now(), waitUntil: h.waitUntil || 0 };
             if (!await saveCheckpoint(id, cp, rows)) fail('save');
-            await update({ got: cp.got, total: cp.total });
+            await update({ got: cp.got, total: cp.total, pageRetries: 0 });
             if (h.waitUntil > Date.now()) return await wait(h.waitUntil);
             // 正常页从发起加载时计时，保留最短休息。额度不足或重试时仍用原间隔。
             const delay = h.remaining != null && h.remaining <= 5 ? 3500 : Math.max(900, 3500 - (Date.now() - pageStart));
             await sleep(delay);
             continue;
           }
-          r = { end: true, terminal: true, counts: h.counts, rows };
+          r = { end: true, terminal: true, counts: h.counts, rows, waitUntil: h.waitUntil };
         } else {
           if (!h.ok) fail('page');
           const saved = [...users.values()];
-          const aligned = alignHead(saved, h.users);
-          if (!aligned || (h.terminal && aligned.length > h.users.length)) fail('stale');
-          if (aligned.length !== prior || h.users.some((u, i) => u.id !== saved[i]?.id)) {
+          let aligned = alignHead(saved, h.users), extra;
+          if (!aligned || (h.terminal && aligned.length > h.users.length)) {
+            if (!job.idle) fail('stale');
+            // 限流期间可能已有大量新粉丝。再核对两页，无法衔接就从新前缀往后读。
+            extra = await freshHead(saved, h);
+            if (!extra) return;
+            aligned = extra.joined || extra.head;
+            if (!aligned.length) fail('stale');
+          }
+          if (extra || aligned.length !== prior || h.users.some((u, i) => u.id !== saved[i]?.id)) {
             users = new Map(aligned.map(u => [u.id, u]));
-            cp = { ...cp, got: users.size, total: h.total, at: Date.now(), cursor: users.size === h.users.length ? h.cursor : cp.cursor };
+            const prefix = extra?.head ?? h.users;
+            cp = { ...cp, got: users.size, total: extra?.counts?.followers ?? h.total, at: Date.now(), waitUntil: 0,
+              cursor: users.size === prefix.length ? (extra?.cursor ?? h.cursor) : cp.cursor };
             if (!await saveCheckpoint(id, cp, aligned, { aligned: true })) fail('save');
           }
-          if (users.size > h.users.length) {
+          if (extra) {
+            if (!extra.joined) {
+              job.audit.fallback = true;
+              scanEvent(job, 'fallback', { op: 'Followers' });
+            }
+            await update({ got: cp.got, total: cp.total, paged: true, fallback: !extra.joined || job.fallback });
+            if (!extra.terminal) { paged = true; await sleep(3500); continue; }
+            r = { end: true, terminal: true, counts: extra.counts };
+          } else if (users.size > h.users.length) {
             if (job.paged && !job.focus) { paged = true; continue; }
             resume = { from: h.cursor, size: h.users.length, cursor: cp.cursor, got: users.size, total: h.total };
           }
@@ -269,7 +417,7 @@ async function run(job, control, cp) {
       if (r.waiting) return;
       if (r.segment && users.size > before) continue;
       if (!r.end || !r.terminal) fail('stale');
-      if (users.size !== r.counts?.followers) {
+      if (!job.idle && users.size !== r.counts?.followers) {
         await update({ got: users.size, total: r.counts?.followers });
         fail('incomplete');
       }
@@ -278,21 +426,14 @@ async function run(job, control, cp) {
         const rows = r.rows ?? (cp.got === users.size ? [] : [...users.values()].slice(cp.got));
         cp = { ...cp, got: users.size, total: users.size, terminal: true, at: Date.now(), waitUntil: 0 };
         if (!await saveCheckpoint(id, cp, rows)) fail('save');
-        await update({ got: cp.got, total: cp.total, verifying: true });
+        await update({ got: cp.got, total: job.idle ? r.counts?.followers ?? null : cp.total, verifying: true });
+        if (job.idle) {
+          if (r.waitUntil > Date.now()) return await wait(r.waitUntil);
+          return await idleCheck(following, [...users.values()]);
+        }
         await quality();
       }
-      await authorized();
-      const data = await store.get(account);
-      const now = Date.now();
-      const next = finishScan({ ...emptyState(), ...data[account] }, following, [...users.values()], r.counts, now);
-      if (!next) fail('incomplete');
-      check();
-      if (Number.isSafeInteger(r.counts?.following) && following.length !== r.counts.following) {
-        recordDiagnostic('COUNT_MISMATCH', { mode: 'full', op: 'Following', check: 'mismatch', delta: following.length - r.counts.following });
-      }
-      await store.set({ [account]: next, [last]: { at: now, quick: false }, [k]: { ...job, phase: 'complete' } });
-      job.phase = 'complete';
-      await clearCheckpoint(id, runId);
+      await complete(following, [...users.values()], r.counts);
       break;
     }
   } catch (e) {
@@ -306,8 +447,17 @@ async function run(job, control, cp) {
       job.phase = ['paused','cancelled','account','unknown','filter','save','stale','foreground','incomplete'].includes(phase) ? phase : 'page';
       const retry = job.verifyRetries || 0;
       const minutes = [1, 5, 10][retry];
-      if (cp?.terminal && phase === 'unknown' && minutes && !job.resumeOnStartup) {
+      // 子扫描只在已保存粉丝游标时重试。重新打开专用页后仍需核对账号、过滤和首页。
+      const delay = [1, 3, 10][job.pageRetries || 0];
+      if (job.taskId && delay && !control.stop && !job.resumeOnStartup && !cp?.terminal &&
+          cp?.op === 'Followers' && cp.cursor && cp.got && ['foreground', 'page'].includes(phase)) {
+        const retryAt = Date.now() + delay * 60000;
+        scanWaitEvent(job, 'retry', retryAt);
+        await update({ phase: 'waiting', retryAt, pageRetries: (job.pageRetries || 0) + 1, focus: false });
+        await chrome.alarms.create(k, { when: retryAt });
+      } else if ((cp?.terminal || job.incremental) && (phase === 'unknown' || (job.idle && phase === 'page')) && minutes && !job.resumeOnStartup) {
         const verifyAt = Date.now() + minutes * 60000;
+        scanWaitEvent(job, 'verify', verifyAt);
         await update({ phase: 'waiting', verifyAt, verifyRetries: retry + 1, focus: false });
         await chrome.alarms.create(k, { when: verifyAt });
       }
@@ -359,10 +509,10 @@ async function launch(id, request, reply, startup = false) {
       if (!request) await closeOwned(old, startup);
       let cp = await loadCheckpoint(id, { withUsers: true });
       const until = Math.max(cp?.waitUntil || 0, data[last]?.waitUntil || 0, old?.waitUntil || 0,
-        !request && old?.verifyAt || 0);
+        !request && old?.verifyAt || 0, !request && old?.retryAt || 0);
       if (until > Date.now()) {
         if (!request) {
-          await store.set({ [k]: { ...old, phase: 'waiting', waitUntil: old.verifyAt === until ? 0 : until, tabId: null, url: null, resumeOnStartup: false } });
+          await store.set({ [k]: { ...old, phase: 'waiting', waitUntil: old.verifyAt === until || old.retryAt === until ? 0 : until, tabId: null, url: null, resumeOnStartup: false } });
           await chrome.alarms.create(k, { when: until });
         }
         return reply(false);
@@ -382,14 +532,28 @@ async function launch(id, request, reply, startup = false) {
         if (request.restart && cp) { await clearCheckpoint(id, cp.runId); cp = null; }
       }
       const job = { viewerId: id, quick: !!(cp?.quick ?? (request || old).quick),
-        ...(taskId && { taskId }), handle: request?.handle ?? old.handle, runId: cp?.runId || crypto.randomUUID(),
+        ...(taskId && { taskId, idle: task.kind === 'idle' }), handle: request?.handle ?? old.handle, runId: cp?.runId || crypto.randomUUID(),
+        incremental: !!(taskId && task.kind === 'idle' && (request || old).incremental && task.headIds?.length && !cp?.terminal),
+        fallback: !!(!request && old?.fallback),
         startedAt: cp?.startedAt || Date.now(), phase: 'checking', focus: !!request?.focus,
+        pageRetries: !request && taskId ? old.pageRetries || 0 : 0,
         recovering: !request && !!cp, paged: !!cp && cp.runId === old?.runId && !!old?.paged,
-        verifying: !!cp?.terminal, verifyRetries: !request && cp?.terminal ? old.verifyRetries || 0 : 0,
+        verifying: !!cp?.terminal, verifyRetries: !request ? old.verifyRetries || 0 : 0,
         savedAt: cp?.at || 0, op: cp?.op || 'Following', got: cp?.got || 0, total: cp?.total ?? null };
+      if (job.idle) {
+        const prior = !request && old.taskId === taskId && old;
+        job.roundNo = task.roundNo || 1;
+        job.events = prior?.events || [];
+        job.audit = prior?.audit || { startedAt: job.startedAt, incremental: job.incremental, fallback: job.fallback, rateCount: 0 };
+        if (cp?.terminal) job.total = job.audit.followersTotal ?? null;
+        if (prior?.phase === 'waiting') {
+          const reason = prior.retryAt ? 'retry' : prior.verifyAt ? 'verify' : 'scanRate';
+          scanEvent(job, 'continue', { reason, op: job.op, got: job.got, total: job.total });
+        }
+      }
       await store.set({ [k]: job });
       reply(true);
-      await run(job, control, cp);
+      await run(job, control, cp, task?.headIds);
       // 等待状态落盘期间也可能收到暂停。释放扫描锁前兑现这次请求。
       control.finished = true;
       if (job.phase === 'waiting' && control.stop && !control.taskId) await stopSavedScan(id, control.stop);
@@ -459,24 +623,30 @@ export function installBackgroundScan() {
     return true;
   });
 
-  function startScan({ viewerId, handle, taskId }) {
+  function startScan({ viewerId, handle, taskId, incremental = false }) {
     return new Promise(resolve => {
       if (!taskId) return resolve(false);
-      launch(viewerId, { handle, taskId, resume: null }, resolve).catch(() => resolve(false));
+      launch(viewerId, { handle, taskId, incremental, resume: null }, resolve).catch(() => resolve(false));
     });
   }
-  async function stopScan(id, taskId) {
+  async function stopScan(id, taskId, keepRunId) {
     if (!taskId) return;
     const control = running.get(id);
     if (control?.taskId === taskId) {
       control.stop = 'cancelled';
       control.cancel?.();
     }
-    await navigator.locks.request('scan_' + id, {}, async () => {
+    return navigator.locks.request('scan_' + id, {}, async () => {
       const k = key(id), job = (await store.get(k))[k];
       if (job?.taskId !== taskId) return;
       await chrome.alarms.clear(k);
       await closeOwned(job, true);
+      if (keepRunId && job.runId === keepRunId && ['foreground', 'page'].includes(job.phase) &&
+          (await loadCheckpoint(id))?.runId === keepRunId) {
+        // 已结束的挂机不再持有断点，手动继续只读扫描，不恢复关注操作。
+        await store.set({ [k]: { ...job, taskId: null, resumeOnStartup: false } });
+        return true;
+      }
       await clearCheckpoint(id, job.runId);
       await store.remove(k);
     });

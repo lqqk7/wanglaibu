@@ -3,70 +3,20 @@
   "default_locale": "en",
   "name": "__MSG_name__",
   "short_name": "__MSG_shortName__",
-  "version": "0.3.2",
+  "version": "0.3.4",
   "description": "__MSG_description__",
   "minimum_chrome_version": "123",
-  "icons": {
-    "16": "icons/16.png",
-    "32": "icons/32.png",
-    "48": "icons/48.png",
-    "128": "icons/128.png"
-  },
-  "action": {
-    "default_title": "__MSG_open__"
-  },
-  "side_panel": {
-    "default_path": "src/panel.html"
-  },
-  "background": {
-    "service_worker": "src/sw.js",
-    "type": "module"
-  },
-  "permissions": [
-    "storage",
-    "unlimitedStorage",
-    "sidePanel",
-    "power",
-    "offscreen",
-    "alarms"
-  ],
-  "optional_permissions": [
-    "downloads",
-    "notifications"
-  ],
-  "optional_host_permissions": [
-    "https://pbs.twimg.com/*"
-  ],
-  "host_permissions": [
-    "https://x.com/*"
-  ],
+  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; worker-src 'self'" },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "action": { "default_title": "__MSG_open__" },
+  "side_panel": { "default_path": "src/panel.html" },
+  "background": { "service_worker": "src/sw.js", "type": "module" },
+  "permissions": ["storage", "unlimitedStorage", "sidePanel", "power", "offscreen", "alarms"],
+  "optional_permissions": ["downloads", "notifications"],
+  "optional_host_permissions": ["https://pbs.twimg.com/*"],
+  "host_permissions": ["https://x.com/*"],
   "content_scripts": [
-    {
-      "matches": [
-        "https://x.com/*"
-      ],
-      "js": [
-        "src/lib/parse.js",
-        "src/page.js"
-      ],
-      "run_at": "document_start",
-      "world": "MAIN"
-    },
-    {
-      "matches": [
-        "https://x.com/*"
-      ],
-      "js": [
-        "src/lib/analytics-zh.js",
-        "src/analytics.js",
-        "src/content.js",
-        "src/context.js",
-        "src/follow.js",
-        "src/media.js",
-        "src/trail.js",
-        "src/postcard.js"
-      ],
-      "run_at": "document_start"
-    }
+    { "matches": ["https://x.com/*"], "js": ["src/lib/parse.js", "src/page.js"], "run_at": "document_start", "world": "MAIN" },
+    { "matches": ["https://x.com/*"], "js": ["src/lib/analytics-zh.js", "src/analytics.js", "src/content.js", "src/context.js", "src/follow.js", "src/media.js", "src/lib/post-tools.js", "src/lib/invites.js", "src/clean-feed.js", "src/trail.js", "src/postcard.js"], "run_at": "document_start" }
   ]
 }

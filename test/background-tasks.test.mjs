@@ -274,6 +274,40 @@ test('核验期间取消、撤回同意、切号或核对失败均不发起写�
   }
 });
 
+test('挂机每轮重新随机等待 30 到 45 分钟，按保存的时间唤醒', async () => {
+  const f = fixture();
+  await f.start(idle);
+  for (const [draw, minutes] of [[0, 30], [0.5, 37.5], [1 - Number.EPSILON, 45]]) {
+    f.random = draw;
+    await f.complete();
+    while (f.timers.size) await f.next();
+    assert.equal(f.job.reason, 'idle');
+    assert.equal(f.job.waitUntil, f.now + minutes * 60000);
+    assert.equal(f.alarms.get(key).when, f.job.waitUntil);
+    const before = f.scans.length;
+    await f.alarm(f.job.waitUntil - 1);
+    assert.equal(f.scans.length, before);
+    await f.alarm();
+    assert.equal(f.scans.length, before + 1);
+  }
+});
+
+test('挂机随机间隔不能缩短已设置的较长冷却', async () => {
+  const f = fixture();
+  f.random = 0;
+  f.data.cool = 60;
+  await f.start(idle);
+  await f.complete();
+  while (f.timers.size) await f.next();
+  assert.ok(f.data.cool_42 > f.now + 45 * 60000);
+  assert.equal(f.job.reason, 'cooldown');
+  assert.equal(f.job.waitUntil, f.data.cool_42);
+  await f.alarm(f.now + 45 * 60000);
+  assert.equal(f.scans.length, 1);
+  await f.alarm();
+  assert.equal(f.scans.length, 2);
+});
+
 test('挂机遵守扫描冷却、先回关后取关、每轮上限、跨轮保护和停止总结', async () => {
   const f = fixture();
   for (let i = 4; i <= 19; i++) f.add(String(i), false);
@@ -286,8 +320,16 @@ test('挂机遵守扫描冷却、先回关后取关、每轮上限、跨轮保�
   assert.equal(f.job.phase, 'scanning');
   assert.deepEqual(f.power, ['system']);
   assert.equal(f.writes.length, 0);
+  const progress = [];
+  f.check = () => {
+    progress.push([f.job.phase, f.job.got, f.job.total, f.job.round?.follow, f.job.round?.unfollow]);
+    return { ok: true };
+  };
   await f.complete();
   while (f.timers.size) await f.next();
+  assert.deepEqual(progress[0], ['running', 0, 15, 0, 0]);
+  assert.deepEqual(progress[2], ['running', 2, 15, 2, 0]);
+  assert.deepEqual(progress[14], ['running', 14, 15, 2, 12]);
   assert.equal(f.writes.length, R.WINDOW_LIMIT);
   assert.deepEqual(f.writes.slice(0, 3).map(m => m.action), ['follow', 'follow', 'unfollow']);
   assert.ok(!f.writes.some(m => ['18', '19'].includes(m.id)));
@@ -295,7 +337,7 @@ test('挂机遵守扫描冷却、先回关后取关、每轮上限、跨轮保�
   assert.equal(f.job.reason, 'idle');
   assert.equal(f.job.last.follow, 2);
   assert.equal(f.job.last.unfollow, 13);
-  assert.ok(f.job.waitUntil - f.now >= 1800000 && f.job.waitUntil - f.now <= 3600000);
+  assert.ok(f.job.waitUntil - f.now >= 1800000 && f.job.waitUntil - f.now <= 2700000);
   await f.alarm();
   assert.equal(f.scans.length, 2);
   assert.ok((await f.command('cancel')).ok);
@@ -435,4 +477,326 @@ test('手动批量回关和取关间隔 4 到 6 秒，挂机保留原节奏，�
     assert.deepEqual(f.checks.map(m => m.id), f.writes.map(m => m.id));
     assert.equal(f.writes.at(-1).at - f.writes[0].at, operation === 'idle' ? 91000 : 70000);
   }
+});
+
+test('挂机等待翻页重试时不写关注，失败总结保留真实原因和进度', async () => {
+  const f = fixture();
+  await f.start(idle);
+  Object.assign(f.data[scan], { op: 'Followers', got: 1200, total: 3027, runId: 'saved', phase: 'waiting', retryAt: f.now + 60000 });
+  await f.alarm();
+  assert.equal(f.job.phase, 'scanning');
+  await f.complete('foreground');
+  assert.equal(f.job.phase, 'error');
+  const { phase, got, total, op } = f.job.scanFailure;
+  assert.deepEqual([phase, got, total, op], ['foreground', 1200, 3027, 'Followers']);
+  assert.equal(f.writes.length, 0);
+});
+
+test('挂机人数不符只跳过当轮，连续不符仍按时全扫，核对成功后恢复操作', async () => {
+  const f = fixture();
+  const before = structuredClone(f.data.state_42);
+  await f.start(idle);
+  for (const [i, got] of [3034, 3032, 3034].entries()) {
+    f.random = [0, 0.5, 1 - Number.EPSILON][i];
+    Object.assign(f.data[scan], { op: 'Followers', got, total: 3033 });
+    await f.complete('incomplete');
+    assert.equal(f.job.phase, 'waiting');
+    assert.equal(f.job.reason, 'idle');
+    assert.equal(f.job.last.mismatch, i + 1);
+    assert.equal(f.job.sum.missed, i + 1);
+    assert.equal(f.job.sum.rounds + f.job.sum.full + f.writes.length, 0);
+    assert.equal(f.data[scan], undefined);
+    assert.deepEqual(f.data.state_42, before);
+    assert.equal(f.power.at(-1), 'system');
+    assert.equal(f.job.waitUntil - f.now, [30, 37.5, 45][i] * 60000);
+    await f.alarm(f.job.waitUntil - 1);
+    assert.equal(f.scans.length, i + 1);
+    await f.alarm();
+    assert.equal(f.scans.length, i + 2);
+    assert.equal(f.scans.at(-1).quick, false);
+  }
+  await f.complete();
+  while (f.timers.size) await f.next();
+  assert.ok(f.writes.length > 0);
+  assert.equal(f.job.sum.full, 1);
+  assert.equal(f.job.last.mismatch, undefined);
+  assert.equal(f.job.sum.missed, 3);
+});
+
+const fan = id => ({ id: String(id), handle: 'u' + id, blue: true, followsMe: true, iFollow: false });
+const out = id => ({ ...fan(id), followsMe: false, iFollow: true });
+async function partial(f, fans, others, options = {}) {
+  Object.assign(f.data[scan], {
+    partial: true, mismatch: true, followingOK: true, headIds: fans.map(u => u.id), pool: { fans, out: others }, ...options,
+  });
+  await f.complete();
+  while (f.timers.size) await f.next();
+}
+
+test('挂机粉丝数不符仅执行本轮逐人核验的操作，保留历史快照及未核实关系', async () => {
+  const f = fixture();
+  const s = f.data.state_42;
+  s.lost['9'] = { at: f.now - 100, confirmed: false };
+  s.events.push({ id: '8', at: f.now - 50, type: 'unfollow' });
+  const before = structuredClone(s);
+  await f.start(idle);
+  assert.equal(f.scans[0].incremental, false);
+  await partial(f, [fan(6), { ...fan(7), requested: true }, fan(8), { ...fan(10), blue: false },
+    { ...fan(11), notice: 'fake_account' }, fan(42)], [out(3), fan(12), { ...out(13), followsMe: undefined }]);
+  assert.deepEqual(f.checks.map(m => [m.id, m.expected.iFollow, m.expected.followsMe, m.idle]),
+    [['6', false, true, true], ['3', true, false, true]]);
+  assert.deepEqual(f.writes.map(m => [m.id, m.action]), [['6', 'follow'], ['3', 'unfollow']]);
+  assert.equal(f.job.last.limited, true);
+  assert.equal(f.job.last.partial, true);
+  assert.equal(f.job.sum.limited, 1);
+  assert.equal(f.job.sum.full, 1);
+  assert.equal(f.job.sum.rounds, 1);
+  assert.deepEqual(f.job.sum.follow, ['@u6']);
+  assert.deepEqual(f.job.sum.unfollow, ['@u3']);
+  assert.equal(f.job.reason, 'idle');
+  assert.equal(f.job.candidates, undefined);
+  assert.equal(f.data[scan].pool, undefined);
+  const after = f.data.state_42;
+  for (const k of ['followerIds', 'followersAt', 'followersDone', 'counts', 'lost', 'history', 'retention']) {
+    assert.deepEqual(after[k], before[k], k);
+  }
+  assert.deepEqual(after.known, { ...before.known, 6: true });
+  assert.equal(after.users['6'].iFollow, true);
+  assert.equal(after.users['6'].followsMe, true);
+  assert.equal(after.users['7'], undefined);
+  assert.deepEqual(after.events.map(e => e.type), ['unfollow', 'follow', 'unfollow']);
+});
+
+test('挂机正在关注人数未核准仍能回关，不能生成取关；首次部分扫描也可保存核实的关注申请', async () => {
+  const f = fixture();
+  delete f.data.state_42;
+  await f.start(idle);
+  await partial(f, [{ ...fan(8), locked: true }], [out(3)], { followingOK: false });
+  assert.deepEqual(f.writes.map(m => m.id), ['8']);
+  assert.equal(f.job.followingOK, false);
+  assert.equal(f.job.last.followingOK, false);
+  assert.equal(f.data.state_42.users['8'].requested, true);
+  assert.equal(f.data.state_42.users['8'].iFollow, false);
+  assert.deepEqual(f.data.state_42.followingIds, []);
+  assert.equal(f.data.state_42.based, false);
+  assert.deepEqual(f.data.state_42.followerIds, []);
+});
+
+test('挂机部分候选继续保护常来往、受保护、天数不够、起点未知和实时已变化的人', async () => {
+  const f = fixture();
+  for (const id of ['4', '5', '6', '7', '8', '9']) f.add(id, false);
+  const s = f.data.state_42;
+  for (const id of ['3', '4', '5', '6', '7', '8', '10']) s.met[id] = f.now - 7 * 864e5;
+  s.keep['4'] = true;
+  f.active = ['5'];
+  s.events.push({ type: 'follow', id: '6', at: f.now - 864e5 });
+  f.check = msg => {
+    if (msg.id === '7') f.data.state_42.keep['7'] = true;
+    if (msg.id === '8') f.active.push('8');
+    if (msg.id === '3') return { ok: false, skipped: true };
+    return { ok: true };
+  };
+  await f.start({ ...idle, days: 3 });
+  await partial(f, [], ['3', '4', '5', '6', '7', '8', '9', '10'].map(out));
+  assert.deepEqual(f.checks.map(m => m.id), ['8', '7', '3']);
+  assert.ok(f.checks[2].at - f.checks[0].at >= 10000);
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.data.actions_42, undefined);
+  assert.equal(f.job.reason, 'idle');
+  assert.deepEqual(f.job.skipped, ['8', '7', '3']);
+});
+
+test('挂机人数不符后保留本轮候选余量，增量优先新粉，到三小时重新全扫；回落按实际模式计数', async () => {
+  const f = fixture();
+  f.random = 0;
+  await f.start(idle);
+  const first = Array.from({ length: 18 }, (_, i) => fan(100 + i));
+  await partial(f, first, []);
+  const at = f.job.fullAt;
+  assert.equal(f.writes.length, 15);
+  assert.equal(f.job.last.blueLeft, 3);
+  assert.deepEqual(f.job.headIds, first.map(u => u.id));
+  await f.alarm();
+  assert.equal(f.scans.at(-1).incremental, true);
+  await partial(f, [fan(200)], [], { mismatch: false, headIds: ['200', '117', '115', '116'], observedCount: 2 });
+  assert.deepEqual(f.writes.slice(15).map(m => m.id), ['200', '115', '116']);
+  assert.equal(f.job.sum.quick, 1);
+  assert.equal(f.job.sum.full, 1);
+  assert.equal(f.job.sum.limited, 1);
+  assert.equal(f.job.fullAt, at);
+  assert.equal(f.job.last.limited, false);
+  assert.equal(f.job.last.partial, true);
+  await f.alarm(at + 3 * 3600e3);
+  assert.equal(f.scans.at(-1).incremental, false);
+  await partial(f, [fan(201)], []);
+  assert.equal(f.job.sum.full, 2);
+  assert.ok(f.job.fullAt > at);
+  await f.alarm();
+  assert.equal(f.scans.at(-1).incremental, true);
+  await partial(f, [fan(202)], [], { incremental: false });
+  assert.equal(f.job.sum.full, 3);
+  assert.equal(f.job.sum.quick, 1);
+  assert.equal(f.job.incremental, false);
+});
+
+test('挂机已核准的完整名册也能将未处理蓝 V 留到增量轮，浏览器重启确认后仍须全扫', async () => {
+  const f = fixture();
+  for (let i = 100; i < 115; i++) f.add(String(i), true);
+  await f.start(idle);
+  f.data[scan].headIds = ['1', '2'];
+  await f.complete();
+  while (f.timers.size) await f.next();
+  assert.equal(f.job.last.blueLeft, 2);
+  await f.alarm();
+  assert.equal(f.scans.at(-1).incremental, true);
+  await partial(f, [fan(200)], [], { mismatch: false });
+  assert.deepEqual(f.writes.slice(15).map(m => m.id), ['200', '113', '114']);
+  await f.reboot();
+  assert.equal(f.job.phase, 'paused');
+  assert.ok((await f.command('resume')).ok);
+  await tick();
+  assert.equal(f.scans.at(-1).incremental, false);
+  assert.equal(f.writes.length, 18);
+});
+
+test('挂机核验限流等到指定时间后从该人重新核验，不占额度、不重复扫描、不重放写入', async () => {
+  const f = fixture();
+  const until = f.now + 60000;
+  f.check = () => ({ ok: false, waitUntil: until });
+  await f.start(idle);
+  await partial(f, [fan(7)], []);
+  assert.equal(f.job.reason, 'rate');
+  assert.equal(f.job.sum.rateCount, 1);
+  assert.equal(f.job.checkingId, undefined);
+  assert.equal(f.job.events.at(-1).until, until);
+  assert.equal(f.job.waitUntil, until);
+  assert.deepEqual(f.job.remaining, ['7']);
+  assert.equal(f.job.candidates['7'].handle, 'u7');
+  assert.equal(f.data[scan].pool, undefined);
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.data.actions_42, undefined);
+  assert.equal(f.tabs.size, 0);
+  await f.alarm(until - 1);
+  assert.equal(f.checks.length, 1);
+  f.check = null;
+  await f.alarm();
+  assert.equal(f.scans.length, 1);
+  assert.deepEqual(f.checks.map(m => m.id), ['7', '7']);
+  assert.deepEqual(f.writes.map(m => m.id), ['7']);
+  assert.equal(f.data.actions_42.length, 1);
+  assert.equal(f.job.sum.rounds, 1);
+  assert.equal(f.job.reason, 'idle');
+  assert.deepEqual(f.job.events.filter(e => e.reason === 'rate').map(e => e.type), ['wait', 'continue']);
+  assert.equal(f.job.sum.rateCount, 1);
+});
+
+test('挂机合并本轮扫描与操作记录，跨轮不重复核算、失败不漏记，停止后关闭总结清除记录', async () => {
+  const f = fixture();
+  await f.start(idle);
+  const first = f.now;
+  const audit = { following: 1, followingTotal: 1, followers: 3043, followersTotal: 3042, followingOK: true,
+    followersOK: false, rateCount: 2, mismatch: true, partial: true, incremental: false, startedAt: first, endedAt: first };
+  const child = { roundNo: 1, runId: 'r1', audit, events: [{ type: 'head', at: first, round: 1 }] };
+  f.check = m => {
+    assert.equal(f.job.checkingId, m.id);
+    assert.equal(f.job.pending == null, true);
+    return m.id === '7' ? { ok: false, skipped: true } : { ok: true };
+  };
+  f.write = m => {
+    assert.equal(f.job.checkingId, undefined);
+    return m.id === '3' ? { ok: false, halt: false } : { ok: true };
+  };
+  await partial(f, [fan(7), fan(8)], [out(3)], child);
+  const { events, sum } = f.job;
+  assert.deepEqual(f.job.audit, audit);
+  assert.deepEqual(events.map(e => e.type), ['start','scan','head','result','plan','action','action','action','round','wait']);
+  assert.ok(events.every((e, i) => e.round === 1 && (!i || e.at >= events[i-1].at)));
+  assert.deepEqual(events.filter(e => e.type === 'action').map(e => [e.handle, e.action, e.result]),
+    [['u7', 'follow', 'skipped'], ['u8', 'follow', 'ok'], ['u3', 'unfollow', 'failed']]);
+  assert.deepEqual(events.at(-2), { type: 'round', at: f.now, round: 1, follow: 1, unfollow: 0, skipped: 1, failed: 1 });
+  assert.equal(f.data[scan].events, undefined);
+  assert.deepEqual([sum.rateCount, sum.skipped, sum.failed], [2, 1, 1]);
+  await f.alarm();
+  assert.equal(f.job.roundNo, 2);
+  assert.equal(f.job.audit, undefined);
+  await partial(f, [], [], { runId: 'r2', roundNo: 2, audit: { incremental: true, rateCount: 1 }, events: [] });
+  assert.deepEqual(f.job.events.filter(e => e.type === 'result').map(e => e.round), [1, 2]);
+  assert.equal(f.job.sum.rateCount, 3);
+  assert.equal(f.job.sum.skipped, 1);
+  await f.command('cancel');
+  assert.equal(f.job.events.at(-1).type, 'end');
+  assert.equal(f.job.events.at(-1).reason, 'cancelled');
+  await f.command('dismiss');
+  assert.equal(f.job, undefined);
+});
+
+test('重启或手动停止时保留当前扫描的限流记录，不能串入其他轮次，也不重复计数', async () => {
+  for (const mode of ['restart', 'cancel', 'old']) {
+    const f = fixture();
+    await f.start(idle);
+    Object.assign(f.data[scan], { phase: 'waiting', runId: 'a', roundNo: mode === 'old' ? 9 : 1,
+      audit: { rateCount: 1, followers: 2500, followersTotal: 3042 },
+      events: [{ at: f.now, type: 'wait', reason: 'scanRate', round: 1 }] });
+    if (mode === 'restart') {
+      await f.reboot();
+      assert.equal(f.job.events.at(-1).type, 'pause');
+      assert.equal(f.job.audit.followers, 2500);
+    }
+    await f.command('cancel');
+    assert.equal(f.job.sum.rateCount, mode === 'old' ? 0 : 1);
+    assert.equal(f.job.events.filter(e => e.type === 'wait').length, mode === 'old' ? 0 : 1);
+    assert.equal(f.job.events.at(-1).type, 'end');
+    assert.equal(f.writes.length, 0);
+  }
+});
+
+test('长时挂机仅保留最近的过程记录，汇总不受影响，下一次启动重新计数', async () => {
+  const f = fixture();
+  await f.start(idle);
+  f.job.events = Array.from({ length: 1024 }, (_, i) => ({ at: f.now - 1024 + i, round: 1, type: 'quality' }));
+  f.job.sum.skipped = 12;
+  f.job.sum.rateCount = 5;
+  await partial(f, [], []);
+  await f.command('cancel');
+  assert.equal(f.job.events.length, 1024);
+  assert.equal(f.job.events.at(-1).type, 'end');
+  assert.equal(f.job.sum.skipped, 12);
+  assert.equal(f.job.sum.rateCount, 5);
+  await f.start(idle);
+  assert.deepEqual(f.job.events.map(e => e.type), ['start', 'scan']);
+  assert.deepEqual([f.job.sum.skipped, f.job.sum.rateCount, f.job.roundNo], [0, 0, 1]);
+});
+
+test('挂机局部扫描缺少候选、核验遇到权限或通信错误时不沿用旧名册执行', async () => {
+  for (const cause of ['missing', 'halt', 'lost']) {
+    const f = fixture();
+    const before = structuredClone(f.data.state_42);
+    await f.start(idle);
+    f.check = () => cause === 'halt' ? { ok: false, halt: true } : { ok: false, lost: true };
+    if (cause === 'missing') { f.data[scan].partial = true; await f.complete(); }
+    else await partial(f, [fan(9)], []);
+    assert.equal(f.job.phase, 'error');
+    assert.equal(f.writes.length, 0);
+    assert.deepEqual(f.data.state_42, before);
+  }
+});
+
+test('部分扫描中核验后主动取关不改旧粉丝基准，下一轮不能因旧资料或对方再次出现而自动回关', async () => {
+  const f = fixture();
+  const s = f.data.state_42;
+  s.known['3'] = true;
+  s.users['3'].followsMe = true;
+  s.followerIds.push('3');
+  const before = structuredClone(s);
+  await f.start(idle);
+  await partial(f, [], [out(3)], { headIds: ['3', '2', '1'] });
+  assert.deepEqual(f.data.state_42.known, before.known);
+  assert.equal(f.data.state_42.users['3'].followsMe, true);
+  assert.deepEqual(f.data.state_42.events.map(e => e.type), ['unfollow']);
+  await f.alarm();
+  assert.equal(f.scans.at(-1).incremental, true);
+  await partial(f, [fan(3)], [], { mismatch: false });
+  assert.deepEqual(f.checks.map(m => m.id), ['3']);
+  assert.deepEqual(f.writes.map(m => m.action), ['unfollow']);
+  assert.equal(f.job.reason, 'idle');
 });

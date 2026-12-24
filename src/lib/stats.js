@@ -42,18 +42,48 @@ export function bouncers(s) {
   return [...by.values()].filter((b) => b.backs && s.users[b.id]).sort((a, b) => b.outs - a.outs || b.at - a.at);
 }
 
-// 互相关注的人，关注我满 100 天或满几年。隔天才打开也别错过，所以看最近 3 天
+// 首次扫描时已有的关注没有事件。互关从后来那一方开始，任一方取关后须等该方重新关注。
+function lastFollowEvents(s) {
+  const pairs = new Map();
+  for (const e of s.events) {
+    const pair = pairs.get(e.id) || {};
+    const side = e.type === 'follow' || e.type === 'unfollow' ? 'mine' : 'theirs';
+    if (!pair[side] || e.at >= pair[side].at) pair[side] = e;
+    pairs.set(e.id, pair);
+  }
+  return pairs;
+}
+
+function mutualStart(pair) {
+  if (!pair || pair.mine?.type === 'unfollow' || pair.theirs?.type === 'out') return null;
+  return Math.max(pair.mine?.at ?? 0, pair.theirs?.at ?? 0);
+}
+
+// 用本地日历日计算，跨夏令时也和提醒一致。当天和之后两天都可以补看。
+const calendarDay = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY;
+function mutualAge(startAt, now) {
+  if (startAt == null) return { days: null, milestone: null };
+  const start = new Date(startAt), today = new Date(now);
+  const day = calendarDay(today);
+  const days = Math.max(0, day - calendarDay(start));
+  if (days >= 100 && days <= 102) return { days, milestone: { days: 100 } };
+  // 元旦补看时，周年日可能在上一年。
+  for (const year of [today.getFullYear(), today.getFullYear() - 1]) {
+    const years = year - start.getFullYear();
+    if (years <= 0) break;
+    const since = day - calendarDay(new Date(year, start.getMonth(), start.getDate()));
+    if (since >= 0 && since <= 2) return { days, milestone: { years } };
+  }
+  return { days, milestone: null };
+}
+
 export function milestones(s, now) {
-  const on = new Map();
-  for (const e of s.events) if (e.type === 'in') on.set(e.id, e.at); else if (e.type === 'out') on.delete(e.id);
-  const plus = (t, years, days) => { const d = new Date(t); return new Date(d.getFullYear() + years, d.getMonth(), d.getDate() + days); };
-  const recent = new Set([0, 1, 2].map((n) => dayOf(plus(now, 0, -n))));
+  const pairs = lastFollowEvents(s);
   const out = [];
   for (const u of lists(s).mutual) {
-    const at = on.get(u.id);
-    if (!at || isRestricted(u)) continue;
-    if (recent.has(dayOf(plus(at, 0, 100)))) out.push({ u, days: 100 });
-    for (let y = 1; plus(at, y, 0) <= now; y++) if (recent.has(dayOf(plus(at, y, 0)))) out.push({ u, years: y });
+    if (isRestricted(u)) continue;
+    const { milestone } = mutualAge(mutualStart(pairs.get(u.id)), now);
+    if (milestone) out.push({ u, ...milestone });
   }
   return out.sort((a, b) => (b.years || 0) - (a.years || 0) || (b.u.followers || 0) - (a.u.followers || 0));
 }
@@ -218,16 +248,14 @@ export function shareSections(s, picks = {}) {
   return SHARE_SECTIONS.filter((k) => avail[k] && picks[k] !== false);
 }
 
-// 互关纪念卡数据：计算相识/互关天数与里程碑标签
+// 互关纪念卡与今日提醒使用同一段关系。仅有初次见面日期时不推算互关时长。
 export function cardInfo(s, id, repliesCount, now) {
   const u = s.users[id];
-  if (!u) return null;
-  const inEv = (s.events || []).findLast((e) => e.id === id && (e.type === 'in' || e.type === 'out'));
-  const startAt = (inEv?.type === 'in' ? inEv.at : null) ?? s.met[id] ?? now;
-  const exact = inEv?.type === 'in';
-  const days = Math.max(1, Math.floor((now - startAt) / DAY) + 1);
-  const ms = milestones(s, now).find((m) => m.u.id === id);
-  return { u, startAt, exact, days, milestone: ms ? { days: ms.days || 0, years: ms.years || 0 } : null, replies: repliesCount || 0 };
+  if (!u || !s.known[id] || !s.followingIds.includes(id)) return null;
+  const startAt = mutualStart(lastFollowEvents(s).get(id));
+  const { days, milestone } = mutualAge(startAt, now);
+  const ms = !isRestricted(u) && milestone;
+  return { u, startAt, exact: startAt != null, days, milestone: ms ? { days: ms.days || 0, years: ms.years || 0 } : null, replies: repliesCount || 0 };
 }
 
 export function report(s) {

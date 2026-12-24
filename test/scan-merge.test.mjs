@@ -1,12 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { alignHead, finishScan } from '../src/lib/scan-merge.js';
+import { alignHead, finishScan, mergeIdleHead, idlePool } from '../src/lib/scan-merge.js';
 import { emptyState, lists } from '../src/lib/relations.js';
 
 const user = (id, extra) => ({ id: String(id), handle: 'u' + id, name: 'User ' + id, followsMe: false, iFollow: false, ...extra });
 const range = (start, count) => Array.from({ length: count }, (_, i) => user(start + i));
 const ids = users => users.map(u => u.id);
 const day = 864e5;
+
+test('挂机补扫只接连续 30 人的重合段，拒绝错位、重复和损坏的名单', () => {
+  const saved = range(1, 260);
+  const head = [user(400), ...range(171, 30)];
+  assert.deepEqual(mergeIdleHead(saved, head, false), head.concat(saved.slice(200)));
+  assert.equal(mergeIdleHead(saved, range(172, 30), false), null);
+  assert.equal(mergeIdleHead(saved, range(1, 29), false), null);
+  assert.equal(mergeIdleHead(saved, [user(203), ...head], false), null);
+  assert.equal(mergeIdleHead(saved, [user(1), user(1)], true), null);
+  assert.equal(mergeIdleHead(saved, [{ id: 7 }], true), null);
+  assert.deepEqual(mergeIdleHead(saved, [user(7)], true), [user(7)]);
+  assert.deepEqual(mergeIdleHead([], [], true), []);
+});
+
+test('部分名单只交出实际见到的蓝 V 和明确未回关的关注对象，互关及申请中的账号除外', () => {
+  const mine = [user(1), user(2, { followsMe: true }), user(3, { followsMe: undefined }), user(4)];
+  const fans = [user(4), user(5, { blue: true }), user(6, { blue: true, requested: true }),
+    user(7, { blue: true, iFollow: true }), user(8)];
+  assert.deepEqual(ids(idlePool(mine, fans, true).fans), ['5']);
+  assert.deepEqual(ids(idlePool(mine, fans, true).out), ['1']);
+  assert.deepEqual(idlePool(mine, fans, false).out, []);
+  assert.equal(idlePool([...mine, user(1)], fans, true), null);
+});
 
 test('相同首页采用新资料，短断点完全被新首页按序覆盖时保留新增账号', () => {
   const old = range(1, 5);

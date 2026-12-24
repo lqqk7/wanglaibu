@@ -1,0 +1,28 @@
+.cleanSettings { display: grid; gap: 7px; width: 100%; min-width: 0; padding-block: 9px; }
+.cleanSettings .cleanModes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  background: var(--band);
+  border-radius: 11px;
+}
+.cleanSettings .cleanModes button {
+  min-height: 34px;
+  padding: 3px;
+  background: transparent;
+  color: var(--body);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 13px;
+  white-space: normal;
+}
+.cleanSettings .cleanModes [aria-pressed=true] { color: var(--in); background: var(--sheet); border-color: var(--edge); }
+.cleanSettings summary { color: var(--in); font-size: 13px; font-weight: 600; }
+.cleanSettings ul { max-height: 36vh; overflow-y: auto; }
+.cleanSettings li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding-block: 4px; }
+.cleanSettings li button { min-height: 32px; font-size: 13px; padding-inline: 9px; }
+#readClean { padding: 12px var(--gutter); border-block-end: 1px solid var(--rule); background: var(--sheet); }
+#chatRecording { background: var(--band); border-radius: 9px; padding: 10px; color: var(--body); font-size: 13px; }
+#chatRecordingGo { min-height: 30px; padding: 0; margin-top: 2px; color: var(--in); border: 0; background: transparent; }
+#pageClean { padding: 0 0 12px; margin-bottom: 12px; border-bottom: 1px solid var(--rule); }

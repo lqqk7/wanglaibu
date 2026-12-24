@@ -3,7 +3,8 @@ import { installBackgroundTasks } from './lib/background-tasks.js';
 import { installBackgroundScan } from './lib/background-scan.js';
 import { installTrail } from './lib/trail.js';
 import { bond } from './lib/social-data.js';
-import { savePosts, prune, getKV, repliesFrom, sentReplies, repliesSince } from './lib/db.js';
+import { savePosts, prune, getKV, repliesFrom, sentReplies, repliesSince, chatRecords } from './lib/db.js';
+import { chatId } from './lib/last-chat.js';
 
 installDiagnostics();
 installBackgroundTasks(installBackgroundScan());
@@ -167,8 +168,28 @@ async function relationshipInfo({ viewer, id }) {
   };
 }
 
+async function chatInfo({ viewer, id, ids }) {
+  const detail = id !== undefined;
+  if (detail && ids !== undefined) return null;
+  const list = detail ? [id] : ids;
+  if (!chatId(viewer) || !Array.isArray(list) || !list.length || list.length > 64 ||
+      !list.every(uid => chatId(uid) && uid !== viewer)) return null;
+  const allowed = async () => {
+    const { consent, showLastChat } = await chrome.storage.local.get(['consent', 'showLastChat']);
+    return consent && showLastChat === true;
+  };
+  if (!await allowed()) return null;
+  const data = await chatRecords(viewer, [...new Set(list)], detail);
+  return await allowed() ? data : null;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || msg?.target === 'offscreen') return;
+  if (msg?.type === 'wlbLastChat') {
+    if (sender.origin !== 'https://x.com' || sender.frameId !== 0) return;
+    chatInfo(msg).then(reply, () => reply({ error: 'failed' }));
+    return true;
+  }
   if (msg?.type === 'wlbImage' || msg?.type === 'wlbRelationship') {
     if (sender.origin !== 'https://x.com') return;
     const response = msg.type === 'wlbImage' ? postcardImage(msg.url) : relationshipInfo(msg);
