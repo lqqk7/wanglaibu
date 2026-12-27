@@ -994,3 +994,45 @@ test('备份与恢复包含页面显示开关与按账号的清爽时间线配�
     10: { mode: 'off', allow: ['carol'] },
   });
 });
+
+test('清爽时间线备份按账号清洗增删的规则，关闭时保留修改，空规则沿用旧格式', () => {
+  const rules = { added: ['来组个队'], removed: ['互关'] };
+  const raw = B.make({
+    state_9: R.emptyState(), state_10: R.emptyState(),
+    'wlbCleanRules:9': { added: [null, '来组个队', '来组个队', { text: '多余字段' }], removed: ['互关', '不存在的规则'], extra: '多余字段' },
+    'wlbCleanAllow:9': ['Bob'], 'wlbClean:9': 'fold',
+    'wlbClean:10': 'off', 'wlbCleanRules:10': { added: [], removed: ['互赞'] },
+    'wlbClean:11': 'mark', 'wlbCleanRules:11': { added: [], removed: [] },
+    'wlbCleanRules:bad': rules, ['wlbCleanRules:' + '1'.repeat(26)]: rules,
+  }, [], [], 123);
+  assert.equal(Object.hasOwn(raw, 'cleanRules'), false);
+  assert.deepEqual(raw.cleans, {
+    9: { mode: 'fold', allow: ['bob'], rules },
+    10: { mode: 'off', allow: [], rules: { added: [], removed: ['互赞'] } },
+    11: { mode: 'mark', allow: [] },
+  });
+  assert.doesNotMatch(JSON.stringify(raw), /多余字段|不存在的规则/);
+  const tampered = structuredClone(raw);
+  tampered.cleans[9].rules.added.push(42, '来组个队');
+  tampered.cleans[11].rules = { added: '字符串', removed: [null, {}] };
+  tampered.cleans[12] = { rules };
+  tampered.cleanRules = { 9: { mode: 'mark', rules }, 13: { mode: 'mark' }, bad: { rules } };
+  assert.deepEqual(B.read(JSON.stringify(tampered)).cleans, raw.cleans);
+});
+
+test('仅有清爽时间线规则的备份可单独恢复，不生成会覆盖名册的空账号', () => {
+  const rules = { added: ['来组个队'], removed: [] };
+  const raw = B.make({
+    'wlbCleanRules:9': rules,
+    'wlbClean:10': 'fold', 'wlbCleanAllow:10': ['ALICE'], 'wlbCleanRules:10': rules,
+  }, [], [], 123);
+  assert.deepEqual(raw.accounts, {});
+  assert.deepEqual(raw.cleanRules, {
+    9: { mode: 'off', allow: [], rules },
+    10: { mode: 'fold', allow: ['alice'], rules },
+  });
+  const restored = B.read(JSON.stringify(raw));
+  assert.deepEqual(restored.accounts, {});
+  assert.deepEqual(restored.cleans, raw.cleanRules);
+  assert.equal(B.read(JSON.stringify({ ...raw, cleanRules: { 9: { mode: 'fold', rules: null } } })), null);
+});

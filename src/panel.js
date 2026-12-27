@@ -1930,7 +1930,7 @@ async function hasPendingWork(keys) {
 $('backup').onclick = async () => {
   if (busy || await hasPendingWork()) return say(T('请先结束当前任务。'), true);
   const data = B.make(await store.get(), await db.allPosts(), await db.allReplies(), Date.now(), await db.allSent(), $('backupReading').checked);
-  if (!Object.keys(data.accounts).length) return say(T('还没有数据可以备份，先扫描一次'), true);
+  if (!Object.keys(data.accounts).length && !data.cleanRules) return say(T('还没有数据可以备份，先扫描一次'), true);
   download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `${T('往来簿')}-${T('备份')}-${R.dayOf(Date.now())}.json`);
   say(T('备份已下载'));
 };
@@ -1942,14 +1942,19 @@ $('file').onchange = async () => {
   say('');
   const d = B.read(await f.text());
   if (!d) return say(T('这不是往来簿的备份文件，或者文件坏了'), true);
-  const who = Object.keys(d.accounts).length;
-  if (!(await confirmBox(T('从备份恢复？'), T('备份时间 {t}，有 {n} 个账号的记录。这些账号现在的名单、来往记录、备注和备份中包含的足迹、阅读设置与灵感夹会被替换，刷到的帖子会合并。', { t: when(d.at), n: who }), T('恢复'))) || busy) return;
+  const who = new Set([...Object.keys(d.accounts), ...Object.keys(d.cleans)]).size;
+  if (!(await confirmBox(T('从备份恢复？'), T('备份时间 {t}，有 {n} 个账号的记录。备份中包含的名单、来往记录、备注、足迹、阅读设置、灵感夹和清爽时间线设置会替换本机对应数据，刷到的帖子会合并。', { t: when(d.at), n: who }), T('恢复'))) || busy) return;
   const jobs = Object.keys(d.accounts).flatMap(id => ['scanJob_' + id, 'taskJob_' + id]);
   if (await hasPendingWork(jobs)) return say(T('请先结束当前任务。'), true);
   const readings = Object.fromEntries(Object.entries(d.readings).map(([id, data]) => ['reading_' + id, data]));
   resetReading();
   const trails = Object.fromEntries(Object.entries(d.trails).map(([id, data]) => ['wlbTrail:' + id, data]));
-  const cleans = Object.fromEntries(Object.entries(d.cleans || {}).flatMap(([id, c]) => [['wlbClean:' + id, c.mode], ['wlbCleanAllow:' + id, c.allow]]));
+  const cleans = {};
+  for (const [id, c] of Object.entries(d.cleans)) {
+    cleans['wlbClean:' + id] = c.mode;
+    cleans['wlbCleanAllow:' + id] = c.allow;
+    if (c.rules) cleans['wlbCleanRules:' + id] = c.rules;
+  }
   await store.set({ ...readings, ...trails, ...cleans, ...d.settings, ...Object.fromEntries(Object.entries(d.accounts).map(([id, s]) => ['state_' + id, s])) });
   await db.restore(d.posts, d.replies, d.sent);
   for (const id of Object.keys(d.accounts)) await clearCheckpoint(id);

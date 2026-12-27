@@ -493,6 +493,28 @@
     return candidates.length === 1 ? candidates[0] : null;
   }
 
+  // 轮询 scrollY 会强制排版，把网页的字体 CSP 告警归到扩展。改用浏览器排版后的根元素位置。
+  function watchListTop(me) {
+    const root = document.documentElement;
+    const observer = new IntersectionObserver(entries => {
+      me.atTop = entries.at(-1).boundingClientRect.top === 0;
+    });
+    // 根元素很长，滚动时交叉比例可能不变。重新观察一次，确认位置前暂停折叠。
+    const moved = () => {
+      me.atTop = null;
+      observer.unobserve(root);
+      observer.observe(root);
+    };
+    // 后台专用页默认从顶部打开，隐藏时可能没有首次绘制通知。
+    me.atTop = document.hidden ? true : null;
+    observer.observe(root);
+    window.addEventListener('scroll', moved, { passive: true });
+    me.unwatch = () => {
+      window.removeEventListener('scroll', moved);
+      observer.disconnect();
+    };
+  }
+
   // 只收起本人名单中已收到的单人行。X 的虚拟列表会补绘剩下的行，自行决定何时请求下一页。
   function foldReadRows(me, list) {
     if (!me.unfold) {
@@ -564,6 +586,7 @@
     const caught = () => { const tail = old ? [...list.keys()].slice(-40) : []; return tail.length === 40 && tail.every((id) => old.has(id)); };
     let nudge = false, manualUntil = 0, lastVersion = m.version;
     let foldAt = 0, passes = 0, partial;
+    if (me.compact) watchListTop(me);
     while (live(me) && !m.error && !m.end && !caught()) {
       if (lastVersion !== m.version) {
         lastVersion = m.version;
@@ -586,12 +609,12 @@
       if (me.compact) {
         // 隐藏页可能不触发布局通知。只轮询已经补绘的行，超时交还前台，不滚动、不激活标签。
         const now = Date.now();
-        if (window.scrollY || now - lastPage >= (document.hidden ? 15000 : 35000)) {
+        if (me.atTop === false || now - lastPage >= (document.hidden ? 15000 : 35000)) {
           if (!document.hidden) return { ok: false, error: 'X 返回的名单不完整' };
           partial = { foreground: true };
           break;
         }
-        if (m.cursor && !m.problem && passes < 4 && now >= foldAt) {
+        if (me.atTop && m.cursor && !m.problem && passes < 4 && now >= foldAt) {
           if (foldReadRows(me, list)) passes++;
           foldAt = now + 900;
         }
@@ -690,6 +713,7 @@
       if (me.path && (me.path !== location.pathname || (me.compact && !ownFollowers()))) return { ok: false, error: '名单页已切换，请重新扫描' };
       return r;
     } finally {
+      me.unwatch?.();
       me.unfold?.();
       job = null;
     }

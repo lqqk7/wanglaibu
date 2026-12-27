@@ -25,6 +25,7 @@ function fixture({ count = 9, hidden = true, fetch, handle } = {}) {
   }
   const initial = { entities: { users: { entities: { 999: { id_str: '999', screen_name: handle, followers_count: count, friends_count: 4 } } } } };
   const document = {
+    documentElement: {},
     cookie: 'twid=u%3D999', hidden, scripts: [{ textContent: 'window.__INITIAL_STATE__=' + JSON.stringify(initial) }],
     head: { append: el => { style = el; assert.match(style.textContent, /height:1px!important/); } },
     createElement: () => ({ remove: () => { style = null; } }),
@@ -33,6 +34,7 @@ function fixture({ count = 9, hidden = true, fetch, handle } = {}) {
       : selector.includes('UserCell') ? rows.map(r => r.cell) : rows.filter(r => r.fold),
   };
   const window = {
+    get scrollY() { throw Error('免滚屏扫描不能同步读取滚动位置'); },
     addEventListener: (type, f) => { events[type] = f; }, removeEventListener: type => { delete events[type]; },
     postMessage: msg => messages.push(msg),
     fetch: async url => url === '/client-web/main.js' ? { text: async () => 'queryId:"QF",operationName:"Following"' } : fetch(url),
@@ -54,16 +56,71 @@ function fixture({ count = 9, hidden = true, fetch, handle } = {}) {
     },
     async run(opts) {
       await send({ type: 'scroll', op: 'Followers', viewerId: '999', checkpoint: true, compact: true, background: true, ...opts });
-      assert.ok(!style && !rows.some(r => r.fold) && !events.pagehide, '退出后还原名单与事件监听');
+      assert.ok(!style && !rows.some(r => r.fold) && !events.pagehide && !events.scroll && !observing, '退出后还原名单与事件监听');
       return messages.findLast(m => m.type === 'done').result;
     },
     folds: () => folded, checkpoints: () => messages.filter(m => m.type === 'checkpoint'),
   };
-  const setTimeout = (f, ms) => { now += ms; assert.ok(now < 1e5); x.tick?.(folded); f(); };
-  vm.runInNewContext(src, { XMLHttpRequest: XHR, window, location, document, URL, AbortController, Date: class extends Date { static now() { return now; } }, setTimeout });
+  let observing, pending;
+  class IntersectionObserver {
+    constructor(callback) { this.callback = callback; }
+    observe(root) { assert.equal(root, document.documentElement); observing = pending = this; }
+    unobserve() { observing = pending = null; }
+    disconnect() { this.unobserve(); }
+  }
+  const setTimeout = (f, ms) => {
+    now += ms;
+    assert.ok(now < 1e5);
+    x.tick?.(folded);
+    // 隐藏文档默认不派发布局通知，显式提供位置时才模拟浏览器绘制。
+    if (pending && x.top != null) {
+      pending.callback([{ boundingClientRect: { top: x.top } }]);
+      pending = null;
+    }
+    f();
+  };
+  vm.runInNewContext(src, { XMLHttpRequest: XHR, IntersectionObserver, window, location, document, URL, AbortController, Date: class extends Date { static now() { return now; } }, setTimeout });
   send({ type: 'allow', agreed: true });
   return x;
 }
+
+test('免滚屏扫描不强制排版，页面滚离顶部时保留断点，前台和后台均不误报完成', async () => {
+  for (const hidden of [false, true]) {
+    const x = fixture({ hidden });
+    x.load(userPage([user(1)], 'c1')); x.row(1);
+    x.top = 0;
+    x.tick = n => {
+      if (!n) return;
+      x.tick = null;
+      x.top = -120;
+      x.events.scroll();
+    };
+    const r = await x.run();
+    assert.equal(x.folds(), 1);
+    assert.ok(x.time() < 3000 && !r.end && !r.terminal);
+    assert.equal(x.checkpoints().at(-1).cursor, 'c1');
+    if (hidden) assert.ok(r.ok && r.foreground && r.users.length === 1);
+    else assert.ok(!r.ok && r.error === 'X 返回的名单不完整');
+  }
+});
+
+test('前台名单已滚离顶部时不折叠，滚动后仍在顶部则继续扫描', async () => {
+  const x = fixture({ hidden: false });
+  x.load(userPage([user(1)], 'c1')); x.row(1);
+  x.top = -80;
+  const r = await x.run();
+  assert.ok(!r.ok && r.error === 'X 返回的名单不完整' && !x.folds() && x.time() < 3000);
+  x.top = 0;
+  x.tick = n => {
+    if (!n) return;
+    x.events.scroll();
+    x.row(2);
+    x.load(userPage([user(2)], 'c2'), 'c1');
+    x.tick = count => { if (count === 2) x.load(userPage([user(3)], '0|3'), 'c2'); };
+  };
+  const next = await x.run();
+  assert.ok(next.ok && next.terminal && next.end && x.folds() === 2);
+});
 
 test('后台收起已读单人行，补绘后再收起；第八页交回断点，明确末页优先', async () => {
   for (const terminal of [false, true]) {

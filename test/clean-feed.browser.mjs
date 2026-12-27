@@ -33,7 +33,7 @@ const feed = [
 const html = `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:white;color:black} article{display:flex;padding:5px}.content{min-width:0;flex:1}</style>
   <a data-testid="AppTabBar_Profile_Link" href="/me">Me</a>
   <div data-testid="primaryColumn">${feed}</div>${article(24, 'Test_B', '互关')}
-  <aside id="one"></aside><aside id="two"></aside>`;
+  <span id="help-caption" hidden>帮助</span><aside id="one"></aside><aside id="pageClean"></aside>`;
 
 test('首页控件、侧栏两处同步、失效恢复及节点复用', async t => {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH });
@@ -44,6 +44,8 @@ test('首页控件、侧栏两处同步、失效恢复及节点复用', async t 
   page.setDefaultTimeout(4000);
   await page.route('**/*', route => {
     if (route.request().url() === 'https://feed.test/home') return route.fulfill({ contentType: 'text/html', body: html });
+    const module = route.request().url().match(/^https:\/\/feed\.test\/(lib\/(?:clean-settings|setting-help|clean-rules|invites)\.js)$/);
+    if (module) return route.fulfill({ contentType: 'text/javascript', body: source(module[1]) });
     requests.push(route.request().url());
     return route.abort();
   });
@@ -71,7 +73,7 @@ test('首页控件、侧栏两处同步、失效恢复及节点复用', async t 
   });
   for (const path of ['lib/invites.js', 'clean-feed.js']) await page.addScriptTag({ content: source(path) });
   for (const path of ['panel.css', 'clean.css']) await page.addStyleTag({ content: source(path) });
-  await page.addScriptTag({ type: 'module', content: source('lib/clean-settings.js') + '\nwindow.renderSettings = renderCleanSettings;' });
+  await page.addScriptTag({ type: 'module', content: "import { renderCleanSettings } from '/lib/clean-settings.js'; window.renderSettings = renderCleanSettings;" });
   await page.waitForFunction(() => typeof window.renderSettings === 'function');
   const render = (viewer, en = false) => page.evaluate(([viewer, en]) =>
     Promise.all([...document.querySelectorAll('aside')].map(box => renderSettings({ box, viewer, en }))), [viewer, en]);
@@ -96,17 +98,64 @@ test('首页控件、侧栏两处同步、失效恢复及节点复用', async t 
   await counts(0, 0);
   await set({ consent: 1 });
   await counts(0, 0);
+  for (const id of ['#one', '#pageClean']) {
+    const help = page.locator(id).getByRole('button', { name: '清爽时间线 帮助' });
+    const tip = page.locator(id + ' > .cleanHeading [role=tooltip]');
+    await help.hover();
+    await tip.waitFor({ state: 'visible' });
+    assert.equal(await help.getAttribute('aria-describedby'), await tip.getAttribute('id'));
+    assert.match(await tip.innerText(), /X 首页.*关闭.*只标记.*互动邀请.*收起.*展开这条.*转帖.*始终显示此人/s);
+    assert.ok(await tip.evaluate(t => {
+      const r = t.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
+    }));
+    await page.mouse.move(1, 1);
+    await tip.waitFor({ state: 'hidden' });
+  }
+  assert.equal(await page.locator('[data-clean-mode=off][aria-pressed=true]').count(), 2);
+  await counts(0, 0);
+  const editor = '#pageClean .cleanRules';
+  const input = page.locator('#cleanRuleInput');
+  await page.locator(editor + ' summary').click();
+  await input.fill('.*');
+  await click(editor, '添加');
+  assert.match(await page.locator(editor + ' [role=status]').innerText(), /请输入/);
+  await input.fill('来组个队');
+  await input.press('Enter');
+  await page.locator(editor).getByRole('button', { name: '删除 来组个队' }).waitFor();
+  await input.fill('来组个队');
+  await click(editor, '添加');
+  assert.match(await page.locator(editor + ' [role=status]').innerText(), /已.*存在/);
+  assert.deepEqual(await page.evaluate(() => state['wlbCleanRules:42']), { added: ['来组个队'], removed: [] });
+  const original = await page.locator('#p4 [data-testid=tweetText]').innerText();
+  const changeText = text => page.locator('#p4 [data-testid=tweetText]').evaluate((el, value) => { el.textContent = value; }, text);
+  await changeText('早安！来组个队');
+  await counts(0, 0);
   await click('#one', '只标记');
+  await counts(4, 0);
+  assert.match(await page.locator('#p4 [data-wlb-clean]').innerText(), /自定义规则/);
+  await click(editor, '删除 来组个队');
   await counts(3, 0);
-  assert.equal(await page.locator('#two [aria-pressed=true]').innerText(), '只标记');
+  await click(editor, '删除 互关');
+  await counts(1, 0);
+  await click(editor, '恢复 互关');
+  await counts(3, 0);
+  await input.fill('#一起跑步');
+  await click(editor, '添加');
+  await changeText('#一起跑步');
+  await counts(4, 0);
+  await changeText(original);
+  await page.locator(editor + ' summary').click();
+  await counts(3, 0);
+  assert.equal(await page.locator('#pageClean [aria-pressed=true]').innerText(), '只标记');
   await click('#p1', '为什么标记');
-  assert.match(await page.locator('#p1 [data-wlb-clean]').innerText(), /仅互关、互赞邀约/);
+  assert.match(await page.locator('#p1 [data-wlb-clean]').innerText(), /匹配了互关、互赞邀约规则。/);
   await click('#p1', '收起这条');
   await counts(3, 1);
   assert.ok(await page.locator('#p1 [data-testid=tweetText]').isHidden());
   await page.keyboard.press('Enter');
   await counts(3, 0);
-  await click('#two', '收起');
+  await click('#pageClean', '收起');
   await counts(3, 3);
   await click('#p1', '展开这条');
   await counts(3, 2);
@@ -142,6 +191,10 @@ test('首页控件、侧栏两处同步、失效恢复及节点复用', async t 
   await set({ lang: 'en' });
   await render('42', true);
   await settle();
+  await page.locator('#pageClean > .cleanHeading .setting-help').click();
+  assert.match(await page.getByRole('tooltip').innerText(), /X Home.*Off.*Mark only.*Collapse.*Always show this author/s);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator(':popover-open').count(), 0);
   assert.ok(await page.locator('#p2').getByRole('button', { name: 'Show post' }).isVisible());
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const before = await page.evaluate(() => mutations);
@@ -162,7 +215,12 @@ test('首页控件、侧栏两处同步、失效恢复及节点复用', async t 
   await set({ wlbViewerId: '43' });
   await render('43', true);
   await counts(0, 0);
-  await click('#two', 'Mark only');
+  await page.locator(editor + ' summary').click();
+  await page.locator(editor + ' .ruleList button').first().waitFor();
+  assert.doesNotMatch(await page.locator(editor).innerText(), /一起跑步/);
+  assert.deepEqual(await page.evaluate(() => state['wlbCleanRules:42']), { added: ['#一起跑步'], removed: [] });
+  await page.locator(editor + ' summary').click();
+  await click('#pageClean', 'Mark only');
   await counts(2, 0);
   assert.deepEqual(await page.evaluate(() => [state['wlbClean:42'], state['wlbClean:43']]), ['fold', 'mark']);
   await click('#one', 'Off');

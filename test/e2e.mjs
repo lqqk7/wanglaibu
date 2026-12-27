@@ -235,6 +235,23 @@ const server = createServer({ key: readFileSync(tmp + '/k'), cert: readFileSync(
     people.get(+id).iFollow = op === 'create.json';
     return json({ id_str: id });
   }
+  if (diagnosticsOnly && u.pathname === '/me_test/followers' && u.search === '?font-test') {
+    // 在 X 首次排版前启动免滚屏扫描，随后实际滚动，检查偏移保护仍然生效。
+    return res.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "font-src 'self'" }).end(`<!doctype html>
+      <style>@font-face{font-family:Probe;src:url(data:font/woff2;base64,AAE0)}body{font-family:Probe;height:3000px}</style>
+      <body><a data-testid="AppTabBar_Profile_Link" href="/me_test">Test</a><script>
+        addEventListener('securitypolicyviolation', e => {
+          if (e.effectiveDirective === 'font-src') window.blockedFont = e.blockedURI;
+        });
+        addEventListener('message', ({data}) => {
+          if (data?.from === 'wanglaibu-page' && data.reqId === 'fold' && data.type === 'done') window.foldResult = data.result;
+        });
+        for (const type of ['allow', 'scroll']) dispatchEvent(new MessageEvent('message', {source:window,
+          data:{from:'wanglaibu-content', type, agreed:true, reqId:'fold', op:'Followers', viewerId:'${ME}',
+            handle:'me_test', compact:true, checkpoint:true, background:true}}));
+        window.afterScanStart = document.fonts.status;
+      </script>`);
+  }
   if (u.pathname === '/settings/notifications/filters') {
     // 首次排版前调用真实 hello。若握手强制排版，网页被 CSP 拦截的字体会立刻进入 loading。
     if (diagnosticsOnly && u.search === '?font-test') {
@@ -542,6 +559,16 @@ suite: try {
       assert.deepEqual(await x.run('[probe.loaded, probe.layout, afterHello]'), [false, 'wide', 'loaded']);
       assert.deepEqual(errors, []);
       step('页面字体受 CSP 限制时，账号诊断仍能识别布局，且不提前加载字体');
+      await x.run("location.href='/me_test/followers?font-test#wlb-00000000-0000-0000-0000-000000000001'");
+      await x.until('!!window.afterScanStart', '粉丝页首次绘制前的扫描', 5000);
+      assert.equal(await x.run('afterScanStart'), 'loaded', '启动扫描不能强制排版');
+      await x.until("window.blockedFont === 'data'", '页面自行绘制时仍按 CSP 拦截内嵌字体', 5000);
+      assert.equal(await x.run('!!window.foldResult'), false);
+      await x.run('window.scrollTo(0, 120)');
+      await x.until('!!window.foldResult', '粉丝页滚离顶部后停止折叠', 3000);
+      assert.deepEqual(await x.run('foldResult'), { ok: false, error: 'X 返回的名单不完整' });
+      assert.deepEqual(errors, []);
+      step('免滚屏扫描不提前加载受限字体，实际滚动后仍拒绝把不完整名单当作完成');
       break suite;
     }
     if (identityOnly === 'active') {

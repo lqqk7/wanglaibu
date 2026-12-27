@@ -3,7 +3,7 @@
   "default_locale": "en",
   "name": "__MSG_name__",
   "short_name": "__MSG_shortName__",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "__MSG_description__",
   "minimum_chrome_version": "123",
   "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; worker-src 'self'" },

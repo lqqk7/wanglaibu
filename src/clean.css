@@ -1,4 +1,7 @@
 .cleanSettings { display: grid; gap: 7px; width: 100%; min-width: 0; padding-block: 9px; }
+.cleanHeading { display: flex; align-items: center; }
+.cleanHeading .setting-tip strong { color: var(--in); }
+.cleanSettings > .dim:empty { display: none; }
 .cleanSettings .cleanModes {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -26,3 +29,19 @@
 #chatRecording { background: var(--band); border-radius: 9px; padding: 10px; color: var(--body); font-size: 13px; }
 #chatRecordingGo { min-height: 30px; padding: 0; margin-top: 2px; color: var(--in); border: 0; background: transparent; }
 #pageClean { padding: 0 0 12px; margin-bottom: 12px; border-bottom: 1px solid var(--rule); }
+.cleanRules { min-width: 0; }
+.cleanRules .cleanHeading { margin-top: 6px; font-size: 13px; }
+.cleanRules form { display: flex; gap: 6px; }
+.cleanRules input {
+  flex: 1; min-width: 0; padding: 6px 8px; font: inherit; font-size: 13px;
+  border: 1px solid var(--edge); border-radius: 8px; color: var(--ink); background: var(--bg);
+}
+.cleanRules button { font-size: 13px; min-height: 34px; padding-inline: 9px; }
+.cleanRules form button { color: var(--in); background: var(--tint); }
+.cleanRules .dim:not(:empty) { margin-top: 5px; }
+.ruleList { max-height: 38vh; overflow: auto; overscroll-behavior: contain; margin-top: 5px; padding: 2px; }
+.ruleList strong { display: block; font-size: 12px; margin: 7px 0 4px; color: var(--dim); }
+.ruleList button {
+  font-weight: 500; max-width: 100%; white-space: normal; overflow-wrap: anywhere; min-height: 30px;
+  margin: 0 4px 4px 0; padding: 3px 8px; border-radius: 8px; background: var(--band);
+}

@@ -26,7 +26,7 @@
 
 **脱敏诊断日志。** 同意数据说明后，扩展在本机记录诊断事件，用于排查问题。只记录预先定义的诊断字段，包括事件时间、扩展版本、浏览器主版本、系统类别、界面语言、页面布局宽窄、账号识别步骤和资料解析的结果、用户名识别来源、识别失败时所在的任务页面类别和重试情况、扫描阶段和进度、人数核对结果及差额、质量过滤状态、限流等待、重试和续扫状态、批量操作与挂机状态、操作类别、HTTP 状态和标准错误码。日志不记录用户名、昵称、账号 ID、名单、备注、分组、私信、帖子正文、网址、Cookie、令牌、请求头、原始请求内容、原始接口返回或分页游标。
 
-**清爽时间线**。默认关闭。开启后，在本机判断 X 首页已显示的短邀约，按账号保存模式和你选择始终显示的作者用户名。单条帖子的展开状态只在当前页面使用。可撤销或移除作者例外。收起期间不累计足迹停留时间。「在火」的帖子记录由独立开关控制。
+**清爽时间线**。默认关闭。开启后，在本机判断 X 首页已显示的短邀约，包括转帖的原文。按账号保存模式、你添加的短语和标签、删除的内置规则和选择始终显示的作者用户名。导出备份时会包含这些设置。单条帖子的展开状态只在当前页面使用。可撤销或移除作者例外。收起期间不累计足迹停留时间。「在火」的帖子记录由独立开关控制。
 
 **上次聊过什么**。默认关闭。在 X 首页或帖子页按当前账号和作者编号检查已有的公开回复记录。点击入口后，从本机沿直接回复关系查看最多三条原文摘录、时间及原帖链接。没有可核实的上文时不补写。发布满 30 天的正文不再用于回看。关闭入口不会删除原有往来记录。此功能不会开启帖子记录、读取私信或向 X 补查对话。入口和展开的文字可能出现在截屏或屏幕共享中。
 
@@ -131,7 +131,7 @@ Last updated December 24, 2026
 
 **Redacted diagnostic logs.** Once you accept the data notice, the extension records diagnostic events locally to help troubleshoot problems. It records only predefined fields, such as event times, extension version, browser major version, operating system category, interface language, narrow or wide layout, account detection and profile parsing results, the source used to identify the username, the type of task page where detection failed, retry details for account detection, scan stages and progress, count check results and differences, Quality Filter status, rate-limit waits, retry and resume status, batch and Sleep mode status, action categories, HTTP status codes, and standard error codes. The log excludes handles, display names, account IDs, follower and following lists, notes, groups, direct messages, post text, URLs, cookies, tokens, request headers, raw request contents, raw API responses, and pagination cursors.
 
-**Clean timeline.** Off by default. The extension recognizes short invitations already shown on X Home locally. It saves the selected mode and allowed author handles per account. You can undo or remove an exception. Individual expansion choices last only on the current page. Time spent on collapsed posts does not count toward History. Hot recording is controlled separately.
+**Clean timeline.** Off by default. The extension checks short invitations shown on X Home locally, including the original text of reposts. It stores the mode, added phrases and hashtags, removed defaults and allowed author handles per account. These settings are included in exported backups. You can undo or remove an exception. Individual expansion choices last only on the current page. Time spent on collapsed posts does not count toward History. Hot recording is controlled separately.
 
 **Last conversation.** Off by default. On Home or post pages, the extension checks existing public reply records for the current account and author ID. Clicking the entry shows up to three locally recorded excerpts, times and original links along a verified direct reply chain. Missing context is never generated. Text is unavailable here 30 days after publication. Disabling the entry leaves existing logs intact. This feature does not enable recording, read direct messages or request conversation history from X. Entries and open conversations may appear in screenshots or screen shares.
 

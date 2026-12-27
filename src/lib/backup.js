@@ -3,6 +3,7 @@ import { SCAN_COOL_DEFAULT, cleanCap, cleanCool, cleanTags, cleanTagNames, empty
 import { cleanRetention } from './social-data.js';
 import { normalizeReading } from './reading.js';
 import { cleanTrail } from './trail.js';
+import './invites.js';
 const ID = /^\d{1,25}$/;
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -78,43 +79,40 @@ function cleanClean(v) {
   const c = obj(v);
   const mode = cleanMode(c.mode);
   const allow = cleanAllow(c.allow);
+  const rules = globalThis.wlbInvites.clean(c.rules);
+  if (rules.added.length || rules.removed.length) return { mode, allow, rules };
   return mode === 'off' && !allow.length ? null : { mode, allow };
 }
 
 export function make(saved, posts, replies, at, sent = [], includeReading = false) {
   const accounts = Object.fromEntries(Object.entries(saved).filter(([k]) => /^state_\d+$/.test(k)).map(([k, v]) => [k.slice(6), v]));
-  const trails = {}, readings = {}, cleans = {};
+  const trails = {}, readings = {}, cleans = {}, cleanRules = {};
+  const cleanIds = new Set();
   for (const [key, value] of Object.entries(saved)) {
     if (includeReading && /^reading_\d{1,25}$/.test(key)) {
       const id = key.slice('reading_'.length);
       readings[id] = normalizeReading(value);
       accounts[id] ??= emptyState();
     }
-    if (/^wlbClean:\d{1,25}$/.test(key)) {
-      const id = key.slice('wlbClean:'.length);
-      const mode = cleanMode(value);
-      if (mode !== 'off') {
-        cleans[id] = { mode, allow: cleans[id]?.allow || [] };
-        accounts[id] ??= emptyState();
-      }
-      continue;
-    }
-    if (/^wlbCleanAllow:\d{1,25}$/.test(key)) {
-      const id = key.slice('wlbCleanAllow:'.length);
-      const allow = cleanAllow(value);
-      if (allow.length) {
-        cleans[id] = { mode: cleans[id]?.mode || 'off', allow };
-        accounts[id] ??= emptyState();
-      }
-      continue;
-    }
+    const cleanKey = /^wlbClean(?:Allow|Rules)?:(\d{1,25})$/.exec(key);
+    if (cleanKey) cleanIds.add(cleanKey[1]);
     if (!/^wlbTrail:\d{1,25}$/.test(key)) continue;
     const id = key.slice('wlbTrail:'.length);
     trails[id] = cleanTrail(value);
     accounts[id] ??= emptyState();
   }
+  for (const id of cleanIds) {
+    const c = cleanClean({ mode: saved['wlbClean:' + id], allow: saved['wlbCleanAllow:' + id], rules: saved['wlbCleanRules:' + id] });
+    if (!c) continue;
+    // 只改过规则、没有名册的账号单独保存，避免恢复时用空名册覆盖本机记录。
+    if (c.rules && !accounts[id]) cleanRules[id] = c;
+    else {
+      cleans[id] = c;
+      accounts[id] ??= emptyState();
+    }
+  }
   const { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs, showDays, showReplies, showLastChat, showTags, profileBond } = saved;
-  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs, showDays, showReplies, showLastChat, showTags, profileBond }, accounts, posts, replies, sent, trails, readings, cleans };
+  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs, showDays, showReplies, showLastChat, showTags, profileBond }, accounts, posts, replies, sent, trails, readings, cleans, ...(Object.keys(cleanRules).length ? { cleanRules } : {}) };
 }
 
 // 不是往来簿的备份，返回 null
@@ -123,7 +121,12 @@ export function read(text) {
   try { d = obj(JSON.parse(text)); } catch { return null; }
   if (d.app !== 'wanglaibu' || d.version !== 1) return null;
   const accounts = map(d.accounts, cleanState);
-  if (!Object.keys(accounts).length) return null;
+  const cleans = map(d.cleans, (value, id) => accounts[id] && cleanClean(value));
+  Object.assign(cleans, map(d.cleanRules, (value, id) => {
+    const c = !accounts[id] && cleanClean(value);
+    return c?.rules && c;
+  }));
+  if (!Object.keys(accounts).length && !Object.keys(cleans).length) return null;
   const set = obj(d.settings);
   const settings = {};
   if (set.caps) settings.caps = { follow: cleanCap(obj(set.caps).follow), unfollow: cleanCap(obj(set.caps).unfollow) };
@@ -143,7 +146,6 @@ export function read(text) {
   if (typeof set.profileBond === 'boolean') settings.profileBond = set.profileBond;
   const readings = map(d.readings, (value, id) => accounts[id] && normalizeReading(value));
   const trails = map(d.trails, (value, id) => accounts[id] && cleanTrail(value));
-  const cleans = map(d.cleans, (value, id) => accounts[id] && cleanClean(value));
   const sent = arr(d.sent).map(cleanReply).filter(Boolean).map((r) => ({ ...r, direction: 'out' }));
   return { readings, trails, cleans, sent, at: num(d.at) || 0, accounts, settings, posts: arr(d.posts).map(cleanPost).filter(Boolean), replies: arr(d.replies).map(cleanReply).filter(Boolean) };
 }

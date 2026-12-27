@@ -75,6 +75,8 @@ Collapse follow-for-follow invitations on Home, revisit a public exchange or fin
 | Remember the last exchange with someone | Settings → X pages → Last conversation | On Home or a post page, choose Last exchange or Last reply under the author. See up to three locally recorded posts connected by direct replies, in order, with original links. One-way replies are labeled separately. No entry appears without a record. |
 | Find a post without the exact words | Discover → History → By memory | Try a few words in any order or include an exact @handle. Filter by date, type, Saved or Later. Click Find or press Enter. Literal matches come first. Partial matches and similar topics appear under Possibly related. |
 
+**Local development version 0.3.5** also checks reposts on Home using the original text and author. Go to Settings → X pages → Clean timeline → Customize rules to add a whole phrase or hashtag. Select × to remove a rule or ＋ to restore a default. Rules are saved per account and included in backups. Greetings or built-in hashtags alone do not trigger filtering. For example, “Join my team” matches “Join my team!” but leaves “Do not join my team” visible.
+
 All three features are free. Clean timeline works without recording. Collapsed posts accrue no History viewing time until expanded. Hot records loaded posts separately. Enable recording in Discover → Hot to collect new public exchanges. Only locally recorded replies are available. After 30 days from publication, or when the text is missing, only available times and links remain. The extension does not fetch conversation history or read direct messages.
 
 By memory searches only this account’s recorded History, including Saved and Later. It cannot recover posts you never recorded.
