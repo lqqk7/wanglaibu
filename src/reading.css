@@ -11,7 +11,24 @@
 .reading .pair > input, .reading .pair > select { flex: 1 1 112px; min-width: 0; border: 1px solid var(--rule); border-radius: 9px; height: 38px; padding: 0 9px; }
 .reading .pair button { padding: 0 10px; }
 #readTopic, #ideaSearch { flex-grow: 2; }
-#ideaFilter { flex: 0 1 104px; }
+#ideaFilter { flex: 0 1 110px; }
+#ideaFolderFilter { text-overflow: ellipsis; }
+#ideaList .line { flex-wrap: wrap; align-items: center; gap: 6px; }
+#ideaList .line small { margin: 0 0 0 auto; }
+.ideaTopic { color: var(--in); font-size: 13px; font-weight: 600; }
+.ideaExcerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 9px 0;
+  padding-left: 9px;
+  border-left: 2px solid var(--rule);
+  color: var(--body);
+  line-height: 1.6;
+}
+.reading .hot .readLinks { align-items: center; gap: 4px 12px; }
+.reading .hot button.ideaCopyNotes { color: var(--in); border: none; font-weight: 500; padding: 0; min-height: 30px; margin-left: auto; }
 .reading summary { color: var(--in); font-weight: 600; }
 .reading details[open] summary { margin-bottom: 8px; }
 #readConsent, #readSources { background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; padding: 14px; }
@@ -80,7 +97,7 @@
 .reading .readActions { margin-top: 13px; }
 .reading .readActions .btns { gap: 7px; }
 .reading .readActions button { flex: 1; min-width: 0; padding-inline: 4px; border-color: var(--rule); font-weight: 600; }
-.reading .readActions :is(.readReply, .ideaEdit) { background: var(--accent-surface); color: var(--in); border-color: transparent; }
+.reading .readActions :is(.readReply, .ideaEdit, .ideaCollect) { background: var(--accent-surface); color: var(--in); border-color: transparent; }
 .reading .readActions .readOptions { flex: none; color: var(--dim); border-color: transparent; }
 .reading .readActions .readExtra { padding-top: 9px; margin-top: 9px; border-top: 1px solid var(--rule); }
 .reading .readExtra button { font-weight: 500; }
@@ -101,7 +118,7 @@ dialog.reading[open] {
 dialog.reading :is(header, footer) { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 dialog.reading h2 { color: var(--ink); font-size: 20px; }
 dialog.reading label { font-weight: 600; }
-dialog.reading textarea, #ideaLink { width: 100%; min-width: 0; padding: 9px 10px; border-radius: 9px; border-color: var(--edge); resize: vertical; }
+dialog.reading textarea, #ideaLink, #ideaFolder, #ideaOther { width: 100%; min-width: 0; padding: 9px 10px; border-radius: 9px; border-color: var(--edge); resize: vertical; }
 dialog.reading textarea:focus { outline: 2px solid var(--in); outline-offset: -1px; }
 #ideaForm { display: flex; flex-direction: column; gap: 8px; }
 #ideaForm .check { padding: 0; }
@@ -113,6 +130,39 @@ dialog.reading textarea:focus { outline: 2px solid var(--in); outline-offset: -1
 #ideaSource .readRef { margin: 0 0 8px; }
 #ideaError { color: var(--out); }
 #ideaError:empty, #ideaAngles:empty { display: none; }
+
+#ideaCompare[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#ideaCompareHeading:focus { outline: none; }
+#ideaCompare button { min-height: 35px; padding: 5px 9px; font-size: 13px; white-space: normal; }
+#ideaCompare .btns button { flex: 1 1 auto; }
+.ideaPair { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.ideaSide { padding: 10px 12px; border-radius: 10px; background: var(--bg); }
+.ideaBy { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 13px; }
+.ideaBy b { padding: 1px 6px; border-radius: 5px; background: var(--in); color: var(--on); }
+.ideaSide + .ideaSide .ideaBy b { background: var(--name); }
+.ideaBy a { margin-left: auto; }
+.ideaSide h3 { margin: 8px 0 0; font-size: 15px; color: var(--ink); }
+.ideaSide .readNotes, .ideaQuote { max-height: 19vh; overflow: auto; white-space: pre-wrap; margin: 7px 0 0; line-height: 1.6; }
+.ideaSide .readNotes { padding-top: 6px; border-top: 1px solid var(--rule); }
+.ideaSide .readNotes b { display: block; font-size: 12px; color: var(--dim); }
+.ideaProgress { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ideaProgress button { flex: none; }
+.ideaProgress:not(:has(button:not([hidden]))):has(p:empty), #ideaCandidates:empty { display: none; }
+#ideaCandidates { display: grid; gap: 8px; }
+#ideaCandidates .ideaCandidate {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 8px;
+  width: 100%;
+  text-align: left;
+  font-weight: 400;
+  border-color: var(--rule);
+  padding: 9px 11px;
+}
+.ideaCandidate :is(small, span, strong) { grid-column: 1; }
+.ideaCandidate :is(small, strong) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ideaCandidate span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--body); }
+.ideaCandidate b { grid-column: 2; grid-row: 1 / span 3; color: var(--in); }
 
 #commentEditor[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 #commentEditor button { font-size: 13px; min-height: 34px; padding: 5px 10px; }

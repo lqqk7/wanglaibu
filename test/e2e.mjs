@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { user, userPage, post, feed } from './fixtures.mjs';
 
@@ -92,7 +93,7 @@ if (commentsOnly === 'models') {
   for (const [name, model] of Object.entries(MODELS)) {
     if (name !== 'bge') continue;
     for (const file of Object.keys(model.files)) {
-      const path = new URL('models/' + name + '/' + file, evalData);
+      const path = process.env.MODEL_CACHE ? resolve(process.env.MODEL_CACHE, name, file) : new URL('models/' + name + '/' + file, evalData);
       assert.ok(existsSync(path), '缺少本机模型文件 ' + file);
       modelFiles.set('/' + model.repo + '/resolve/' + model.revision + '/' + file, path);
     }
@@ -1631,6 +1632,13 @@ suite: try {
     await click('#trailFind');
     await p.until("trailCancel.hidden", '指定账号的检索');
     assert.match(await p.run(firstHit), /\/lin\/status\/8888$/);
+    assert.equal(await p.run("document.querySelector('.trailReason').dataset.match"), 'all');
+    assert.match(await text('#trailList'), /全部线索命中 · 水碗、小猫/);
+    assert.doesNotMatch(await text('#trailList'), /可能相关/);
+    await sel('trailSearch', '@lin 猫 鱼缸');
+    await click('#trailFind');
+    await p.until("trailCancel.hidden", '单字和部分线索');
+    assert.match(await p.run(firstHit), /\/lin\/status\/8888$/);
     assert.match(await text('#trailList'), /可能相关/);
     await sel('trailKind','video');
     await click('#trailFind');
@@ -1755,6 +1763,22 @@ suite: try {
       await p.until("trailCancel.hidden && document.querySelector('.trailMessage').textContent.includes('比对 1 条')", '选装后按需加载');
       await status('bge','ready');
       step('从足迹主动选装 BGE，仅下载指定的三个文件，回到足迹点查找才加载');
+      await p.run(`chrome.storage.local.set({'wlbTrail:999':{items:[
+        {id:'501',handle:'home',text:'宠物把水泼到了地板上'},
+        {id:'502',handle:'lin',text:'小猫把水碗打翻了，洒得满地都是，又跑去舔爪子。'},
+        {id:'503',handle:'indie',text:'给小店做订阅定价时，按月付费的用户多了一些。'}
+      ].map(p=>({...p,seenAt:Date.now(),saved:true}))}})`);
+      await click('[data-target=ideas]');
+      await p.until("document.querySelector('#ideaList [data-id=\"501\"] .ideaSimilar')", '灵感夹读取收藏');
+      await click('#ideaList [data-id="501"] .ideaSimilar');
+      await p.until("document.querySelector('#ideaCandidates .ideaCandidate')?.textContent.includes('语义相近')", '本机 BGE 找相似收藏', 30000);
+      assert.match(await text('#ideaCandidates .ideaCandidate'), /水碗/);
+      await click('#ideaCandidates .ideaCandidate');
+      await p.until("document.querySelectorAll('#ideaCompare .ideaSide').length===2", '对照两条原文');
+      assert.match(await text('#ideaCompare .ideaPair'), /地板上.*小猫把水碗/);
+      assert.equal(modelRequests.length, downloads + modelFiles.size);
+      await p.run("document.querySelector('#ideaCompare').close()");
+      step('灵感夹复用已安装 BGE，换个说法找回收藏，对照两位作者，无新下载');
       await tab('settings');
       await options('models');
       // 残留的旧版 E5 仅能清理。无需下载或读取 135 MB 的权重。
@@ -1873,7 +1897,7 @@ suite: try {
   assert.equal(await p.run("document.querySelectorAll('.came .v').length"), 0);
   assert.match(await text('.left'), /用户30，名字特别特别特别特别特别长你还关注着 TA/);
   assert.match(await text('.left'), /用户100待下次扫描确认/);
-  assert.match(await text('.todo'), /1 个新粉丝/);
+  assert.match(await text('.todo'), /近 7 天有 1 位粉丝你还没回关/);
   await p.shot('1-今日');
   step('第二次扫描：来了 2 个，走了 2 个，拿不准的标待确认');
 
@@ -2231,7 +2255,10 @@ suite: try {
 
   // 把记录拨早，造出几天的历史
   await p.run(`(async()=>{const k='state_${ME}';const s=(await chrome.storage.local.get(k))[k];const D=864e5,n=Date.now();s.history=[[40,90],[30,96],[21,93],[12,110],[5,131],[1,158],[0,s.counts.followers]].map(([d,v])=>({at:n-d*D,n:v}));
-    for(const id in s.met)s.met[id]-=8*D;const m=s.followingIds.filter(i=>s.known[i]);s.events.unshift({id:m[5],at:n-150*D,type:'in'},{id:m[5],at:n-100*D,type:'follow'},{id:m[1],at:n-20*D,type:'in'},{id:m[1],at:n-18*D,type:'out'},{id:m[1],at:n-5*D,type:'in'},{id:'301',at:n-D,type:'in'});s.events.sort((a,b)=>a.at-b.at);await chrome.storage.local.set({[k]:s});setTimeout(()=>location.reload(),50)})()`);
+    for(const id in s.met)s.met[id]-=8*D;
+    // 只把首次扫描认识的关注拨早，保留本轮刚回关的时间和动作，供恢复备份时逐条核对。
+    for(const id of s.followingIds)if(s.followHistory[id]?.type==='seen'&&!s.events.some(e=>e.id===id&&['follow','unfollow'].includes(e.type)))s.followHistory[id].at-=8*D;
+    const m=s.followingIds.filter(i=>s.known[i]);s.events.unshift({id:m[5],at:n-150*D,type:'in'},{id:m[5],at:n-100*D,type:'follow'},{id:m[1],at:n-20*D,type:'in'},{id:m[1],at:n-18*D,type:'out'},{id:m[1],at:n-5*D,type:'in'},{id:'301',at:n-D,type:'in'});s.events.sort((a,b)=>a.at-b.at);await chrome.storage.local.set({[k]:s});setTimeout(()=>location.reload(),50)})()`);
   await sleep(1000);
   await p.until("/个人关注满 7 天还没回关/.test(document.getElementById('days').textContent)", '回关期限提醒');
   assert.match(await text('#days'), /互关满 100 天/);
@@ -2334,6 +2361,7 @@ suite: try {
   await p.shot('7-恢复确认');
   await confirm();
   await said(/恢复好了/, '恢复');
+  assert.deepEqual(Object.fromEntries(JSON.parse(await stateOf())).followHistory, Object.fromEntries(JSON.parse(backed)).followHistory);
   assert.deepEqual(JSON.parse(await stateOf()).map(([k, v]) => [k, JSON.stringify(v).length]), JSON.parse(backed).map(([k, v]) => [k, JSON.stringify(v).length]));
   assert.match(await stateOf(), /约了年后聊/);
   step('备份：导出后能恢复，坏文件拒收');

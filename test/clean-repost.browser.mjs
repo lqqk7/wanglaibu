@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE || 'playwright-core');
-const source = path => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8');
+const source = path => readFileSync(process.env.WLB_UNPACKED
+  ? process.env.WLB_UNPACKED + '/src/' + path : new URL('../src/' + path, import.meta.url), 'utf8');
 const context = text => `<span data-testid="socialContext">${text}</span>`;
 const inside = context('<a href="/LuFan">陆帆</a> 已转帖');
 const outside = `<a role="link" href="/LuFan">${context('Lu Fan reposted')}</a>`;

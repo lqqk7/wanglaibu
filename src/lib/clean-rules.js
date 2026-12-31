@@ -1,10 +1,10 @@
 import './invites.js';
 import { bindHelp } from './setting-help.js';
 
-const { groups, defaults, key, format, clean, limit } = globalThis.wlbInvites;
+const { groups, defaults, format, clean, limit, compile, addRule } = globalThis.wlbInvites;
 
 // 只保存相对内置词表的增删。换账号时由父组件销毁整个编辑器。
-export function ruleEditor(en, storageKey, update) {
+export function ruleEditor(en, storageKey, update, inputId) {
   const text = (zh, english) => en ? english : zh;
   const box = document.createElement('details');
   box.className = 'cleanRules';
@@ -21,8 +21,8 @@ export function ruleEditor(en, storageKey, update) {
       'Enter a whole phrase or a #hashtag. “Join my team” matches “Join my team!” but not “Do not join my team.”'),
     text('内置的辅助词、话题标签单独出现时不处理。自定义规则可以单独生效。遇到其他正文、问句或引用会保留原帖。',
       'Built-in supporting phrases and hashtags need other signals. Your own rules can match on their own. Other text, questions and quotes are kept.'),
-    text('点 × 删除，点 + 恢复内置规则。仅对当前账号生效，关闭时也可编辑。',
-      'Use × to remove or + to restore a default. Rules apply to this account only. You can edit them even when filtering is off.'),
+    text('开启后也可在 X 首页或公开帖子详情页选中正文短语，点「添加清爽规则」。点 × 删除，点 + 恢复内置规则。只影响当前账号。',
+      'When enabled, select text on X Home or a public post page and click “Add timeline rule”. Use × to remove or + to restore a default. Rules apply to this account only.'),
   ]) {
     const p = document.createElement('p');
     p.textContent = line;
@@ -31,7 +31,7 @@ export function ruleEditor(en, storageKey, update) {
   heading.append(label, tip);
   bindHelp(tip);
   const input = document.createElement('input');
-  label.htmlFor = input.id = 'cleanRuleInput';
+  label.htmlFor = input.id = inputId;
   input.autocomplete = 'off';
   input.placeholder = text('来组个队 或 #互助圈', 'Join us or #TeamUp');
   const add = document.createElement('button');
@@ -43,9 +43,39 @@ export function ruleEditor(en, storageKey, update) {
   const list = document.createElement('div');
   list.className = 'ruleList';
   form.append(input, add);
-  box.append(summary, heading, form, status, list);
+  const preview = document.createElement('textarea');
+  preview.className = 'cleanPreview';
+  preview.rows = 2;
+  preview.autocomplete = 'off';
+  preview.spellcheck = false;
+  const previewLabel = document.createElement('label');
+  previewLabel.htmlFor = preview.id = inputId + 'Preview';
+  previewLabel.textContent = text('规则预览', 'Preview rules');
+  preview.placeholder = text('粘贴一条短帖试试，不会保存', 'Try a short post here. Not saved.');
+  const result = document.createElement('p');
+  result.className = 'dim cleanResult';
+  result.ariaLive = 'polite';
+  box.append(summary, heading, form, status, previewLabel, preview, result, list);
 
   let rules, busy = false;
+  function explain() {
+    if (!preview.value.trim() || !rules || box.hidden) {
+      result.textContent = '';
+      return;
+    }
+    const candidate = clean(rules);
+    const pending = input.value.trim() ? addRule(candidate, input.value) : null;
+    const { rule, skip } = compile(candidate).explain(preview.value);
+    const prefix = pending === 'added' ? text('添加后 · ', 'If added · ') : text('当前规则 · ', 'Current rules · ');
+    const reasons = {
+      length: text('保留，超出短帖长度', 'Keep · Too long for a short post'),
+      context: text('保留，含问句、引用、提及或省略号', 'Keep · Question, quote, mention or ellipsis'),
+      other: text('保留，还有其他内容', 'Keep · Other content present'),
+      weak: text('保留，没有明确邀约', 'Keep · No clear invitation'),
+    };
+    result.textContent = prefix + (rule ? text('命中「' + rule + '」', 'Matches “' + rule + '”') : reasons[skip]);
+  }
+  input.oninput = preview.oninput = explain;
   async function save(change) {
     if (busy) return;
     busy = true;
@@ -70,21 +100,19 @@ export function ruleEditor(en, storageKey, update) {
         'Enter a phrase or #hashtag of 1–32 letters, digits or underscores. Phrases can contain spaces.');
       return;
     }
-    const preset = defaults.get(key(name));
     const saved = await save(next => {
-      if (preset && next.removed.includes(preset)) next.removed = next.removed.filter(n => n !== preset);
-      else if (preset || next.added.some(n => key(n) === key(name))) {
-        status.textContent = text('这条规则已经存在。', 'This rule already exists.');
-        return false;
-      } else if (next.added.length >= limit) {
-        status.textContent = text('自定义规则最多 ' + limit + ' 条。', 'Up to ' + limit + ' custom rules.');
-        return false;
-      } else next.added.unshift(name);
+      const outcome = addRule(next, name);
+      if (outcome === 'added') return;
+      status.textContent = outcome === 'full'
+        ? text('自定义规则最多 ' + limit + ' 条。', 'Up to ' + limit + ' custom rules.')
+        : text('这条规则已经存在。', 'This rule already exists.');
+      return false;
     });
     if (!saved) return;
     if (input.value === raw) input.value = '';
     list.scrollTop = 0;
-    status.textContent = text('已添加 ', 'Added ') + (preset || name);
+    status.textContent = text('已添加 ', 'Added ') + name;
+    explain();
     input.focus();
   };
 
@@ -127,12 +155,13 @@ export function ruleEditor(en, storageKey, update) {
     box.hidden = !ready;
     if (!ready) {
       box.open = false;
-      input.value = status.textContent = '';
+      input.value = preview.value = result.textContent = status.textContent = '';
       list.replaceChildren();
       rules = null;
       return;
     }
     rules = clean(value);
+    explain();
     summary.textContent = text('自定义规则', 'Customize rules') + ' · ' + (defaults.size - rules.removed.length + rules.added.length);
     render();
   }

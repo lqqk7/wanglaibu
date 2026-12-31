@@ -10,6 +10,9 @@ import * as Reports from './lib/reports.js';
 import * as B from './lib/backup.js';
 import { renderSocial, renderBond } from './lib/social.js';
 import { renderTrail, resetTrail } from './lib/trail.js';
+import { relationshipAlertRows } from './lib/relationship-alerts.js';
+import { initInbox } from './lib/inbox.js';
+import { notificationModes, setNotification } from './lib/reply-reminders.js';
 import { renderCleanSettings } from './lib/clean-settings.js';
 import { initModels } from './lib/model-panel.js';
 import { initReading } from './lib/reading.js';
@@ -67,6 +70,12 @@ let busy = false;
 let stopWork = null;
 const picked = new Set();
 let activeIds = new Set(); // 近 30 天回复过我的账号，常来往保护用
+let recentExchanges = [], exchangeSeq = 0;
+function clearExchanges() {
+  ++exchangeSeq;
+  activeIds = new Set();
+  recentExchanges = [];
+}
 let heatPicked = null;
 let cardTarget = null;
 const stateKey = () => 'state_' + me.viewerId;
@@ -74,9 +83,14 @@ const coolKey = () => 'cool_' + me.viewerId;
 const scanKey = () => 'scan_' + me.viewerId;
 const save = () => store.set({ [stateKey()]: state });
 async function refreshActive() {
-  if (!me) { activeIds = new Set(); return; }
-  const list = await db.repliesSince(me.viewerId, Date.now() - 30 * 864e5).catch(() => []);
-  activeIds = new Set(list.map((r) => r.uid));
+  if (!me || !agreed) return clearExchanges();
+  const viewer = me.viewerId, seq = ++exchangeSeq, cutoff = Date.now() - 30 * 864e5;
+  const [received, sent] = await Promise.all([
+    db.repliesSince(viewer, cutoff).catch(() => []), db.sentReplies(viewer).catch(() => []),
+  ]);
+  if (!agreed || me?.viewerId !== viewer || seq !== exchangeSeq) return;
+  activeIds = new Set(received.map(r => r.uid));
+  recentExchanges = [...received, ...sent.filter(r => r.at >= cutoff)];
 }
 
 function say(text, bad = false) {
@@ -113,7 +127,7 @@ async function connect() {
       if (me) diagnostics.reset();
       if ($('confirm').open) $('confirm').close();
       if ($('idleSum').open) $('idleSum').close();
-      checkpoint = null; resetReading(); me = null; coolUntil = 0; lastScan = null;
+      checkpoint = null; resetReading(); clearExchanges(); me = null; coolUntil = 0; lastScan = null;
       state = R.emptyState(); picked.clear(); syncJob(null, null); say('');
       await store.remove('wlbViewerId');
     } else if (!me) {
@@ -140,7 +154,7 @@ async function connect() {
   const switched = me?.viewerId !== hi.viewerId;
   if (switched) {
     diagnostics.reset();
-    resetReading(); picked.clear(); chosen = null; heatPicked = null; activeIds = new Set();
+    resetReading(); picked.clear(); chosen = null; heatPicked = null; clearExchanges();
     say('');
     if ($('confirm').open) $('confirm').close();
     if ($('idleSum').open) $('idleSum').close();
@@ -175,6 +189,7 @@ async function connect() {
     }
   }
   await refreshActive();
+  if (!agreed || me?.viewerId !== hi.viewerId || seq !== connectSeq) return;
   if (switched && view === 'person') return go('today');
   render();
 }
@@ -860,6 +875,7 @@ function go(to, focus = false) {
   $('nav').hidden = !agreed || to === 'idle';
   if (tagDraft) closeTags();
   if (view === 'trail' && to !== 'trail') resetTrail(true);
+  if (view === 'ideas' && to !== 'ideas') reading.leaveIdeas();
   view = to;
   for (const v of VIEWS) $('view-' + v).hidden = v !== to;
   const at = to === 'person' ? from : to;
@@ -879,6 +895,7 @@ function openPerson(id) {
   if (view !== 'person') { from = view; fromY = scrollY; }
   $('back').textContent = T({ social: '← 返回推友', roster: '← 返回名册', stats: '← 返回统计', settings: '← 返回设置' }[from] || '← 返回今日');
   person = id;
+  $('pLog').replaceChildren();
   $('pStar').checked = !!state.starred[id];
   $('pNote').value = state.notes[id] || '';
   go('person', true);
@@ -951,6 +968,7 @@ function renderScan() {
   $('scanHint').hidden = !on || busy || paused || phase === 'foreground';
 }
 function renderToday() {
+  inbox.render(me?.viewerId, locale() === 'en-US', recentExchanges);
   if (me && !$('scan').dataset.go) {
     $('account').replaceChildren(el('span', { className: 'handle', textContent: me.handle ? '@' + me.handle : T('未识别用户名') }));
     if (state.counts?.followers != null) $('account').append(fansOf(state.counts.followers));
@@ -968,7 +986,7 @@ function renderToday() {
   const n = fresh.filter((id) => fans.has(id)).length;
   const todo = (text, go, onclick, disabled = false) => out.push(el('button', { type: 'button', className: 'todo', onclick, disabled }, el('span', { textContent: text }), el('span', { textContent: T(go) })));
   if (state.unseen) todo(T(state.unseen < 0 ? '有 {n} 人走了，快速扫描认不出是谁' : '粉丝总数多了 {n} 人，快速扫描没找到', { n: Math.abs(state.unseen) }), '完整扫描', () => scan(), busy || !!checkpoint || !!$('scan').dataset.go || R.scanWait(lastScan, scanCool, false, Date.now(), state.unseen) > 0);
-  if (n) todo(T('这 7 天有 {n} 个新粉丝你没关注', { n }), '去看看', () => openGroup('fan'));
+  if (n) todo(T('近 7 天有 {n} 位粉丝你还没回关', { n }), '去看看', () => openGroup('fan'));
   const late = S.overdue(state, 7, Date.now()).length;
   if (late) todo(T('{n} 个人关注满 7 天还没回关', { n: late }), '去看看', () => openGroup('noback', 7));
   const clipName = (s) => ([...s].length > 12 ? [...s].slice(0, 12).join('') + '…' : s);
@@ -978,6 +996,8 @@ function renderToday() {
   for (const { u, type } of alerts) {
     todo(T(type === 'lost' ? '★ @{h} 已取消互关' : '★ @{h} 更改了名字或用户名', { h: u.handle }), '去看看', () => openPerson(u.id));
   }
+  out.push(...relationshipAlertRows({ state, viewerId: me?.viewerId, replies: recentExchanges,
+    en: locale() === 'en-US', openPerson, watched: alerts }));
   const notified = new Set(alerts.filter((a) => a.type === 'rename').map((a) => a.u.id));
   for (const r of R.recentRenames(state, 7, Date.now()).filter((r) => !notified.has(r.u.id)).slice(0, 3)) {
     const old = r.fromHandle.toLowerCase() !== r.toHandle.toLowerCase() ? '@' + r.fromHandle : clipName(r.fromName);
@@ -1144,8 +1164,18 @@ async function renderPerson() {
     : T(state.known[id] ? (mine ? '你们互相关注。' : u.requested ? 'TA 关注了你，你的关注申请等对方通过。' : 'TA 关注了你，你没关注 TA。') : mine ? '你关注了 TA，TA 没关注你。' : '你们没有互相关注。');
   const item = (t, text, cls = '') => el('li', {}, el('span', { className: 'dim', textContent: date(t) }), el('span', { className: cls, textContent: text }));
   const NAME = { in: ['TA 关注了你', 'in'], out: [l && !l.confirmed ? 'TA 从粉丝列表里不见了' : 'TA 取关了你', 'out'], follow: ['你关注了 TA', 'in'], unfollow: ['你取关了 TA', 'out'] };
-  const replies = await db.repliesFrom(me?.viewerId || '', id).catch(() => []);
-  if (seq !== personSeq || view !== 'person') return;
+  // 切换推友时，同一帧内换掉关系和操作，避免新名字旁短暂保留上一位的回关或取关按钮。
+  $('pSay').textContent = now;
+  const acts = [];
+  if (mine) {
+    acts.push(el('button', { type: 'button', textContent: T(state.keep[id] ? '批量取关不再跳过' : '批量取关时跳过'), disabled: busy, onclick: () => toggleKeep(id) }));
+    if (state.known[id]) acts.push(el('button', { type: 'button', className: 'solid', textContent: T('纪念卡'), onclick: () => openCard(id) }));
+    acts.push(el('button', { type: 'button', className: 'danger', textContent: T('取关'), disabled: busy, onclick: () => askAct([id], 'unfollow') }));
+  } else if (!u.requested) acts.push(el('button', { type: 'button', className: 'solid', textContent: T(state.known[id] ? '回关' : '关注'), disabled: busy, onclick: () => act(id, 'follow') }));
+  $('pActs').replaceChildren(...acts);
+  const viewer = me?.viewerId;
+  const replies = await db.repliesFrom(viewer || '', id).catch(() => []);
+  if (seq !== personSeq || view !== 'person' || viewer !== me?.viewerId || person !== id) return;
   const rens = state.renames?.[id] || [];
   const prevNames = [...new Set(rens.map((r) => (r.fromHandle.toLowerCase() !== r.toHandle.toLowerCase() ? '@' + r.fromHandle : r.fromName)))];
   const ghost = R.ghostKind(u);
@@ -1161,13 +1191,6 @@ async function renderPerson() {
     ...replies.map((r) => [r.at, T('TA 回复了你'), '']),
   ].sort((a, b) => b[0] - a[0]);
   $('pLog').replaceChildren(...rows.slice(0, 100).map((r) => item(...r)), ...(state.met[id] ? [item(state.met[id], T('往来簿第一次扫到 TA'))] : []));
-  const acts = [];
-  if (mine) {
-    acts.push(el('button', { type: 'button', textContent: T(state.keep[id] ? '批量取关不再跳过' : '批量取关时跳过'), disabled: busy, onclick: () => toggleKeep(id) }));
-    if (state.known[id]) acts.push(el('button', { type: 'button', className: 'solid', textContent: T('纪念卡'), onclick: () => openCard(id) }));
-    acts.push(el('button', { type: 'button', className: 'danger', textContent: T('取关'), disabled: busy, onclick: () => askAct([id], 'unfollow') }));
-  } else if (!u.requested) acts.push(el('button', { type: 'button', className: 'solid', textContent: T(state.known[id] ? '回关' : '关注'), disabled: busy, onclick: () => act(id, 'follow') }));
-  $('pActs').replaceChildren(...acts);
 }
 async function toggleKeep(id) {
   if (state.keep[id]) delete state.keep[id];
@@ -1467,12 +1490,15 @@ function renderSettings() {
 
 function renderExtra() {
   const context = { me, state, en: locale() === 'en-US' };
-  if (view === 'trail') return renderTrail({ ...context, searchTools });
+  if (view === 'trail') return renderTrail({ ...context, searchTools, openIdea: (post, viewer) => reading.openIdea(post, viewer) });
   renderSocial({ ...context, openPerson, copyImage, download, blobOf });
 }
 const searchTools = initModels({ $, el, locale, allowed: () => agreed, confirmBox });
+const inbox = initInbox({ box: $('replyInbox'), el, go, getPosts: db.getInboxPosts,
+  currentViewer: () => agreed && view === 'today' ? me?.viewerId : null });
 const reading = initReading({
   $, el, T, locale, go, say, viewer: () => agreed ? me : null,
+  searchTools, getIdeaPosts: db.getIdeaPosts,
   following: () => state.followingDone && Date.now() - state.followingAt < 24 * 36e5 ? new Set(state.followingIds) : null,
   getPosts: (viewerId) => db.allPosts(viewerId, { includeLegacy: false }),
   getCapture: async () => !!(await store.get('capture')).capture,
@@ -1481,6 +1507,7 @@ const reading = initReading({
 });
 const RENDER = { idle() {}, read: () => reading.render('read'), ideas: () => reading.render('ideas'), trail: renderExtra, social: renderExtra, consent() {}, today: renderToday, roster: renderRoster, person: renderPerson, stats: renderStats, hot: renderHot, settings: renderSettings };
 function resetReading() {
+  inbox.reset();
   resetTrail();
   searchTools.release();
   reading.reset();
@@ -1528,7 +1555,11 @@ for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
   if (b.dataset.go === 'roster' && !busy && view !== 'roster' && !(view === 'person' && from === 'roster') && ($('blue').value || $('age').value || $('kind').value || $('tagFilter').value)) { $('tagFilter').value = $('blue').value = $('age').value = $('kind').value = ''; picked.clear(); }
   go(b.dataset.go, true);
 };
-$('agree').onclick = async () => { await store.set({ consent: Date.now() }); say(''); };
+$('agree').onclick = async () => {
+  // 清空本机数据后 Chrome 可能仍保留通知权限，重新同意时仍应分别选择提醒类型。
+  await store.set({ consent: Date.now(), wlbTaskNotifications: false, wlbReplyNotifications: false });
+  say('');
+};
 
 // 赞赏码：放了 src/reward.png 才显示这一块
 const showReward = () => { $('reward').hidden = !$('rewardImg').naturalWidth; };
@@ -1550,12 +1581,15 @@ $('dismissScan').onclick = async () => {
   if (!me || busy) return;
   await store.remove(jobKey());
 };
+async function refreshScanNotify() {
+  $('scanNotify').checked = (await notificationModes()).scan;
+}
 $('scanNotify').onchange = async () => {
-  const permissions = { permissions: ['notifications'] };
-  if ($('scanNotify').checked) $('scanNotify').checked = await chrome.permissions.request(permissions).catch(() => false);
-  else await chrome.permissions.remove(permissions);
+  $('scanNotify').disabled = true;
+  try { await setNotification('scan', $('scanNotify').checked); }
+  finally { $('scanNotify').disabled = false; await refreshScanNotify(); }
 };
-chrome.permissions.contains({ permissions: ['notifications'] }).then(ok => { $('scanNotify').checked = ok; });
+refreshScanNotify();
 $('scanFull').onclick = () => scan();
 $('retryBackground').onclick = () => scan(!!background?.quick, !!checkpoint, true);
 $('resumeScan').onclick = () => scan(false, true);
@@ -1930,7 +1964,7 @@ async function hasPendingWork(keys) {
 $('backup').onclick = async () => {
   if (busy || await hasPendingWork()) return say(T('请先结束当前任务。'), true);
   const data = B.make(await store.get(), await db.allPosts(), await db.allReplies(), Date.now(), await db.allSent(), $('backupReading').checked);
-  if (!Object.keys(data.accounts).length && !data.cleanRules) return say(T('还没有数据可以备份，先扫描一次'), true);
+  if (!B.accountIds(data).length) return say(T('还没有数据可以备份，先扫描一次'), true);
   download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `${T('往来簿')}-${T('备份')}-${R.dayOf(Date.now())}.json`);
   say(T('备份已下载'));
 };
@@ -1942,7 +1976,7 @@ $('file').onchange = async () => {
   say('');
   const d = B.read(await f.text());
   if (!d) return say(T('这不是往来簿的备份文件，或者文件坏了'), true);
-  const who = new Set([...Object.keys(d.accounts), ...Object.keys(d.cleans)]).size;
+  const who = B.accountIds(d).length;
   if (!(await confirmBox(T('从备份恢复？'), T('备份时间 {t}，有 {n} 个账号的记录。备份中包含的名单、来往记录、备注、足迹、阅读设置、灵感夹和清爽时间线设置会替换本机对应数据，刷到的帖子会合并。', { t: when(d.at), n: who }), T('恢复'))) || busy) return;
   const jobs = Object.keys(d.accounts).flatMap(id => ['scanJob_' + id, 'taskJob_' + id]);
   if (await hasPendingWork(jobs)) return say(T('请先结束当前任务。'), true);
@@ -1984,7 +2018,7 @@ $('wipe').onclick = async () => {
   chosen = null;
   $('blue').value = $('kind').value = '';
   heatPicked = null;
-  activeIds = new Set();
+  clearExchanges();
   me = null;
   state = R.emptyState();
   say(T('已清空'));
@@ -2002,6 +2036,7 @@ setInterval(() => {
   if (waiting || checkpoint) renderScan(); else if (was) render(); // 到点了，提醒里的按钮也要恢复
 }, 1000);
 store.onChanged.addListener((c) => {
+  if (c.wlbTaskNotifications || c.wlbReplyNotifications) refreshScanNotify();
   if (me && !c.consent && (c[jobKey()] || c[taskKey()] || (tracking && c[stateKey()]))) {
     ++jobRevision; // 在途的连接快照可能早于这条任务通知
     const next = c[jobKey()] ? c[jobKey()].newValue : background;
@@ -2016,7 +2051,7 @@ store.onChanged.addListener((c) => {
   if (c.lang) { useLang(c.lang.newValue); say(''); if (tracking) syncJob(background); connect(); render(); }
   if (c.consent) { // 点了同意，或者清空了数据；别的窗口也跟着变
     agreed = !!c.consent.newValue;
-    if (!agreed) { diagnostics.reset(); $('diagMessage').hidden = true; }
+    if (!agreed) { diagnostics.reset(); clearExchanges(); $('diagMessage').hidden = true; }
     if (agreed) searchTools.start();
     else { searchTools.stop(); syncJob(null, null); checkpoint = null; stopWork?.(); resetReading(); $('backupReading').checked = false; me = null; state = R.emptyState(); }
     go('today', true);
@@ -2039,8 +2074,20 @@ store.onChanged.addListener((c) => {
   if (me && c[coolKey()]) { coolUntil = c[coolKey()].newValue || 0; if (view === 'roster') renderBatch(); }
 });
 
-// X 站内切换个人主页时不会重新加载标签页。
+// 一页可能重复包含同一条回复。合并后台的更新信号，回查当前账号的索引。
+let replyTimer;
 chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg?.type === 'replyActivity' && sender.id === chrome.runtime.id && !sender.tab &&
+      agreed && me?.viewerId === msg.viewer) {
+    clearTimeout(replyTimer);
+    replyTimer = setTimeout(async () => {
+      if (!agreed || me?.viewerId !== msg.viewer) return;
+      await refreshActive();
+      if (view === 'today' && agreed && me?.viewerId === msg.viewer) renderToday();
+    }, 250);
+    return;
+  }
+  // X 站内切换个人主页时不会重新加载标签页。
   // 资料晚于页面加载完成时主动重连，仍从当前 X 页面重新核验，不信任通知中的身份信息。
   if (msg?.type === 'identityReady' && sender.origin === 'https://x.com' && agreed && !busy && !me?.handle) {
     connect();

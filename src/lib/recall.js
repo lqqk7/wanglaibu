@@ -13,7 +13,7 @@ export function memoryClues(input) {
   const terms = new Set();
   // 保留用户主动分开的短词。中文分词有时会把「买断」「水碗」拆成没有辨识度的单字。
   for (const word of text.split(/[\s,，。、!?！？;；:：]+/u)) {
-    if (/^[\p{L}\p{N}+#_-]{2,12}$/u.test(word) && !filler.test(word)) terms.add(word);
+    if (/^(?:\p{Script=Han}|[\p{L}\p{N}+#_-]{2,12})$/u.test(word) && !filler.test(word)) terms.add(word);
     if (terms.size === 20) break;
   }
   for (const { segment, isWordLike } of segmenter.segment(text)) {
@@ -63,9 +63,11 @@ export function recallPosts(items, { text, terms }, ranks = []) {
   const weight = word => 1 + Math.log((items.length + 1) / (frequency.get(word) + 1));
   for (const c of candidates) {
     const clues = c.hits.reduce((sum, word) => sum + weight(word), 0);
-    c.reason = c.exact ? 'literal' : c.score ? 'similar' : 'clues';
-    c.priority = c.exact ? 3 : c.score ? 2 : 1;
-    c.order = c.score || clues;
+    // 输入的线索可以出现在不同位置。语义结果陆续到达时，不能把这些确定命中挤下去。
+    const all = terms.length >= 2 && c.hits.length === terms.length;
+    c.reason = c.exact ? 'literal' : all ? 'all' : c.score ? 'similar' : 'clues';
+    c.priority = c.exact ? 4 : all ? 3 : c.score ? 2 : 1;
+    c.order = c.exact || all ? 0 : c.score || clues;
   }
   return candidates.sort((a, b) => b.priority - a.priority || b.order - a.order || b.post.seenAt - a.post.seenAt);
 }

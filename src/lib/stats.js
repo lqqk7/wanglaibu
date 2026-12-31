@@ -1,5 +1,5 @@
 // 统计和提醒，纯函数。
-import { dayOf, isRestricted, lists } from './relations.js';
+import { dayOf, followHistory, followStart, isRestricted, lists } from './relations.js';
 const DAY = 864e5;
 
 // 粉丝总数，一天留最后一次
@@ -9,19 +9,20 @@ export function noteTotal(history, at, n) {
   return [...(last && dayOf(last.at) === dayOf(at) ? history.slice(0, -1) : history), { at, n }].slice(-3000);
 }
 
-// 关注满几天还没回关。第一次扫描前就关注的，从第一次扫到那天算，只会少算不会多算
+// 只从本次关注或已确认关注的时间算；第一次见面可能早于本次关注很多年。
 export function overdue(s, days, now) {
-  const on = new Map();
-  for (const e of s.events) if (e.type === 'follow') on.set(e.id, e.at); else if (e.type === 'unfollow') on.delete(e.id);
-  return lists(s).noback.filter((u) => now - (on.get(u.id) ?? s.met[u.id] ?? now) >= days * DAY);
+  const history = followHistory(s);
+  return lists(s).noback.filter((u) => {
+    const at = followStart(history, u.id);
+    return at != null && now - at >= days * DAY;
+  });
 }
 
 // 睡眠挂机这一轮做什么，一轮共 cap 个名额：先回关没回关的蓝 V；蓝 V 这一轮能全部回关完，剩下的名额取关没回关我的，最早关注的先取关。
 // 我取关过的、跳过名单里的、近期常来往的（activeIds）、这次挂机失败过的（skip）不碰；「正在关注」没扫全时不取关，免得误伤。blueLeft、outLeft 是两边一共还剩几个
 export function idlePlan(s, { days = 0, cap = 15, now, skip = new Set(), activeIds = null }) {
-  const dropped = new Set();
-  for (const e of s.events) if (e.type === 'unfollow') dropped.add(e.id); else if (e.type === 'follow') dropped.delete(e.id);
-  const blue = lists(s).fan.filter((u) => u.blue && !isRestricted(u) && !dropped.has(u.id) && !skip.has(u.id));
+  const history = followHistory(s);
+  const blue = lists(s).fan.filter((u) => u.blue && !isRestricted(u) && !history[u.id] && !skip.has(u.id));
   const out = s.followingDone ? (days ? overdue(s, days, now) : lists(s).noback).filter((u) => !s.keep[u.id] && !skip.has(u.id) && !activeIds?.has(u.id)).reverse() : [];
   const follow = blue.slice(0, cap).map((u) => u.id);
   const unfollow = blue.length <= cap ? out.slice(0, cap - follow.length).map((u) => u.id) : [];

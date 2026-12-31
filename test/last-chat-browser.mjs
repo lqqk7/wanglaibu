@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { user, post, feed } from './fixtures.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE || 'playwright-core');
-const path = fileURLToPath(new URL('..', import.meta.url));
+const path = process.env.WLB_UNPACKED ? process.env.WLB_UNPACKED + '/' : fileURLToPath(new URL('..', import.meta.url));
 const context = await chromium.launchPersistentContext('', {
   executablePath: process.env.CHROME, channel: process.env.CHROME ? undefined : 'chromium', headless: true,
   args: ['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND', '--no-proxy-server',

@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="trail.css">
   <link rel="stylesheet" href="reading.css">
   <link rel="stylesheet" href="clean.css">
+  <link rel="stylesheet" href="relationship-alerts.css">
+  <link rel="stylesheet" href="inbox.css">
   <script type="module" src="panel.js"></script>
 </head>
 <body hidden>
@@ -38,10 +40,12 @@
         <p><strong>关注和粉丝名单：</strong>对方的用户名、昵称、头像地址、简介、粉丝数和发帖数等公开资料，你们谁关注了谁，以及对方改过昵称或用户名的记录。</p>
         <p><strong>来往记录：</strong>谁来了、谁走了，你在这里点的关注和取关，还有你写的备注。</p>
         <p><strong>每日数据：</strong>你每天的发帖、回复、曝光、涨粉和有效曝光。在「统计」里点「更新数据」才读。</p>
-        <p><strong>刷到的帖子和收到的回复：</strong>默认关闭。开启后用于热度、互动分析和回看公开回复。足迹需单独开启，保存浏览时间、正文摘录和阅读位置。清爽时间线可独立使用，只保存模式、规则改动和你设置的作者例外。</p>
+        <p><strong>刷到的帖子和收到的回复：</strong>自动记录默认关闭。开启「在火」记录后，本机可分析热度和往来，回看公开回复，提示可能漏回的帖子，识别你已回复的原帖。足迹需单独开启，保存浏览时间、正文摘录和阅读位置。</p>
+        <p><strong>待回清单：</strong>不用开启自动记录也能单独保存一条。按账号保存作者、原帖编号、摘录、处理状态和提醒时间。浏览器通知按需授权，不包含帖子内容。往来簿不会代发回复。</p>
+        <p><strong>清爽时间线：</strong>按账号保存模式、规则、作者例外和临时暂停时间。开启期间仅在本机统计首页当天刷到和命中的数量，保留当天去重摘要，不保留统计明细和试贴的预览文字。</p>
       </div>
-      <div class="block"><p>足迹支持选装 BGE，按大意查找看过的中文帖子。仅主动下载时访问 Hugging Face 及其文件分发服务。搜索词和帖子留在本机。</p></div>
-      <div class="block"><p>「值得读」在本机筛选帖子，记录来源类型。主题、反馈和灵感笔记按账号保存。打开主题搜索时，搜索词会提交给 X。</p></div>
+      <div class="block"><p>选装 BGE 后，可在足迹和灵感夹按大意查找中文帖子。仅主动下载时访问 Hugging Face 及其文件分发服务。检索词、笔记和帖子留在本机。</p></div>
+      <div class="block"><p>「值得读」在本机筛选帖子，记录来源类型。主题、反馈、专题和灵感笔记按账号保存。打开主题搜索时，搜索词会提交给 X。</p></div>
       <h2 class="band">数据用途</h2>
       <div class="block"><p>用于名册分组、往来与留存分析、周年提醒、每日数据、帖子热度、足迹、回复上下文和关系标签。显示推友头像、制作截图或复制原图时会从 X 图片服务器读取图片。扫描、更新数据、翻列表、关注和取关（包括你开启的睡眠挂机），以及在通知页补回复上下文时，会用你当前的 X 登录状态向 X 发请求。不读密码和私信。</p></div>
       <h2 class="band">数据存放</h2>
@@ -78,6 +82,7 @@
         <div class="btns"><button type="button" id="resumeScan" class="solid">继续扫描</button><button type="button" id="discardScan">放弃进度</button><button type="button" id="diagCheckpoint" aria-haspopup="dialog" aria-controls="diagDialog" hidden>导出诊断日志</button></div>
       </div>
       <button type="button" id="todayRead"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15"/></svg><span>从最近的帖子里找灵感</span><span>值得读</span></button>
+      <div id="replyInbox" hidden></div>
       <div id="days"></div>
       <button type="button" id="moreDays" class="wide" hidden>看更早的</button>
     </section>

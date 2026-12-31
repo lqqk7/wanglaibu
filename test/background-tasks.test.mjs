@@ -161,6 +161,16 @@ test('后台批量回关按间隔执行，先核对后记账，避免重复启�
   assert.equal(f.job, undefined);
 });
 
+test('有通知权限但关闭任务通知时，批量操作正常完成且不弹通知', async () => {
+  const f = fixture();
+  f.notify = true;
+  f.data.wlbTaskNotifications = false;
+  await f.start();
+  await f.next();
+  assert.equal(f.job.phase, 'complete');
+  assert.equal(f.notices.length, 0);
+});
+
 test('后台操作页没有用户名时仍核对账号和关系，切号或资料冲突时不再执行下一项', async () => {
   for (const conflict of [true, false]) {
     const f = fixture();
@@ -586,7 +596,9 @@ test('挂机部分候选继续保护常来往、受保护、天数不够、起�
   const f = fixture();
   for (const id of ['4', '5', '6', '7', '8', '9']) f.add(id, false);
   const s = f.data.state_42;
-  for (const id of ['3', '4', '5', '6', '7', '8', '10']) s.met[id] = f.now - 7 * 864e5;
+  for (const id of ['3', '4', '5', '6', '7', '8', '9', '10']) s.met[id] = f.now - 7 * 864e5;
+  // 9 号虽然早已认识，但无法确定本次关注时间；10 号是这轮新发现的关注。
+  for (const id of ['3', '4', '5', '7', '8']) s.events.push({ type: 'follow', id, at: s.met[id] });
   s.keep['4'] = true;
   f.active = ['5'];
   s.events.push({ type: 'follow', id: '6', at: f.now - 864e5 });
@@ -799,4 +811,22 @@ test('部分扫描中核验后主动取关不改旧粉丝基准，下一轮不�
   assert.deepEqual(f.checks.map(m => m.id), ['3']);
   assert.deepEqual(f.writes.map(m => m.action), ['unfollow']);
   assert.equal(f.job.reason, 'idle');
+});
+
+test('局部挂机在操作动态被挤出后仍跳过主动取关与刚重新关注的人', async () => {
+  const f = fixture();
+  const old = f.data.state_42;
+  old.met['3'] = f.now - 60 * 864e5;
+  let state = R.afterAction(old, '1', 'unfollow', f.now - 3 * 864e5);
+  state = R.afterAction(state, '3', 'unfollow', f.now - 2 * 864e5);
+  state = R.afterAction(state, '3', 'follow', f.now - 864e5);
+  state.events = Array.from({ length: 5000 }, (_, n) => ({ type: 'in', id: String(n + 100), at: f.now - 5000 + n }));
+  f.data.state_42 = state;
+  await f.start({ ...idle, days: 7 });
+  await partial(f, [fan(1), fan(2)], [out(3)]);
+  assert.deepEqual(f.checks.map(m => m.id), ['2']);
+  assert.deepEqual(f.writes.map(m => [m.id, m.action]), [['2', 'follow']]);
+  assert.equal(f.data.state_42.events.length, 5000);
+  assert.deepEqual(f.data.state_42.followHistory['1'], state.followHistory['1']);
+  assert.deepEqual(f.data.state_42.followHistory['3'], state.followHistory['3']);
 });

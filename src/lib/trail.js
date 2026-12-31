@@ -1,4 +1,5 @@
 import { memoryClues, memoryScope, previewRanks, recallPosts } from './recall.js';
+import { directReplies, replyFor, answersItem, reminderTime } from './inbox-data.js';
 
 // 足迹只使用进入过可视区的帖子。与「在火」收到的整页接口数据分开保存。
 const DAY = 864e5;
@@ -27,37 +28,71 @@ function trimItems(items, now) {
   let ordinary = 0, pins = 0;
   return items.sort((a, b) => b.seenAt - a.seenAt).filter((p) => {
     if (pinned(p)) return ++pins <= PIN_LIMIT;
-    return now - p.seenAt < 30 * DAY && ++ordinary <= 2000;
+    return now - Math.max(p.seenAt, p.repliedAt || 0) < 30 * DAY && ++ordinary <= 2000;
   });
 }
 
 // 导入备份不能代替本人授权。只有读取已存在的本地设置才使用 local=true。
 export function cleanTrail(value, local = false, now = Date.now()) {
   const items = new Map();
+  const past = at => Number.isSafeInteger(at) && at > 0 && at <= now;
   for (const row of Array.isArray(value?.items) ? value.items : []) {
     const post = cleanPost(row);
     if (!post || !Number.isSafeInteger(row.seenAt) || row.seenAt <= 0 || row.seenAt > now || items.has(post.id)) continue;
+    if (row.manual === true) post.manual = true;
+    if (ID.test(row.uid)) post.uid = String(row.uid);
+    if (row.later) {
+      post.laterAt = past(row.laterAt) ? row.laterAt : row.seenAt;
+      if (past(row.reopenedAt)) post.reopenedAt = row.reopenedAt;
+      if (local && Number.isSafeInteger(row.remindAt) && row.remindAt > 0 && row.remindAt <= now + 2 * DAY) {
+        post.remindAt = row.remindAt;
+        if (row.notified === row.remindAt) post.notified = row.notified;
+      }
+    } else if (past(row.repliedAt) && row.repliedAt > now - 30 * DAY) {
+      post.repliedAt = row.repliedAt;
+      if (row.byHand) post.byHand = true;
+    }
     items.set(post.id, { ...post, seenAt: row.seenAt, saved: !!row.saved, later: !!row.later, position: cleanPosition(row.position) });
   }
-  return {
+  const data = {
     enabled: local && value?.enabled === true, dim: value?.dim === true, keywords: clip(value?.keywords, 300),
     items: trimItems([...items.values()], now),
   };
+  if (local && typeof value?.laterButton === 'boolean') data.laterButton = value.laterButton;
+  if (local && Array.isArray(value?.ignored)) {
+    data.ignored = value.ignored.filter(row => ID.test(row?.id) && past(row?.at) && row.at > now - 7 * DAY)
+      .slice(-500).map(row => ({ id: String(row.id), at: row.at }));
+  }
+  return data;
 }
 
 export function updateTrail(value, msg, now = Date.now()) {
   const data = cleanTrail(value, true, now);
   const byId = new Map(data.items.map((p) => [p.id, p]));
-  const remember = (row) => {
+  const remember = (row, manual = false) => {
     const p = cleanPost(row);
     if (!p) return;
     const old = byId.get(p.id);
     if (old?.text.length > p.text.length) p.text = old.text;
     if (old) p.types = [...new Set([...old.types, ...p.types])];
-    byId.set(p.id, { ...old, ...p, seenAt: now });
+    const item = { saved: false, later: false, position: null, ...old, ...p, seenAt: manual && old ? old.seenAt : now };
+    if (manual && !old) item.manual = true;
+    if (!manual) delete item.manual;
+    if (ID.test(row.uid)) item.uid = String(row.uid);
+    byId.set(p.id, item);
+  };
+  const finish = (item, at, byHand = false) => {
+    item.later = false;
+    delete item.remindAt;
+    delete item.notified;
+    delete item.laterAt;
+    delete item.reopenedAt;
+    item.repliedAt = at;
+    item.byHand = byHand;
   };
   switch (msg.action) {
     case 'enable': data.enabled = msg.value === true; break;
+    case 'laterButton': data.laterButton = msg.value === true; break;
     case 'dim': data.dim = msg.value === true; break;
     case 'keywords': data.keywords = clip(msg.value, 300); break;
     case 'record': {
@@ -70,16 +105,72 @@ export function updateTrail(value, msg, now = Date.now()) {
     }
     case 'later':
     case 'saved': {
-      if (msg.post && data.enabled) remember(msg.post);
+      if (msg.value === true && msg.action === 'later' && msg.post?.id === msg.id) remember(msg.post, true);
       const item = byId.get(msg.id);
-      if (!item) return data;
+      if (!item) throw new Error('missing');
       if (!pinned(item) && msg.value && data.items.filter(pinned).length >= PIN_LIMIT) throw new Error('full');
+      if (msg.action === 'later' && item.later !== msg.value) {
+        if (msg.value) {
+          item.laterAt = now;
+          if (item.repliedAt || msg.reopen) item.reopenedAt = now;
+          delete item.repliedAt;
+          delete item.byHand;
+          if (data.ignored) data.ignored = data.ignored.filter(p => p.id !== msg.id);
+        } else {
+          delete item.remindAt;
+          delete item.notified;
+          delete item.laterAt;
+          delete item.reopenedAt;
+        }
+      }
       item[msg.action] = msg.value === true;
+      if (!pinned(item) && item.manual && !item.repliedAt) byId.delete(item.id);
+      break;
+    }
+    case 'remind': {
+      const item = byId.get(msg.id);
+      if (!item?.later) throw new Error('missing');
+      const at = reminderTime(msg.choice, now);
+      if (at) item.remindAt = at;
+      else if (msg.choice === 'cancel') delete item.remindAt;
+      else throw new Error('expired');
+      delete item.notified;
+      break;
+    }
+    case 'notified':
+      for (const [id, at] of msg.delivered) {
+        const item = byId.get(id);
+        if (item?.later && item.remindAt === at && at <= now) item.notified = at;
+      }
+      break;
+    case 'answered': {
+      if (!byId.has(msg.id) && msg.post?.id === msg.id) remember(msg.post, true);
+      const item = byId.get(msg.id);
+      if (!item) throw new Error('missing');
+      finish(item, now, true);
+      break;
+    }
+    case 'archive': {
+      const sent = directReplies(msg.viewer, msg.rows, now);
+      for (const id of sent.keys()) {
+        const item = byId.get(id);
+        if (!item?.later) continue;
+        const reply = replyFor(sent, item);
+        if (answersItem(reply, item)) finish(item, reply.postedAt);
+      }
+      break;
+    }
+    case 'ignore': {
+      if (!ID.test(msg.id)) throw new Error('missing');
+      data.ignored = (data.ignored || []).filter(p => p.id !== msg.id);
+      if (msg.value) data.ignored.push({ id: msg.id, at: now });
+      data.ignored = data.ignored.slice(-500);
       break;
     }
     case 'remove': byId.delete(msg.id); break;
     case 'clear':
       for (const p of data.items) if (msg.all || !pinned(p)) byId.delete(p.id);
+      if (msg.all) delete data.ignored;
       break;
   }
   data.items = trimItems([...byId.values()], now);
@@ -95,7 +186,7 @@ export function installTrail() {
       const keys = store.getKeys ? await store.getKeys() : Object.keys(await store.get(null));
       for (const key of keys.filter((k) => /^wlbTrail:\d+$/.test(k))) {
         const stored = (await store.get(key))[key];
-        if (stored?.items?.some((p) => !pinned(p) && Date.now() - p.seenAt >= 30 * DAY)) {
+        if (stored?.ignored?.length || stored?.items?.some((p) => !pinned(p) && Date.now() - p.seenAt >= 30 * DAY)) {
           await write({ viewer: key.slice(9), action: 'prune' }, false);
         }
       }
@@ -104,23 +195,36 @@ export function installTrail() {
   async function write(msg, fromPage) {
     const key = keyFor(msg.viewer);
     const store = chrome.storage.local;
-    const state = await store.get(['consent', 'capture', key]);
+    const state = await store.get(['consent', 'capture', 'wlbViewerId', key]);
     if (!state.consent) return { ok: false };
-    if (fromPage && (!['record', 'later'].includes(msg.action) || !state.capture || !state[key]?.enabled)) return { ok: false };
+    if (msg.action !== 'prune' && state.wlbViewerId && state.wlbViewerId !== msg.viewer) return { ok: false };
+    if (fromPage) {
+      const capture = !!state.capture && !!state[key]?.enabled;
+      if (msg.action === 'record' ? !capture : msg.action !== 'later' || !(state[key]?.laterButton ?? capture)) return { ok: false };
+    }
+    if (msg.action === 'archive') {
+      const sent = directReplies(msg.viewer, msg.rows);
+      if (!state[key]?.items?.some(p => p.later && answersItem(replyFor(sent, p), p))) return { ok: true };
+    }
     const data = updateTrail(state[key], msg);
     const patch = { [key]: data };
     if (msg.action === 'enable' && data.enabled) patch.capture = true;
     await store.set(patch);
     return { ok: true };
   }
+  function enqueue(msg, page = false) {
+    pending = pending.then(() => write(msg, page)).catch((e) => ({ ok: false, full: e.message === 'full' }));
+    return pending;
+  }
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (sender.id !== chrome.runtime.id || msg?.type !== 'trail' || !ID.test(msg.viewer)) return;
     const page = sender.origin === 'https://x.com';
     if (!page && sender.url !== chrome.runtime.getURL('src/panel.html')) return;
-    pending = pending.then(() => write(msg, page)).catch((e) => ({ ok: false, full: e.message === 'full' }));
-    pending.then(reply).catch(() => {});
+    if (msg.action === 'notified') return;
+    enqueue(msg, page).then(reply).catch(() => {});
     return true;
   });
+  return enqueue;
 }
 
 function dateString(d) {
@@ -159,7 +263,7 @@ export function resetTrail(keepModel = false) {
   document.getElementById('trail').replaceChildren();
 }
 
-export function renderTrail({ me, en, searchTools }) {
+export function renderTrail({ me, en, searchTools, openIdea }) {
   const viewer = me?.viewerId;
   const box = document.getElementById('trail');
   const t = (zh, english) => en ? english : zh;
@@ -371,7 +475,8 @@ export function renderTrail({ me, en, searchTools }) {
     const later = toggle('later', t('稍后再回', 'Later'), t('已加入待回', 'In Later'));
     const remove = button(t('删除', 'Delete'), () => change('remove', { id: p.id }));
     const title = link((p.name || '') + ' @' + p.handle, p);
-    const actions = el('div', { className: 'btns' }, saved, later, remove);
+    const idea = button(t('记灵感', 'Add note'), () => openIdea(p, viewer));
+    const actions = el('div', { className: 'btns' }, saved, later, idea, remove);
     if (p.position) {
       const resume = link(t('继续阅读', 'Resume'), p.position);
       if (p.position.id === p.id) resume.href += '#wlb-resume';
@@ -383,6 +488,7 @@ export function renderTrail({ me, en, searchTools }) {
     if (match) {
       const label = match.reason === 'similar' ? t('话题相近', 'Similar topic') :
         match.reason === 'literal' ? t('字面匹配', 'Exact text') :
+        match.reason === 'all' ? t('全部线索命中 · ', 'All terms · ') + match.hits.slice(0, 3).join(en ? ', ' : '、') :
         match.reason === 'author' ? t('作者匹配', 'Author match') :
         t('线索 · ', 'Clues · ') + match.hits.slice(0, 3).join(en ? ', ' : '、');
       const badge = el('span', { className: 'trailReason', textContent: label });

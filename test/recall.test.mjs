@@ -10,6 +10,23 @@ const find = (items, value, ranks) => {
   return recallPosts(memoryScope(items, clues), clues, ranks);
 };
 
+test('找单字和多字中文线索，保留显式分开的单个汉字，完整命中优先', () => {
+  const items = [make(1, '换个水碗，家里更干净'), make(2, '这只狗竟然把猫的水碗打翻了'), make(3, '小狗散步')];
+  assert.deepEqual(memoryClues('猫　狗').terms, ['猫', '狗']);
+  assert.deepEqual(find(items, '猫 狗')[0].hits, ['猫', '狗']);
+  assert.equal(find(items, '猫 水碗')[0].post.id, '2');
+  assert.equal(find(items, '猫、狗')[0].post.id, '2');
+  assert.deepEqual(find(items, '@Author1 猫 狗'), []);
+  assert.equal(memoryClues('这个东西怎么卖').terms.includes('卖'), false);
+});
+
+test('全词匹配排在语义候选前，原句仍优先，语义分不改变完整词命中的分类', () => {
+  const items = [make(1, '订阅还是买断？'), make(2, '只买断了一个版本，后来改了定价'), make(3, '定价 买断'), make(4, '长期付费')];
+  const matches = find(items, '定价 买断', [{ id: '1', score: .8 }, { id: '4', score: .79 }, { id: '2', score: .75 }]);
+  assert.deepEqual(matches.map(m => [m.post.id, m.reason]), [['3','literal'], ['2','all'], ['1','similar'], ['4','similar']]);
+  assert.equal(find(items.slice(0, 2), '定价 买断', [{ id: '1', score: .8 }])[0].post.id, '2');
+});
+
 test('输入分隔的中文短词要保留完整线索。较新但只命中一半的候选不能压过完整命中', () => {
   const examples = [
     ['定价 买断', '两个客户想买断，我把定价方式改成一次性收费。', '如何定价还得看需求。'],

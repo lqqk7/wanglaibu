@@ -1,6 +1,10 @@
-.cleanSettings { display: grid; gap: 7px; width: 100%; min-width: 0; padding-block: 9px; }
-.cleanHeading { display: flex; align-items: center; }
+.cleanSettings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; width: 100%; min-width: 0; padding-block: 9px; }
+.cleanHeading { display: flex; flex-wrap: wrap; align-items: center; }
 .cleanHeading .setting-tip strong { color: var(--in); }
+.cleanHeading .cleanPause {
+  margin-left: auto; padding: 3px 9px; font-size: 12px; min-height: 30px; color: var(--in);
+  background: var(--tint); border-color: transparent; white-space: normal;
+}
 .cleanSettings > .dim:empty { display: none; }
 .cleanSettings .cleanModes {
   display: grid;
@@ -22,6 +26,11 @@
 }
 .cleanSettings .cleanModes [aria-pressed=true] { color: var(--in); background: var(--sheet); border-color: var(--edge); }
 .cleanSettings summary { color: var(--in); font-size: 13px; font-weight: 600; }
+.cleanReport { min-width: 0; font-variant-numeric: tabular-nums; }
+.cleanReport canvas { display: block; width: 100%; height: auto; margin-block: 8px; border: 1px solid var(--rule); border-radius: 8px; }
+.cleanReport .cleanActions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.cleanActions button { font-size: 13px; min-height: 34px; padding: 5px; white-space: normal; }
+.cleanReport p:empty { display: none; }
 .cleanSettings ul { max-height: 36vh; overflow-y: auto; }
 .cleanSettings li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding-block: 4px; }
 .cleanSettings li button { min-height: 32px; font-size: 13px; padding-inline: 9px; }
@@ -38,6 +47,9 @@
 }
 .cleanRules button { font-size: 13px; min-height: 34px; padding-inline: 9px; }
 .cleanRules form button { color: var(--in); background: var(--tint); }
+.cleanRules > label { display: block; margin-top: 8px; }
+.cleanRules .cleanPreview { display: block; margin-top: 5px; padding: 6px 8px; font-size: 13px; }
+.cleanRules .cleanResult { overflow-wrap: anywhere; color: var(--body); }
 .cleanRules .dim:not(:empty) { margin-top: 5px; }
 .ruleList { max-height: 38vh; overflow: auto; overscroll-behavior: contain; margin-top: 5px; padding: 2px; }
 .ruleList strong { display: block; font-size: 12px; margin: 7px 0 4px; color: var(--dim); }

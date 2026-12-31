@@ -92,6 +92,42 @@ export async function allPosts(viewerId, { includeLegacy = true } = {}) {
   for (const p of rows) selected.set(p.id, p);
   return [...selected.values()];
 }
+// 只读取当前账号选中的原帖。灵感夹和待回清单不需要把整份首页记录加载到侧栏。
+export async function getIdeaPosts(viewerId, ids, now = Date.now()) {
+  const valid = id => typeof id === 'string' && /^\d{1,25}$/.test(id);
+  if (!valid(viewerId)) return [];
+  const keys = [...new Set(ids)].filter(valid);
+  if (!keys.length) return [];
+  const store = (await open()).transaction('posts').objectStore('posts');
+  const posts = await Promise.all(keys.map(id => result(store.get([viewerId, id]))));
+  return posts.filter(p => p && p.viewerId === viewerId && p.postedAt > now - KEEP && p.postedAt <= now);
+}
+// 近七天以外只取本人直接答过的来帖。已发回复只读索引上的方向、时间和父帖编号。
+export async function getInboxPosts(viewerId, exchanges, now = Date.now()) {
+  if (!chatId(viewerId)) return [];
+  const received = new Map(), sent = new Map(), read = new Set();
+  for (const r of exchanges) {
+    if (r.me !== viewerId || !chatId(r.id) || !chatId(r.uid) || r.at > now || !(r.at > now - KEEP)) continue;
+    if (r.direction === 'out') sent.set(r.id, r);
+    else if (r.direction == null || r.direction === 'in') {
+      received.set(r.id, r);
+      if (r.at > now - 7 * 864e5) read.add(r.id);
+    }
+  }
+  const index = sent.size && (await open()).transaction('posts').objectStore('posts').index('chat');
+  const routes = await Promise.all([...sent].map(async ([id, r]) => {
+    const c = await result(index.openKeyCursor(IDBKeyRange.bound([viewerId, id], [viewerId, id, []])));
+    if (!c) return;
+    const [, , uid, postedAt, replyTo, replyToPost] = c.key;
+    if (uid !== viewerId || r.at !== postedAt || r.uid !== replyTo) return;
+    const parent = received.get(replyToPost);
+    if (parent?.uid === replyTo && parent.at <= postedAt) read.add(replyToPost);
+    return { viewerId, id, uid, postedAt, replyTo, replyToPost };
+  }));
+  const incoming = await getIdeaPosts(viewerId, read, now);
+  const rows = incoming.filter(p => p.uid === received.get(p.id).uid && p.postedAt === received.get(p.id).at);
+  return rows.concat(routes.filter(Boolean));
+}
 export const sentReplies = async (me) => result((await open()).transaction('sent').objectStore('sent').index('me').getAll(me));
 export const allSent = () => all('sent');
 export const repliesFrom = async (me, uid) => result((await open()).transaction('replies').objectStore('replies').index('who').getAll([me, uid]));

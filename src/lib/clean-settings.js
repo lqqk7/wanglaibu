@@ -1,5 +1,7 @@
 import { bindHelp } from './setting-help.js';
 import { ruleEditor } from './clean-rules.js';
+import { cleanReport } from './clean-report.js';
+import { nextMidnight } from './clean-stats.js';
 
 // 设置页和「值得读」共用同一份账号设置。切号时立即丢弃上个账号的界面及异步回调。
 const panels = new WeakMap();
@@ -32,8 +34,8 @@ function cleanHeading(en, title, modes) {
     tip.append(line);
   }
   tip.append(element('p', en
-    ? 'Reposts use the original text and author. Quotes, photos, videos and external links are skipped. Edit rules in Settings → X pages.'
-    : '转帖按原文和原作者判断。跳过引用帖和带图、视频或外链的帖子。可在「设置 → X 页面」增删规则。'));
+    ? 'Reposts use the original text and author. Quotes, photos, videos and external links are skipped. Preview or edit rules below.'
+    : '转帖按原文和原作者判断。跳过引用帖和带图、视频或外链的帖子。下方可预览和增删规则。'));
   tip.append(element('p', en
     ? 'Choose “Always show this author” to leave their posts untouched.'
     : '点「始终显示此人」可将作者设为例外。'));
@@ -44,14 +46,16 @@ function cleanHeading(en, title, modes) {
 
 export async function renderCleanSettings({ box, viewer, en }) {
   const previous = panels.get(box);
-  if (previous) chrome.storage.onChanged.removeListener(previous);
+  if (previous) previous();
   const key = 'wlbClean:' + viewer, list = 'wlbCleanAllow:' + viewer;
-  const current = () => panels.get(box) === changed;
+  const current = () => panels.get(box) === dispose;
   const valid = state => !!(state.consent && /^\d{1,25}$/.test(viewer) && (!state.wlbViewerId || state.wlbViewerId === viewer));
   const ruleKey = 'wlbCleanRules:' + viewer;
-  const editor = box.id === 'pageClean' ? ruleEditor(en, ruleKey, update) : null;
-  const keys = ['consent', 'wlbViewerId', key, list];
-  if (editor) keys.push(ruleKey);
+  const editor = ruleEditor(en, ruleKey, update, box.id === 'pageClean' ? 'cleanRuleInput' : box.id + 'RuleInput');
+  const pauseKey = 'wlbCleanPause:' + viewer, dayKey = 'wlbCleanDay:' + viewer;
+  const report = cleanReport(en);
+  const keys = ['consent', 'wlbViewerId', key, list, ruleKey, pauseKey, dayKey];
+  let wake, ready = false, enabled = false;
   const title = element('strong', en ? 'Clean timeline' : '清爽时间线');
   const switches = element('div');
   switches.className = 'cleanModes';
@@ -65,26 +69,51 @@ export async function renderCleanSettings({ box, viewer, en }) {
   details.append(summary, names);
   const modes = en ? { off: 'Off', mark: 'Mark only', fold: 'Collapse' } : { off: '关闭', mark: '只标记', fold: '收起' };
   box.classList.add('cleanSettings');
-  box.replaceChildren(cleanHeading(en, title, modes), switches, note, details);
-  if (editor) box.append(editor.box);
+  const heading = cleanHeading(en, title, modes);
+  const pause = element('button');
+  pause.className = 'cleanPause';
+  pause.hidden = true;
+  pause.type = 'button';
+  pause.onclick = () => update(data => {
+    if (!['mark', 'fold'].includes(data[key])) return;
+    const now = Date.now();
+    return { [pauseKey]: data[pauseKey] > now ? 0 : now + 30 * 60000 };
+  });
+  heading.append(pause);
+  box.replaceChildren(heading, switches, note, details, report.box, editor.box);
   for (const [mode, label] of Object.entries(modes)) {
     const b = element('button', label);
     b.disabled = true;
     b.type = 'button';
     b.dataset.cleanMode = mode;
-    b.onclick = () => update(() => ({ [key]: mode }));
+    b.onclick = () => update(() => ({ [key]: mode, [pauseKey]: 0 }));
     switches.append(b);
   }
 
   function show(state) {
-    const ready = valid(state);
+    ready = valid(state);
     const mode = ready && ['mark', 'fold'].includes(state[key]) ? state[key] : 'off';
+    enabled = mode !== 'off';
+    const now = Date.now();
+    const until = enabled && state[pauseKey] > now ? state[pauseKey] : 0;
+    pause.hidden = !enabled;
+    pause.textContent = until ? (en ? 'Resume now' : '立即恢复') : (en ? 'Pause 30 min' : '暂停 30 分钟');
+    clearTimeout(wake);
+    if (ready && (enabled || state[dayKey])) {
+      const next = Math.min(until || Infinity, nextMidnight(now));
+      wake = setTimeout(() => { if (current() && box.isConnected) update(); }, next - now + 15);
+    }
     for (const b of switches.children) {
       b.disabled = !ready;
       b.setAttribute('aria-pressed', String(b.dataset.cleanMode === mode));
     }
     note.textContent = ready ? '' : (en ? 'Connect your X account to change this setting.' : '连接 X 账号后可设置。');
-    editor?.show(ready, state[ruleKey]);
+    if (until) {
+      const time = new Date(until).toLocaleTimeString(en ? 'en-US' : 'zh-CN', { hour: '2-digit', minute: '2-digit' });
+      note.textContent = en ? 'Paused until ' + time + '. Counting is paused too.' : '已暂停过滤和统计，' + time + ' 自动恢复。';
+    }
+    report.show(ready ? state[dayKey] : null, enabled);
+    editor.show(ready, state[ruleKey]);
     const authors = ready && Array.isArray(state[list]) ? state[list].filter(h => /^\w{1,15}$/.test(h)) : [];
     details.hidden = !authors.length;
     summary.textContent = (en ? 'Always show' : '始终显示') + ' (' + authors.length + ')';
@@ -119,11 +148,22 @@ export async function renderCleanSettings({ box, viewer, en }) {
   }
   function changed(changes, area) {
     if (area !== 'local' || !keys.some(k => changes[k])) return;
-    if (!box.isConnected) return chrome.storage.onChanged.removeListener(changed);
-    if (changes.consent && !changes.consent.newValue) { ++seq; show({}); return; }
+    if (!box.isConnected) return dispose();
+    if ((changes.consent && !changes.consent.newValue) ||
+        (changes.wlbViewerId && changes.wlbViewerId.newValue !== viewer)) { ++seq; show({}); return; }
+    // 浏览计数可能频繁到达。不要为此打断规则编辑和例外列表的键盘焦点。
+    if (!keys.some(k => k !== dayKey && changes[k])) {
+      if (ready) report.show(changes[dayKey].newValue, enabled);
+      return;
+    }
     update();
   }
-  panels.set(box, changed);
+  function dispose() {
+    clearTimeout(wake);
+    chrome.storage.onChanged.removeListener(changed);
+    if (current()) panels.delete(box);
+  }
+  panels.set(box, dispose);
   chrome.storage.onChanged.addListener(changed);
   if (!viewer) show({});
   else await update();

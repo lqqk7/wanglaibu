@@ -1,0 +1,17 @@
+.relationship-alert > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.relationship-alert strong { font-weight: 600; }
+.rel-starBack strong { color: var(--fans); }
+.rel-back strong { color: var(--in); }
+.rel-activeLost strong { color: var(--out); }
+.rel-newContact strong { color: var(--name); }
+.relationship-alert small { display: block; margin-top: 3px; font-size: 13px; color: var(--dim); }
+.relationship-more {
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 0;
+  white-space: normal;
+  color: var(--in);
+  background: none;
+}
+.relationship-more:focus-visible { outline-offset: -3px; }

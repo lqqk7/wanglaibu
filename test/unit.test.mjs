@@ -775,7 +775,7 @@ test('后台批量下载：超过 10 张图支持 ZIP 打包成单个文件，�
       createDocument: async () => { offscreenOpen = true; },
       closeDocument: async () => { offscreenOpen = false; },
     },
-    storage: { local: { onChanged: { addListener() {} }, get: async (keys) => Object.fromEntries(keys.map((k) => [k, store[k]])) } },
+    storage: { onChanged: { addListener() {} }, local: { onChanged: { addListener() {} }, get: async (keys) => Object.fromEntries(keys.map((k) => [k, store[k]])) } },
     permissions: { contains: async () => true },
     downloads: {
       onChanged: { addListener: (fn) => { onDlChanged = fn; } },

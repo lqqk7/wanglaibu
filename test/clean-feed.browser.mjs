@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE || 'playwright-core');
-const source = path => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8');
+const source = path => readFileSync(process.env.WLB_UNPACKED
+  ? process.env.WLB_UNPACKED + '/src/' + path : new URL('../src/' + path, import.meta.url), 'utf8');
 function article(id, author, text, extra = '') {
   return `<article data-testid="tweet" id="p${id}"><div class="content">
     <div data-testid="User-Name"><a href="/${author}">@${author}</a>
@@ -44,7 +45,7 @@ test('首页控件、侧栏两处同步、失效恢复及节点复用', async t 
   page.setDefaultTimeout(4000);
   await page.route('**/*', route => {
     if (route.request().url() === 'https://feed.test/home') return route.fulfill({ contentType: 'text/html', body: html });
-    const module = route.request().url().match(/^https:\/\/feed\.test\/(lib\/(?:clean-settings|setting-help|clean-rules|invites)\.js)$/);
+    const module = route.request().url().match(/^https:\/\/feed\.test\/(lib\/(?:clean-settings|setting-help|clean-rules|clean-report|clean-stats|print|i18n|invites)\.js)$/);
     if (module) return route.fulfill({ contentType: 'text/javascript', body: source(module[1]) });
     requests.push(route.request().url());
     return route.abort();
@@ -121,8 +122,22 @@ test('首页控件、侧栏两处同步、失效恢复及节点复用', async t 
   await click(editor, '添加');
   assert.match(await page.locator(editor + ' [role=status]').innerText(), /请输入/);
   await input.fill('来组个队');
+  const preview = page.locator(editor + ' .cleanPreview');
+  const result = page.locator(editor + ' .cleanResult');
+  await preview.fill('早安！来组个队👋🏻');
+  assert.match(await result.innerText(), /添加后.*命中「来组个队」/);
+  assert.equal(await page.evaluate(() => state['wlbCleanRules:42']), undefined);
+  await preview.fill('来组个队？');
+  assert.match(await result.innerText(), /保留.*问句/);
+  await preview.fill('今天没空来组个队');
+  assert.match(await result.innerText(), /保留.*其他内容/);
+  await preview.fill('早安！来组个队👋🏻');
   await input.press('Enter');
   await page.locator(editor).getByRole('button', { name: '删除 来组个队' }).waitFor();
+  assert.match(await result.innerText(), /当前规则.*命中「来组个队」/);
+  await page.locator('#one .cleanRules summary').click();
+  await page.locator('#one .cleanRules').getByRole('button', { name: '删除 来组个队' }).waitFor();
+  await page.locator('#one .cleanRules summary').click();
   await input.fill('来组个队');
   await click(editor, '添加');
   assert.match(await page.locator(editor + ' [role=status]').innerText(), /已.*存在/);
@@ -132,6 +147,19 @@ test('首页控件、侧栏两处同步、失效恢复及节点复用', async t 
   await changeText('早安！来组个队');
   await counts(0, 0);
   await click('#one', '只标记');
+  await counts(4, 0);
+  const start = Date.now();
+  await click('#pageClean', '暂停 30 分钟');
+  await counts(0, 0);
+  const until = await page.evaluate(() => state['wlbCleanPause:42']);
+  assert.ok(until >= start + 1800000 && until <= Date.now() + 1800000);
+  assert.match(await page.locator('#one > [role=status]').innerText(), /暂停过滤和统计.*自动恢复/);
+  await click('#one', '立即恢复');
+  await counts(4, 0);
+  await set({ 'wlbCleanPause:42': Date.now() + 450 });
+  await counts(0, 0);
+  await page.locator('#p4 [data-wlb-clean]').waitFor();
+  await page.locator('#pageClean').getByRole('button', { name: '暂停 30 分钟' }).waitFor();
   await counts(4, 0);
   assert.match(await page.locator('#p4 [data-wlb-clean]').innerText(), /自定义规则/);
   await click(editor, '删除 来组个队');
@@ -165,7 +193,7 @@ test('首页控件、侧栏两处同步、失效恢复及节点复用', async t 
   await click('#p1', '撤销');
   await counts(3, 2);
   await click('#p2', '始终显示此人');
-  await page.locator('#one summary').click();
+  await page.locator('#one summary').filter({ hasText: '始终显示' }).click();
   await click('#one', '移除 @test_a');
   await counts(3, 2);
   assert.deepEqual(await page.evaluate(() => state['wlbCleanAllow:42']), []);
@@ -191,6 +219,13 @@ test('首页控件、侧栏两处同步、失效恢复及节点复用', async t 
   await set({ lang: 'en' });
   await render('42', true);
   await settle();
+  await page.locator('#one .cleanRules summary').click();
+  const enPreview = page.locator('#one .cleanPreview');
+  await enPreview.fill('F4F?');
+  assert.match(await page.locator('#one .cleanResult').innerText(), /Keep.*Question/);
+  await enPreview.fill('Like for like!');
+  assert.match(await page.locator('#one .cleanResult').innerText(), /Current rules.*Matches.*Like for like/);
+  await page.locator('#one .cleanRules summary').click();
   await page.locator('#pageClean > .cleanHeading .setting-help').click();
   assert.match(await page.getByRole('tooltip').innerText(), /X Home.*Off.*Mark only.*Collapse.*Always show this author/s);
   await page.keyboard.press('Escape');
@@ -227,6 +262,26 @@ test('首页控件、侧栏两处同步、失效恢复及节点复用', async t 
   await counts(0, 0);
   await click('#one', 'Collapse');
   await counts(2, 2);
+  // 合成前后台切换，不依赖无头浏览器对不同标签的可见性实现。
+  await page.evaluate(() => {
+    window.views = [];
+    chrome.runtime.sendMessage = async msg => { views.push(msg); return { ok: true }; };
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.scrollTo(0, 0);
+  });
+  await page.waitForTimeout(800);
+  assert.deepEqual(await page.evaluate(() => views), []);
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(() => views.length > 0);
+  const [visit] = await page.evaluate(() => views);
+  assert.equal(visit.viewer, '43');
+  assert.equal(visit.type, 'wlbCleanView');
+  assert.ok(visit.rows.some(row => row.reason === 'mutual' && row.folded));
+  assert.ok(visit.rows.every(row => Object.keys(row).sort().join() === 'folded,id,reason'));
   await set({ consent: null });
   await render(null, true);
   await counts(0, 0);

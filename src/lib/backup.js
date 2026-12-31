@@ -1,5 +1,5 @@
 // 备份文件的生成和检查，纯函数。文件可能被改过，读进来的每个字段都要核对类型。
-import { SCAN_COOL_DEFAULT, cleanCap, cleanCool, cleanTags, cleanTagNames, emptyState } from './relations.js';
+import { EVENT_LIMIT, SCAN_COOL_DEFAULT, cleanCap, cleanCool, cleanTags, cleanTagNames, emptyState, followHistory } from './relations.js';
 import { cleanRetention } from './social-data.js';
 import { normalizeReading } from './reading.js';
 import { cleanTrail } from './trail.js';
@@ -24,7 +24,7 @@ function cleanUser(v, id) {
 export function cleanState(v) {
   const s = obj(v);
   const counts = obj(s.counts);
-  return {
+  const state = {
     ...emptyState(),
     users: map(s.users, cleanUser),
     followingIds: ids(s.followingIds), followingAt: num(s.followingAt) || 0, followingDone: !!s.followingDone,
@@ -45,7 +45,7 @@ export function cleanState(v) {
       return list.length ? list : null;
     }),
     met: map(s.met, num),
-    events: arr(s.events).filter((e) => ID.test(obj(e).id) && num(e.at) && ['in', 'out', 'follow', 'unfollow'].includes(e.type)).map((e) => ({ id: String(e.id), at: e.at, type: e.type })).sort((a, b) => a.at - b.at).slice(-5000),
+    events: arr(s.events).filter((e) => ID.test(obj(e).id) && num(e.at) && ['in', 'out', 'follow', 'unfollow'].includes(e.type)).map((e) => ({ id: String(e.id), at: e.at, type: e.type })).sort((a, b) => a.at - b.at),
     counts: num(counts.followers) == null ? null : { followers: counts.followers, following: num(counts.following) },
     history: arr(s.history).filter((h) => num(obj(h).at) && num(h.n) != null).map((h) => ({ at: h.at, n: h.n })).sort((a, b) => a.at - b.at).slice(-3000),
     daily: Object.fromEntries(Object.entries(obj(s.daily)).filter(([k]) => /^\d{4}-\d\d-\d\d$/.test(k)).map(([k, v]) => { const d = obj(v); return [k, { posts: num(d.posts) || 0, replies: num(d.replies) || 0, views: num(d.views) || 0, blue: num(d.blue), in: num(d.in) || 0, out: num(d.out) || 0 }]; })),
@@ -54,6 +54,20 @@ export function cleanState(v) {
     gap: Number.isFinite(s.gap) ? s.gap : null,
     unseen: Number.isFinite(s.unseen) ? s.unseen : 0,
   };
+  // 先提取操作保护，再截断动态，避免旧备份中仅存的操作依据被丢弃。
+  if (s.followHistory && typeof s.followHistory === 'object' && !Array.isArray(s.followHistory)) {
+    state.followHistory = map(s.followHistory, h =>
+      num(obj(h).at) && ['follow', 'seen', 'unfollow', 'missing'].includes(h.type)
+        ? { at: h.at, type: h.type } : { at: 0, type: 'missing' });
+    for (const { id, at, type } of state.events) {
+      const h = state.followHistory[id];
+      if (h && h.at >= at) continue;
+      if (type === 'unfollow') state.followHistory[id] = { at, type };
+      if (type === 'follow' && h?.type !== 'unfollow') state.followHistory[id] = { at, type: 'missing' };
+    }
+  } else state.followHistory = followHistory(state);
+  state.events = state.events.slice(-EVENT_LIMIT);
+  return state;
 }
 function cleanPost(v) {
   const p = obj(v);
@@ -88,18 +102,19 @@ export function make(saved, posts, replies, at, sent = [], includeReading = fals
   const accounts = Object.fromEntries(Object.entries(saved).filter(([k]) => /^state_\d+$/.test(k)).map(([k, v]) => [k.slice(6), v]));
   const trails = {}, readings = {}, cleans = {}, cleanRules = {};
   const cleanIds = new Set();
+  const libraryIds = new Set();
   for (const [key, value] of Object.entries(saved)) {
     if (includeReading && /^reading_\d{1,25}$/.test(key)) {
       const id = key.slice('reading_'.length);
       readings[id] = normalizeReading(value);
-      accounts[id] ??= emptyState();
+      if (!accounts[id]) libraryIds.add(id);
     }
     const cleanKey = /^wlbClean(?:Allow|Rules)?:(\d{1,25})$/.exec(key);
     if (cleanKey) cleanIds.add(cleanKey[1]);
     if (!/^wlbTrail:\d{1,25}$/.test(key)) continue;
     const id = key.slice('wlbTrail:'.length);
     trails[id] = cleanTrail(value);
-    accounts[id] ??= emptyState();
+    if (!accounts[id]) libraryIds.add(id);
   }
   for (const id of cleanIds) {
     const c = cleanClean({ mode: saved['wlbClean:' + id], allow: saved['wlbCleanAllow:' + id], rules: saved['wlbCleanRules:' + id] });
@@ -108,11 +123,16 @@ export function make(saved, posts, replies, at, sent = [], includeReading = fals
     if (c.rules && !accounts[id]) cleanRules[id] = c;
     else {
       cleans[id] = c;
-      accounts[id] ??= emptyState();
+      if (!accounts[id]) libraryIds.add(id);
     }
   }
   const { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs, showDays, showReplies, showLastChat, showTags, profileBond } = saved;
-  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs, showDays, showReplies, showLastChat, showTags, profileBond }, accounts, posts, replies, sent, trails, readings, cleans, ...(Object.keys(cleanRules).length ? { cleanRules } : {}) };
+  return { app: 'wanglaibu', version: 1, at, settings: { caps, cool, scanCool, lang, analyticsZh, replyCtx, followBtn, idleDays, hotListId, mediaSaveAs, showDays, showReplies, showLastChat, showTags, profileBond }, accounts, posts, replies, sent, trails, readings, cleans,
+    ...(libraryIds.size ? { libraryIds: [...libraryIds] } : {}), ...(Object.keys(cleanRules).length ? { cleanRules } : {}) };
+}
+
+export function accountIds(data) {
+  return [...new Set(['accounts', 'trails', 'readings', 'cleans', 'cleanRules'].flatMap(k => Object.keys(data[k] || {})))];
 }
 
 // 不是往来簿的备份，返回 null
@@ -121,12 +141,17 @@ export function read(text) {
   try { d = obj(JSON.parse(text)); } catch { return null; }
   if (d.app !== 'wanglaibu' || d.version !== 1) return null;
   const accounts = map(d.accounts, cleanState);
-  const cleans = map(d.cleans, (value, id) => accounts[id] && cleanClean(value));
+  // 可以从未扫过名单的电脑单独带回待回项、专题和设置，不能因此覆盖目的地的名册、断点和保护。
+  const libraries = new Set(ids(d.libraryIds));
+  const allowed = id => accounts[id] || libraries.has(id);
+  const cleans = map(d.cleans, (value, id) => allowed(id) && cleanClean(value));
   Object.assign(cleans, map(d.cleanRules, (value, id) => {
     const c = !accounts[id] && cleanClean(value);
     return c?.rules && c;
   }));
-  if (!Object.keys(accounts).length && !Object.keys(cleans).length) return null;
+  const readings = map(d.readings, (value, id) => allowed(id) && normalizeReading(value));
+  const trails = map(d.trails, (value, id) => allowed(id) && cleanTrail(value));
+  if (!accountIds({ accounts, cleans, trails, readings }).length) return null;
   const set = obj(d.settings);
   const settings = {};
   if (set.caps) settings.caps = { follow: cleanCap(obj(set.caps).follow), unfollow: cleanCap(obj(set.caps).unfollow) };
@@ -144,8 +169,6 @@ export function read(text) {
   if (typeof set.showLastChat === 'boolean') settings.showLastChat = set.showLastChat;
   if (typeof set.showTags === 'boolean') settings.showTags = set.showTags;
   if (typeof set.profileBond === 'boolean') settings.profileBond = set.profileBond;
-  const readings = map(d.readings, (value, id) => accounts[id] && normalizeReading(value));
-  const trails = map(d.trails, (value, id) => accounts[id] && cleanTrail(value));
   const sent = arr(d.sent).map(cleanReply).filter(Boolean).map((r) => ({ ...r, direction: 'out' }));
   return { readings, trails, cleans, sent, at: num(d.at) || 0, accounts, settings, posts: arr(d.posts).map(cleanPost).filter(Boolean), replies: arr(d.replies).map(cleanReply).filter(Boolean) };
 }

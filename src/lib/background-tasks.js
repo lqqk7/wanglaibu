@@ -53,7 +53,9 @@ async function closePage(job, restored = false) {
 
 async function notify(job) {
   if (!await chrome.permissions.contains({ permissions: ['notifications'] })) return;
-  const en = pickLang((await chrome.storage.local.get('lang')).lang, chrome.i18n.getUILanguage()) === 'en';
+  const { lang, wlbTaskNotifications } = await chrome.storage.local.get(['lang', 'wlbTaskNotifications']);
+  if (wlbTaskNotifications === false) return;
+  const en = pickLang(lang, chrome.i18n.getUILanguage()) === 'en';
   const done = job.phase === 'complete';
   await chrome.notifications.create(key(job.viewerId), {
     type: 'basic', iconUrl: chrome.runtime.getURL('icons/128.png'), title: en ? 'Wanglaibu' : '往来簿',
@@ -85,7 +87,8 @@ function candidates(job, state, fans, out) {
     users[u.id] = u;
     followingIds.push(u.id);
   }
-  return { ...state, users, known, followerIds, followingIds, followingDone: job.followingOK };
+  // 旧名册先按原始名单迁移，不能把本轮筛过的少数候选当成上次完整的关注名单。
+  return { ...state, followHistory: R.followHistory(state), users, known, followerIds, followingIds, followingDone: job.followingOK };
 }
 
 async function eligible(job, state, uid) {

@@ -78,8 +78,8 @@ export function initModels({ $, el, locale, allowed, confirmBox }) {
     const title = t('足迹语义搜索', 'Semantic history search');
     const downloading = rows.some(r => r.status === 'downloading');
     card.replaceChildren(el('h2', {}, title, el('span', { className: 'dim' }, used)),
-      el('p', { className: 'note dim' }, t('想不起原话时，在「足迹」选「凭记忆找」。BGE 帮你找意思相近的中文帖子，离线运行。',
-        'Choose “By memory” in History to find Chinese posts by meaning. BGE runs offline.')),
+      el('p', { className: 'note dim' }, t('BGE 在本机比对中文帖子的意思。在足迹里「凭记忆找」，也能在灵感夹里找相似观点。',
+        'BGE works offline to find Chinese posts by meaning in History and similar ideas in your notebook.')),
       ...rows.map(rowView),
       el('p', { className: 'note dim' }, downloading
         ? t('正在从 Hugging Face 下载，关闭侧栏会取消下载。', 'Downloading from Hugging Face. Closing the panel cancels the download.')

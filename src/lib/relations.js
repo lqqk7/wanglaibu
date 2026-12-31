@@ -6,6 +6,7 @@ export const CAP_MAX = 200;
 export const COOL_DEFAULT = 30; // 分钟
 export const COOL_MAX = 1440;
 export const SCAN_COOL_DEFAULT = 15; // 分钟，和 X 的限流周期一样长
+export const EVENT_LIMIT = 5000;
 
 export const emptyState = () => ({
   users: {}, // id -> 最近一次看到的资料
@@ -23,6 +24,7 @@ export const emptyState = () => ({
   notes: {}, // id -> 备注
   renames: {}, // id -> [{ at, fromHandle, toHandle, fromName, toName }]
   met: {}, // id -> 第一次扫到的时间
+  followHistory: null, // id -> 本次关注起点或停止回关的依据。null 表示还没有迁移旧名册。
   events: [], // { id, at, type }，type：in 来了、out 走了、follow 我关注、unfollow 我取关
   counts: null, // X 显示的 { followers, following }
   history: [], // 粉丝总数 { at, n }，一天一条
@@ -36,6 +38,38 @@ export const emptyState = () => ({
 export function dayOf(t) {
   const d = new Date(t);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// 操作保护不随动态列表滚动淘汰。旧名册只有最后一次完整关注名单和仍在的操作可作依据。
+export function followHistory(s) {
+  if (s.followHistory) return s.followHistory;
+  const history = {};
+  const mine = new Set(s.followingIds);
+  if (s.events.length >= EVENT_LIMIT) {
+    const first = s.events[0].at;
+    for (const id of Object.keys(s.users)) {
+      // 旧记录有缺口，不能把早就认识的人当成从未取关过的新粉。
+      if (!mine.has(id) && !(s.met[id] > first)) history[id] = { at: first, type: 'missing' };
+    }
+  }
+  for (const { id, at, type } of s.events) {
+    if (history[id]?.at > at) continue;
+    if (type === 'unfollow') history[id] = { at, type };
+    if (type === 'follow') {
+      // 旧版的关注事件也可能只是向锁定账号发出申请。
+      history[id] = { at, type: mine.has(id) && !s.users[id]?.locked ? 'follow' : 'missing' };
+    }
+  }
+  if (s.followingDone && s.followingAt) for (const id of mine) {
+    const h = history[id];
+    if (!h || (h.type !== 'follow' && h.at < s.followingAt)) history[id] = { at: s.followingAt, type: 'seen' };
+  }
+  return history;
+}
+
+export function followStart(history, id) {
+  const h = history[id];
+  return h?.type === 'follow' || h?.type === 'seen' ? h.at : null;
 }
 
 const log = (s, id, at, type) => s.events.push({ id, at, type });
@@ -60,10 +94,13 @@ function meet(s, u, now) {
 // 「正在关注」里每个人都带着他是否关注我，是直接证据，没扫全也能用
 export function applyFollowing(prev, users, { complete, now }) {
   const s = structuredClone(prev);
+  const history = s.followHistory = followHistory(s);
   const before = new Set(s.followingIds);
   for (const u of users) {
     // 上次扫全了没有他，或者上次看到时还没关注，才算新关注
-    if (!before.has(u.id) && (prev.followingDone || prev.users[u.id]?.iFollow === false)) log(s, u.id, now, 'follow');
+    const fresh = !before.has(u.id) && (prev.followingDone || prev.users[u.id]?.iFollow === false);
+    if (fresh) log(s, u.id, now, 'follow');
+    if (!before.has(u.id) || followStart(history, u.id) == null) history[u.id] = { at: now, type: fresh ? 'follow' : 'seen' };
     if (u.followsMe) came(s, u, now);
     else if (s.known[u.id]) {
       s.lost[u.id] = { at: now, confirmed: true };
@@ -75,7 +112,11 @@ export function applyFollowing(prev, users, { complete, now }) {
   const ids = users.map((u) => u.id);
   if (complete) {
     const after = new Set(ids);
-    for (const id of before) if (!after.has(id) && s.users[id]) s.users[id].iFollow = false;
+    for (const id of before) if (!after.has(id)) {
+      if (s.users[id]) s.users[id].iFollow = false;
+      // 确认已不在关注名单，但不知道原因，不替用户自动关注回来。
+      history[id] = { at: now, type: 'missing' };
+    }
   }
   s.followingIds = complete ? ids : [...new Set([...s.followingIds, ...ids])];
   s.followingAt = now;
@@ -87,6 +128,7 @@ export function applyFollowing(prev, users, { complete, now }) {
 // 从最新的往后翻，没翻完就和老名单合并；名单扫全过一次，合并后还算全
 export function applyFollowers(prev, users, { complete, now }) {
   const s = structuredClone(prev);
+  s.followHistory = followHistory(s);
   const seen = new Set(users.map((u) => u.id));
   for (const u of users) {
     came(s, u, now);
@@ -114,7 +156,11 @@ export const isComplete = (end, got, expected) => !!end && Number.isSafeInteger(
 
 // X 显示的总数和扫到的人数本来就差几个（比如被冻结的账号）。完整扫描时记下差多少，快速扫描后再比，多出来的差额就是没认出来的人
 const gapOf = (s) => (s.counts ? s.counts.followers - Object.keys(s.known).length : null);
-export const withGap = (s) => (s.gap == null && s.followersDone ? { ...s, gap: gapOf(s) } : s); // 老版本存的数据没有这一项
+// 打开旧名册时只迁移一次，避免每一行的关注日期都重读整份旧记录。
+export function withGap(s) {
+  if (!s.followHistory) s = { ...s, followHistory: followHistory(s) };
+  return s.gap == null && s.followersDone ? { ...s, gap: gapOf(s) } : s;
+}
 export const canQuick = (s) => s.based && s.gap != null;
 export function reconcile(s, followers, full) {
   const now = followers == null ? null : followers - Object.keys(s.known).length;
@@ -123,7 +169,7 @@ export function reconcile(s, followers, full) {
 }
 
 function prune(s) {
-  s.events = s.events.slice(-5000);
+  s.events = s.events.slice(-EVENT_LIMIT);
   const used = new Set([...s.followingIds, ...s.followerIds, ...s.events.map((e) => e.id), ...['lost', 'known', 'keep', 'notes', 'tags', 'starred'].flatMap((k) => Object.keys(s[k] || {}))]);
   for (const id of Object.keys(s.users)) if (!used.has(id)) { delete s.users[id]; delete s.met[id]; if (s.renames) delete s.renames[id]; }
   return s;
@@ -131,13 +177,24 @@ function prune(s) {
 
 export function afterAction(prev, id, action, now) {
   const s = structuredClone(prev);
+  const history = s.followHistory = followHistory(s);
   const u = s.users[id];
   const on = action === 'follow';
   // 对方锁了账号时，关注只是发出申请
-  if (u) on && u.locked ? (u.requested = true) : (u.iFollow = on);
+  if (on && u?.locked) {
+    u.requested = true;
+    history[id] ??= { at: now, type: 'missing' };
+    return s;
+  }
+  if (u) {
+    u.requested = false;
+    u.iFollow = on;
+  }
   s.followingIds = s.followingIds.filter((x) => x !== id);
-  if (on && !u?.locked) s.followingIds.unshift(id); // 名单是最近的在前
+  if (on) s.followingIds.unshift(id); // 名单是最近的在前
+  history[id] = { at: now, type: action };
   log(s, id, now, action);
+  if (s.events.length > EVENT_LIMIT) s.events = s.events.slice(-EVENT_LIMIT);
   return s;
 }
 
@@ -146,13 +203,19 @@ export function absorb(prev, list, now) {
   let s = prev;
   for (const e of list) {
     if (!/^\d+$/.test(e?.id) || !['follow', 'unfollow'].includes(e.action)) continue;
-    if (e.user?.id === e.id && !s.users[e.id]) {
+    // 面板关着时的时间线操作可能晚于更新的取关记录才送达，不能覆盖新决定。
+    const at = e.at || now;
+    if (followHistory(s)[e.id]?.at > at) continue;
+    const old = s.users[e.id];
+    if (e.user?.id === e.id && !old) {
       s = structuredClone(s);
       const { at, ...u } = e.user;
       s.users[e.id] = u;
       s.met[e.id] ??= e.at || now;
+    } else if (e.user?.id === e.id && typeof e.user.locked === 'boolean' && old.locked !== e.user.locked) {
+      s = { ...s, users: { ...s.users, [e.id]: { ...old, locked: e.user.locked } } };
     }
-    s = afterAction(s, e.id, e.action, e.at || now);
+    s = afterAction(s, e.id, e.action, at);
   }
   return s;
 }
@@ -216,9 +279,13 @@ export function awayDays(s, e) {
 
 // 关注时间。X 不给日期：扫描后新出现的、在这里点的，有记录；更早的只知道在第一次扫到之前
 export function since(s, id, mine) {
-  const [on, off] = mine ? ['follow', 'unfollow'] : ['in', 'out'];
-  const e = s.events.findLast((x) => x.id === id && (x.type === on || x.type === off));
-  if (e?.type === on) return { at: e.at, exact: true };
+  if (mine) {
+    const history = followHistory(s);
+    const at = followStart(history, id);
+    return at == null ? null : { at, exact: history[id].type === 'follow' };
+  }
+  const e = s.events.findLast((x) => x.id === id && (x.type === 'in' || x.type === 'out'));
+  if (e?.type === 'in') return { at: e.at, exact: true };
   return s.met[id] ? { at: s.met[id], exact: false } : null;
 }
 
@@ -317,6 +384,7 @@ export function groupChanges(s, id, groups, selected) {
 // 不把第一次缺席和手动取消关注当作对方取消互关。
 export function watchChanges(s, now) {
   const changes = [];
+  const history = followHistory(s);
   for (const [id, since] of Object.entries(s.starred)) {
     const u = s.users[id];
     if (!u) continue;
@@ -324,7 +392,9 @@ export function watchChanges(s, now) {
     const rename = s.renames[id]?.at(-1);
     if (rename?.at >= start) changes.push({ u, at: rename.at, type: 'rename' });
     const lost = s.lost[id];
-    if (lost?.confirmed && lost.at >= start && u.iFollow) changes.push({ u, at: lost.at, type: 'lost' });
+    const followedAt = followStart(history, id);
+    if (lost?.confirmed && lost.at >= start && lost.at <= now && !s.known[id] && u.iFollow &&
+        (followedAt == null || followedAt < lost.at)) changes.push({ u, at: lost.at, type: 'lost' });
   }
   return changes.sort((a, b) => b.at - a.at);
 }

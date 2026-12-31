@@ -15,13 +15,13 @@
 
 <p><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
-<p><strong>Who followed, who left, one page a day.</strong><br>Track changes to your X connections, revisit public replies and find posts you’ve read in Chrome’s side panel.<br>Free forever. No ads or separate sign-up. Your records stay in this browser.</p>
+<p><strong>Who followed, who left, one page a day.</strong><br>Track X connections, save posts to answer later and find past reads in Chrome’s side panel.<br>Free forever. No ads or separate sign-up. Your records stay in this browser.</p>
 
-<p><a href="https://github.com/lqqk7/wanglaibu/releases/tag/v0.3.4">0.3.4 release notes</a> · <a href="#install">Install</a> · <a href="#features">Features</a> · <a href="#risk-and-disclaimer">Risk</a> · <a href="PRIVACY.md#english-version">Privacy</a> · <a href="https://github.com/lqqk7/wanglaibu/issues">Feedback</a></p>
+<p><a href="https://github.com/lqqk7/wanglaibu/releases/tag/v0.4.0">0.4.0 release notes</a> · <a href="#install">Install</a> · <a href="#features">Features</a> · <a href="#risk-and-disclaimer">Risk</a> · <a href="PRIVACY.md#english-version">Privacy</a> · <a href="https://github.com/lqqk7/wanglaibu/issues">Feedback</a></p>
 
 </div>
 
-![New followers and unfollows by day in Today](store/0.3.4/en/01-today.png)
+![Returning followers and new conversations in Today](store/0.4.0/en/01-today.png)
 
 ## Install
 
@@ -52,12 +52,40 @@ Store updates go through review and may arrive a few days after a GitHub release
 
 | Page | What it does |
 | --- | --- |
-| Today | Lists new followers and unfollows by day. Reminds you of new followers to follow back, people who haven’t followed back after 7 days, recent renames, and mutuals reaching 100 days or an anniversary (with shareable connection cards) |
+| Today | Shows your reply list, reminders, recent conversations and follower changes by day. Reminds you of new followers to follow back, people who haven’t followed back after 7 days, recent renames, and mutuals reaching 100 days or an anniversary (with shareable connection cards) |
 | People | Four lists: unfollowed me, don’t follow me, I don’t follow, mutual. Click a name to open their X profile directly, with inline Unfollow, Protect, Follow back and Details buttons on every row; plus search, verification filter, active/inactive status filter, time-since-follow filter, sorting, batch actions (auto-skipping recently active contacts) and CSV export |
 | Person | Your history with one person, previous names, a private note, follow or unfollow, skip in batch unfollows, and mutual connection card |
 | Stats | Daily posts, replies, views, net follows, qualified views, rate and 500K ETA countdown, with a summary as text or an image. Follower count chart and 16-week activity heatmap (shareable as an image), with who came and left on any day you pick. 7-day summary and monthly ledger images, plus a combined Share Image builder where you choose sections and privacy masks to export one image. People who left and came back, and how often |
 | Discover | Opens Picks. Switch to Hot, Ideas or History from this tab. Hot tracks posts you have seen and estimates whether they are still rising. Can read an X list you choose, rank posts above their author’s usual views (“Above usual”), and show only posts you have not replied to. Off by default, and not a ranking of all of X |
 | Settings | Change language at the top. Expand Semantic history search, X pages, Connections and scans, Data and backups or About to manage features including Chinese text for X Analytics, a follow button on home timeline posts, post pages and replies (Follow, Follow back, Following or Mutual, plus local notes, past unfollows and previous names, off by default), Save post media (per-media Save buttons for X original photos/GIFs/videos, one-click ZIP batch download for multi-media posts via optional downloads permission, plus yt-dlp copy for external video links, off by default), Sleep mode, reply context on Notifications (shows which post each reply answers, off by default), skip list, scan and batch cooldowns, backup and restore, clear local data |
+
+### 0.4.0 · Reply list, recent activity and post comparison
+
+Use Today to keep track of posts you want to answer and catch up on public replies. Open Discover to organize saved posts, compare two sources and find past reads from a few clues. The screenshots show the packaged extension with sample data.
+
+| Reply list | Possible missed replies |
+| --- | --- |
+| ![Save a single post and set a reminder](store/0.4.0/en/02-reply.png) | ![Check public replies you may have missed in the last seven days](store/0.4.0/en/06-missed.png) |
+| **Clean timeline** | **Daily summary** |
+| ![Pause filtering and see today's matches](store/0.4.0/en/03-clean.png) | ![An exported Clean timeline summary](store/0.4.0/en/08-clean-report.png) |
+| **Topics and notes** | **Compare posts** |
+| ![Organize saved posts and notes by topic](store/0.4.0/en/07-ideas.png) | ![Compare two posts and copy both links and notes](store/0.4.0/en/04-compare.png) |
+
+[See a search by memory](store/0.4.0/en/05-history.png) · [All English screenshots](store/0.4.0/en) · [简体中文截图](store/0.4.0/zh)
+
+| Task | Where to start |
+| --- | --- |
+| Save a post to answer | In Today → Reply list, enable Show Reply later on X. Each click saves one post, even with History off. Pick an hour from now, 20:00 tonight or 09:00 tomorrow. Due items appear in the panel even if you decline optional browser notifications. |
+| Check for missed replies | With recording on in Discover → Hot, Possible shows direct replies to you from the last seven days with no direct answer found here. Replying to the same author on another post does not count. Dismiss an item, undo, mark it as replied or reopen it. The list only uses local public exchanges. It never fetches past replies or sends an answer. |
+| Catch up with people | Today shows returning followers, starred contacts who came back, active contacts who stopped following you, and new conversations in the last seven days. Open a person to see the history. Active contacts need three direct replies across at least two days in the last 30 days, including a reply from them. New contacts must be first listed in the last seven days with at least two replies each way. |
+| Filter short invitations | Turn on Clean timeline in Discover → Picks or Settings → X pages. Preview a sample, or select a phrase on Home or a public post page to add a rule. Filtering only runs on Home. Pause for 30 minutes or resume early. Expand today's counts to copy or download an image. |
+| Organize reading | Discover → Ideas combines locally saved posts with ideas. Group by topic, take notes, find similar posts, compare two sources and copy their links with your notes. Links still work as shortcuts when local text expires. Select “Include preferences and ideas” when backing up to export topics and notes. |
+
+Counts are per account and local day. Posts and collapsed rows count after 0.65 seconds of continuous visibility on Home. The same original counts once across tabs. Ads and paused periods are excluded. The image contains the date and totals only.
+
+Clean timeline supports custom phrases and hashtags and checks reposts against the original text and author. This release also fixes a font warning during background scans. Clean timeline recognizes short invites with punctuation or emoji. By memory keeps individual Chinese characters entered as separate clues and ranks literal matches and complete sets of clues first. History and Find similar in Ideas share the optional BGE download. Word matching works without it.
+
+Follow-back deadlines use the start of the current follow or the first confirmed observation of it. Unfollow protection is stored separately from the rolling 5,000 events. Lost timestamps from older builds cannot be recovered. Uncertain records are handled conservatively.
 
 ### 0.3.4 · Clean timeline, Last conversation and By memory
 
@@ -75,7 +103,7 @@ Collapse follow-for-follow invitations on Home, revisit a public exchange or fin
 | Remember the last exchange with someone | Settings → X pages → Last conversation | On Home or a post page, choose Last exchange or Last reply under the author. See up to three locally recorded posts connected by direct replies, in order, with original links. One-way replies are labeled separately. No entry appears without a record. |
 | Find a post without the exact words | Discover → History → By memory | Try a few words in any order or include an exact @handle. Filter by date, type, Saved or Later. Click Find or press Enter. Literal matches come first. Partial matches and similar topics appear under Possibly related. |
 
-**Local development version 0.3.5** also checks reposts on Home using the original text and author. Go to Settings → X pages → Clean timeline → Customize rules to add a whole phrase or hashtag. Select × to remove a rule or ＋ to restore a default. Rules are saved per account and included in backups. Greetings or built-in hashtags alone do not trigger filtering. For example, “Join my team” matches “Join my team!” but leaves “Do not join my team” visible.
+**Custom rules.** Clean timeline checks reposts on Home using the original text and author. Go to Settings → X pages → Clean timeline → Customize rules to add a whole phrase or hashtag. Select × to remove a rule or ＋ to restore a default. Rules are saved per account and included in backups. Greetings or built-in hashtags alone do not trigger filtering. For example, “Join my team” matches “Join my team!” but leaves “Do not join my team” visible.
 
 All three features are free. Clean timeline works without recording. Collapsed posts accrue no History viewing time until expanded. Hot records loaded posts separately. Enable recording in Discover → Hot to collect new public exchanges. Only locally recorded replies are available. After 30 days from publication, or when the text is missing, only available times and links remain. The extension does not fetch conversation history or read direct messages.
 
@@ -104,7 +132,7 @@ When X omitted the profile link, the side panel could show a numeric account ID 
 - Select multiple groups in Details, or create, rename and delete groups. Enable group labels to see groups and notes under names on X profiles, Home and Lists.
 - Choose Discover to open Picks, or use the shortcut in Today. With Hot recording on, Picks selects up to ten posts loaded for your current account from Home, Search, lists, profiles and post pages. Choose 24 hours, 3 days or 7 days and a topic or your own keywords. Under “Find more posts”, review a search before opening X or save multiple X lists by topic. Refresh after browsing.
 - Local rules look for firsthand experiences, practical steps, observations and specific questions. Similar posts are grouped. Engagement requests can be found under Hidden and restored. Mark posts useful, choose to see less or reset your feedback. Short posts, media and irony may be misread. Your X timeline and Hot rankings stay unchanged.
-- Select “Find ideas” for editable prompts to test something, tell a story or consider another angle. Follow the links to the original posts and any related questions. Search Ideas, copy an outline, mark it written, add a published post link or delete it. Prompts use local templates. No model download or cloud generation is needed.
+- Select “Save idea” for editable prompts to test something, tell a story or consider another angle. Follow the links to the original posts and any related questions. Search Ideas, copy an outline, mark it written, add a published post link or delete it. Prompts use local templates. No model download or cloud generation is needed.
 - Topics, lists, feedback and ideas are saved separately per account. To migrate them, select “Include topics, feedback and idea notes in the backup” in Settings before exporting. Keep backups private.
 
 ### GIF saving fix in 0.2.7
@@ -253,11 +281,17 @@ npm run e2e           # end-to-end tests
 npm run e2e:release   # identity, scans, diagnostics, media and search without a model
 npm run pack          # creates dist/wanglaibu-<version>.zip
 COMMENTS_ONLY=1 npm run e2e       # verify search and drafts with no BGE files or download requests
-COMMENTS_ONLY=models npm run e2e  # offline History test with real BGE from the local evaluation cache
+COMMENTS_ONLY=models npm run e2e  # offline History and Ideas tests with real BGE from the local evaluation cache
+# The browser tests require playwright-core and Chrome for Testing. Set PLAYWRIGHT_CORE, CHROME and CHROME_PATH as needed.
+node --test --test-concurrency=1 test/*.browser.mjs test/last-chat-browser.mjs
+# Use unpacked extension directories to test an in-place upgrade and an old backup in an isolated profile
+WLB_PREVIOUS_UNPACKED=/path/to/0.3.4 WLB_UNPACKED=/path/to/0.4.0 node test/upgrade-from-034.mjs
+# Generate both languages from the unpacked release using sample data in a temporary directory
+WLB_UNPACKED=/path/to/0.4.0 PROJECT_HYGIENE_TMP=/path/to/scratch node tools/store-040.mjs
 node tools/store.mjs  # generates earlier store images in both languages
 ```
 
-View the 0.3.4 screenshots in [English](store/0.3.4/en) or [Simplified Chinese](store/0.3.4/zh).
+Both [0.4.0](store/0.4.0) and [0.3.4](store/0.3.4) include English and Simplified Chinese screenshots.
 
 | Path | Contents |
 | --- | --- |

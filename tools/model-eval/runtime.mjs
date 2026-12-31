@@ -19,12 +19,15 @@ export function installRuntime(dir = resolve(here, '../../src/models')) {
   mkdirSync(vendor, { recursive: true });
   const names = [];
   for (const [file, hash] of Object.entries(files)) {
-    const src = join(evalTools, 'node_modules', file);
+    const name = file.endsWith('/LICENSE') ? 'tokenizers-LICENSE.txt' : basename(file);
+    const dest = join(vendor, name);
+    // 清理开发依赖后仍可复用已校验的运行时。两种来源都须逐文件匹配锁定摘要。
+    const installed = join(evalTools, 'node_modules', file);
+    const src = existsSync(installed) ? installed : dest;
     if (!existsSync(src)) throw Error('请先在 ' + evalTools + ' 执行 npm ci --ignore-scripts');
     const bytes = readFileSync(src);
     if (createHash('sha256').update(bytes).digest('hex') !== hash) throw Error('运行时校验失败 ' + file);
-    const name = file.endsWith('/LICENSE') ? 'tokenizers-LICENSE.txt' : basename(file);
-    writeFileSync(join(vendor, name), bytes);
+    if (src !== dest) writeFileSync(dest, bytes);
     names.push('vendor/' + name);
   }
   return names;

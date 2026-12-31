@@ -2,6 +2,8 @@ import { installDiagnostics } from './lib/diagnostics.js';
 import { installBackgroundTasks } from './lib/background-tasks.js';
 import { installBackgroundScan } from './lib/background-scan.js';
 import { installTrail } from './lib/trail.js';
+import { installCleanFeed } from './lib/clean-stats.js';
+import { installReplyReminders } from './lib/reply-reminders.js';
 import { bond } from './lib/social-data.js';
 import { savePosts, prune, getKV, repliesFrom, sentReplies, repliesSince, chatRecords } from './lib/db.js';
 import { chatId } from './lib/last-chat.js';
@@ -130,7 +132,9 @@ async function saveGenerated(list, zipName, saveAs, dir) {
   }
 }
 
-installTrail();
+installCleanFeed();
+const updateTrail = installTrail();
+installReplyReminders(updateTrail);
 
 async function postcardImage(url) {
   const { consent, postcardBtn } = await chrome.storage.local.get(['consent', 'postcardBtn']);
@@ -199,7 +203,16 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type === 'posts' && Array.isArray(msg.posts)) {
     (async () => {
       const { consent, capture } = await chrome.storage.local.get(['consent', 'capture']);
-      if (consent && capture) await savePosts(msg.posts.slice(0, 200));
+      if (!consent || !capture) return;
+      const rows = msg.posts.slice(0, 200);
+      await savePosts(rows);
+      const viewers = new Set(rows.filter(p => chatId(p.viewerId) && p.replyTo && p.uid !== p.replyTo &&
+        (p.uid === p.viewerId || p.replyTo === p.viewerId)).map(p => p.viewerId));
+      for (const viewer of viewers) {
+        const sent = rows.filter(p => p.uid === viewer && p.viewerId === viewer && p.replyToPost);
+        if (sent.length) await updateTrail({ viewer, action: 'archive', rows: sent });
+        chrome.runtime.sendMessage({ type: 'replyActivity', viewer }).catch(() => {});
+      }
     })().catch(console.error).finally(() => reply(true));
     return true;
   }

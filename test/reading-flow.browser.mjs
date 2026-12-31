@@ -20,6 +20,59 @@ const shot = async (p, name) => {
   mkdirSync(process.env.SHOTS, { recursive: true });
   await p.screenshot({ path: process.env.SHOTS + '/' + name + '.png' });
 };
+
+// 独立实例只模拟模型接口。验证未安装、已安装、失败和关闭时仍有在途结果，不下载真实权重。
+async function compareModel(panel) {
+  const result = await panel.evaluate(async () => {
+    const { initIdeaCompare } = await import('./lib/ideas-compare.js');
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = host.attachShadow({ mode: 'closed' });
+    const el = (tag, props = {}, ...kids) => {
+      const n = Object.assign(document.createElement(tag), props);
+      n.append(...kids.filter(k => k != null));
+      return n;
+    };
+    root.append(el('div', { id: 'ideaEditor' }));
+    const calls = [];
+    const searchTools = { available: false, async searchHistory({ viewer, posts }) {
+      calls.push([viewer, posts.map(p => p.id)]);
+      return [{ id: '3', score: .9 }];
+    } };
+    const compare = initIdeaCompare({ $: id => root.getElementById(id), el, t: zh => zh,
+      btn: (textContent, className, onclick) => el('button', { textContent, className, onclick }),
+      link: (_, text) => text, postHref: id => id, searchTools });
+    const rows = ['产品定价', '商店定价', '收费策略'].map((title, i) => ({ id: String(i + 1), idea: { title } }));
+    const open = () => compare.show(rows[0], rows, '1');
+    const texts = () => root.querySelector('#ideaCandidates').textContent;
+    await open();
+    const offline = texts();
+    compare.close();
+    searchTools.available = true;
+    await open();
+    const semantic = texts();
+    compare.close();
+    searchTools.searchHistory = async () => { throw Error('model unavailable'); };
+    await open();
+    const fallback = texts();
+    compare.close();
+    let signal, finish;
+    searchTools.searchHistory = opts => new Promise(resolve => { signal = opts.signal; finish = resolve; });
+    const pending = open();
+    compare.close();
+    finish([{ id: '3', score: .9 }]);
+    await pending;
+    const cleared = signal.aborted && !root.querySelector('dialog').open && !root.querySelector('dialog').textContent;
+    host.remove();
+    return { calls, offline, semantic, fallback, cleared };
+  });
+  assert.deepEqual(result.calls, [['1', ['2', '3']]]);
+  assert.match(result.offline, /商店定价/);
+  assert.doesNotMatch(result.offline, /收费策略/);
+  assert.match(result.semantic, /语义相近.*收费策略/);
+  assert.equal(result.fallback, result.offline);
+  assert.equal(result.cleared, true);
+  console.log('PASS 可选 BGE 接口模拟：按需比对、仅传候选、失败保留文字结果、关闭后丢弃迟到响应');
+}
 const me = user(1, { handle: 'visitor' }), lin = user(2, { handle: 'lin_write', name: '小林的开发日记' });
 const people = [user(3, { handle: 'hello', name: '清风' }), lin, user(4, { handle: 'bean', name: '阿豆' })];
 const texts = ['互关互赞，有关必回！', '周末试了个新办法，先把定价页上的三个套餐换成两个。今天才发现，有人在意的是能不能买断。', '互关一千人，半年后能叫上名字的只有三个。'];
@@ -137,24 +190,128 @@ try {
   await panel.locator('#trailSearch').press('Enter');
   await wait('#trailList .hot');
   assert.equal(await panel.locator('#trailList .hot').count(), 1);
-  assert.match(await panel.locator('#trailList .trailReason').innerText(), /定价.*买断/);
+  assert.equal(await panel.locator('#trailList .trailReason[data-match=all]').innerText(), '全部线索命中 · 定价、买断');
+  assert.match(await panel.locator('#trailList .hot p').innerText(), /定价.*买断/);
   assert.equal(await panel.locator('#trailList .hot a').first().getAttribute('href'), 'https://x.com/lin_write/status/101');
+  // 只在临时浏览器上下文中记录写入内容，测试不触碰用户的系统剪贴板。
+  await panel.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text; } } });
+  });
+  const saveIdea = async (folder, title, note) => {
+    await panel.locator('#ideaFolder').fill(folder);
+    await panel.locator('#ideaTitle').fill(title);
+    await panel.locator('#ideaNote').fill(note);
+    await click('#ideaSave');
+    await panel.locator('#ideaEditor').waitFor({ state: 'hidden' });
+  };
+  const one = '#ideaList [data-id="101"]', two = '#ideaList [data-id="201"]';
+  await panel.locator('#trailList').getByRole('button', { name: '记灵感' }).click();
+  await wait('#ideaEditor');
+  assert.equal(await panel.locator('#ideaNote').inputValue(), '');
+  await panel.locator('#ideaNote').fill('自己的想法');
+  await click('#ideaAngles button:first-child');
+  await click('#ideaAngles button:first-child');
+  assert.equal(await panel.locator('#ideaNote').inputValue(), '自己的想法');
+  await saveIdea('独立开发', '定价页该留几个套餐？', '先问清楚用户需要买断的原因。');
+  assert.equal(await panel.locator('#trailSearch').inputValue(), '定价 买断');
+  assert.equal(await panel.locator('#trailList .hot').count(), 1);
+  const saved = await setting('reading_1');
+  assert.equal(saved.ideas[0].folder, '独立开发');
+  assert.doesNotMatch(JSON.stringify(saved), /周末试了个新办法|lin_write/);
+  // 另外一个账号同名专题的私密笔记、普通足迹不能混入本机收藏。
+  await panel.evaluate(async () => {
+    const key = 'wlbTrail:1';
+    const data = (await chrome.storage.local.get(key))[key];
+    data.items.push({ id: '201', handle: 'indie', name: '独立开发日记', seenAt: Date.now(), saved: true, text: '定价实验：按月订阅比按年订阅更适合季节性需求。' });
+    await chrome.storage.local.set({ [key]: data, reading_2: { ideas: [{ id: '201', at: Date.now(), title: '别的账号', note: '私密笔记', folder: '独立开发' }] } });
+  });
+  await click('[data-target=ideas]');
+  await wait(one + ' .ideaEdit');
+  assert.equal(await panel.locator('#ideaList .hot').count(), 2);
+  assert.doesNotMatch(await panel.locator('#ideaList').innerText(), /私密笔记|别的账号/);
+  await click(two + ' .ideaCollect');
+  assert.equal(await panel.locator('#ideaFolders option').first().getAttribute('value'), '独立开发');
+  await saveIdea('定价实验', '季节性产品的定价', '把按月和按年放在一起比较。');
+  assert.equal(await panel.locator(two).count(), 1);
+  await panel.locator('#ideaFolderFilter').selectOption('独立开发');
+  assert.equal(await panel.locator('#ideaList .hot').count(), 1);
+  await click(one + ' .ideaCopyNotes');
+  await panel.waitForFunction(() => !!window.copied);
+  const firstCopy = 'https://x.com/i/status/101\n先问清楚用户需要买断的原因。';
+  assert.equal(await panel.evaluate(() => window.copied), firstCopy);
+  await click(one + ' .ideaSimilar');
+  await wait('#ideaCandidates .ideaCandidate');
+  assert.match(await panel.locator('#ideaCandidates').innerText(), /定价/);
+  await click('#ideaCandidates .ideaCandidate');
+  assert.equal(await panel.locator('.ideaSide').count(), 2);
+  assert.match(await panel.locator('.ideaPair').innerText(), /lin_write[\s\S]*周末试了[\s\S]*买断的原因[\s\S]*indie[\s\S]*定价实验[\s\S]*放在一起比较/);
+  await click('#ideaCompare .solid');
+  await panel.waitForFunction(() => window.copied.includes('/201'));
+  assert.equal(await panel.evaluate(() => window.copied), firstCopy + '\n\nhttps://x.com/i/status/201\n把按月和按年放在一起比较。');
+  await panel.keyboard.press('Escape');
+  await panel.locator('#ideaFolderFilter').selectOption('');
+  await panel.locator('#ideaFilter').selectOption('saved');
+  assert.equal(await panel.locator('#ideaList .hot').count(), 1);
+  assert.equal(await panel.locator(two).count(), 1);
+  await panel.locator('#ideaFilter').selectOption('');
+  console.log('PASS 凭记忆找后直接记灵感，原查询保留；收藏去重、专题筛选、跨专题对照与复制原帖链接和笔记');
+  await compareModel(panel);
+  await click('[data-target=read]');
+  await click('#readList [data-id="101"] .readIdea');
+  assert.equal(await panel.locator('#ideaFolder').inputValue(), '独立开发');
+  assert.equal(await panel.locator('#ideaNote').inputValue(), '先问清楚用户需要买断的原因。');
+  await saveIdea('独立开发', '定价页留几个套餐？', '先问清楚用户需要买断的原因。');
+  assert.equal((await setting('reading_1')).ideas.length, 2);
   for (const [lang, theme, width] of [['zh','light',360], ['zh','dark',320], ['en','light',300], ['en','dark',400]]) {
     await panel.setViewportSize({ width, height: 760 });
     await panel.emulateMedia({ colorScheme: theme });
     await panel.evaluate(lang => chrome.storage.local.set({ lang }), lang);
     await panel.waitForFunction(lang => document.documentElement.lang.startsWith(lang), lang);
+    await click('[data-target=ideas]');
+    await wait(one + ' .ideaSimilar');
+    assert.equal(await panel.locator(one + ' .ideaSimilar').innerText(), lang === 'en' ? 'Find similar' : '找相似');
+    await shot(panel, '专题灵感-' + lang + '-' + width);
+    await click(one + ' .ideaSimilar');
+    await panel.locator('#ideaOther').selectOption('201');
+    await wait('.ideaSide + .ideaSide');
+    assert.ok(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+      document.querySelector('#ideaCompare').scrollWidth <= document.querySelector('#ideaCompare').clientWidth), lang + ' 对照 ' + width);
+    await shot(panel, '观点对照-' + lang + '-' + width);
+    await panel.keyboard.press('Escape');
+    await click('[data-target=trail]');
     await click('#trailMemory');
     await panel.locator('#trailSearch').fill('定价 买断');
     await click('#trailFind');
-    await wait('#trailList .hot');
+    await wait('#trailList .trailReason[data-match=all]');
+    assert.equal(await panel.locator('#trailList .hot').count(), 2);
+    assert.equal(await panel.locator('#trailList .hot a').first().getAttribute('href'), 'https://x.com/lin_write/status/101');
     assert.ok(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth), lang + ' ' + width);
     await panel.evaluate(() => scrollTo(0, 0));
     await shot(panel, '文字线索-' + lang + '-' + width);
   }
+  await click('[data-target=ideas]');
+  await click(one + ' .ideaSimilar');
+  await panel.locator('#ideaOther').selectOption('201');
+  await panel.evaluate(() => chrome.storage.local.remove('wlbTrail:1'));
+  await panel.locator('#ideaCompare').waitFor({ state: 'hidden' });
+  assert.doesNotMatch(await panel.locator('#ideaList').innerText(), /季节性需求/);
+  assert.match(await panel.locator(two).innerText(), /放在一起比较/);
+  await click(two + ' .ideaEdit');
+  await panel.evaluate(() => chrome.storage.local.set({ wlbViewerId: '2' }));
+  await panel.locator('#ideaEditor').waitFor({ state: 'hidden' });
+  assert.equal(await panel.locator('#ideaNote').inputValue(), '');
+  assert.equal(await panel.locator('#ideaList').textContent(), '');
+  assert.equal(await panel.locator('#ideaFolders').textContent(), '');
+  await panel.evaluate(() => chrome.storage.local.set({ wlbViewerId: '1' }));
+  await click('[data-target=ideas]');
+  await click(two + ' .ideaEdit');
   await panel.evaluate(() => chrome.storage.local.clear());
   await wait('#agree');
   assert.equal(await panel.locator('#trail').innerText(), '');
+  assert.equal(await panel.locator('#ideaEditor').isVisible(), false);
+  assert.equal(await panel.locator('#ideaList').textContent(), '');
+  assert.equal(await panel.locator('#ideaNote').inputValue(), '');
+  assert.equal(await panel.locator('#ideaFolder').inputValue(), '');
   await x.locator('[data-wlb-clean],[data-wlb-last-chat]').first().waitFor({ state: 'detached' });
   assert.equal(requests, 1);
   assert.deepEqual(unexpected, []);

@@ -6,6 +6,7 @@
   const MIN_TIME = 650;
   const HIGHLIGHT = 'wlb-keywords';
   let viewer, active = false, en = false, dim = false, words = [];
+  let recording = false, showLater = false, capture = false;
   let frame, timeout, positionTimer, syncSeq = 0, pagePath = '', resume, moved = false;
   let history = new Map();
   const mounted = new Map();
@@ -105,8 +106,9 @@
     scheduleViews();
   });
   function read(art, post) {
-    const name = art.querySelector('[data-testid="User-Name"] a')?.innerText.trim().slice(0, 100) || '';
-    const body = art.querySelector('[data-testid="tweetText"],[data-testid="twitterArticleReadView"]');
+    const own = selector => [...art.querySelectorAll(selector)].find(n => owner(n) === art);
+    const name = own('[data-testid="User-Name"] a')?.innerText.trim().slice(0, 100) || '';
+    const body = own('[data-testid="tweetText"],[data-testid="twitterArticleReadView"]');
     const text = body?.innerText || '';
     const types = [];
     if (art.querySelector('[data-testid="tweetPhoto"] img[src*="/media/"]')) types.push('photo');
@@ -133,9 +135,11 @@
       b.addEventListener('click', async (event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (!event.isTrusted || b.disabled || identity(art)?.id !== post.id) return;
+        if (!event.isTrusted || !showLater || b.disabled || identity(art)?.id !== post.id ||
+            viewer !== account() || /^\/(?:messages|i\/chat)(?:\/|$)/.test(location.pathname)) return;
         b.disabled = true;
-        const result = await send('later', { id: post.id, post: read(art, post), value: !history.get(post.id)?.later });
+        const value = !history.get(post.id)?.later;
+        const result = await send('later', { id: post.id, post: value ? read(art, post) : undefined, value });
         b.disabled = false;
         if (!result?.ok) {
           b.dataset.error = '';
@@ -203,7 +207,7 @@
   }
   function recordPosition() {
     const root = status(location.pathname);
-    if (!root || !active || document.hidden || !history.has(root.id)) return;
+    if (!root || !active || !recording || document.hidden || !history.has(root.id)) return;
     // X 的长串回复会回收已滚出屏幕的节点。记住所读帖子 ID 和帖内相对位置。
     for (const [art, item] of mounted) {
       const rect = art.getBoundingClientRect();
@@ -259,11 +263,13 @@
         if (!mounted.has(art)) mounted.set(art, { ...post, repeat: history.has(post.id), since: 0, read: false });
         const item = mounted.get(art);
         art.toggleAttribute('data-wlb-seen', dim && !root && !art.hasAttribute('data-wlb-folded') && item.repeat && history.has(post.id));
-        laterButton(art, post);
-        if (root && post.id === root.id) offerResume(root, art);
+        if (showLater) laterButton(art, post);
+        if (recording && root && post.id === root.id) offerResume(root, art);
       }
       highlight();
     }
+    // 单独开启稍后再回时，仅挂载按钮。用户点击之前既不读取正文，也不记录停留或阅读进度。
+    if (!recording) return;
     const rows = [];
     const now = performance.now();
     let delay = Infinity;
@@ -293,6 +299,7 @@
   }
   function repaint() { dirty = true; schedule(); }
   function scroll() {
+    if (!recording) return;
     schedule();
     clearTimeout(positionTimer);
     if (status(location.pathname)) positionTimer = setTimeout(recordPosition, 850);
@@ -322,10 +329,15 @@
     history.clear();
   }
   function load(data) {
-    if (!data?.enabled) return stop();
-    dim = !!data.dim;
-    words = (data.keywords || '').split(/[,，\n]/).map((s) => s.trim()).filter(Boolean).sort((a, b) => b.length - a.length);
-    history = new Map((data.items || []).filter((p) => p.saved || p.later || Date.now() - p.seenAt < 30 * 864e5).map((p) => [p.id, p]));
+    const track = !!(capture && data?.enabled);
+    const later = data?.laterButton ?? track;
+    if (!track && !later) return stop();
+    if (recording !== track || showLater !== later) clearPage();
+    recording = track;
+    showLater = later;
+    dim = recording && !!data.dim;
+    words = recording ? (data.keywords || '').split(/[,，\n]/).map((s) => s.trim()).filter(Boolean).sort((a, b) => b.length - a.length) : [];
+    history = new Map((data.items || []).filter((p) => p.later || (recording && (p.saved || Date.now() - p.seenAt < 30 * 864e5))).map((p) => [p.id, p]));
     if (resume && !history.get(resume.dataset.wlbResume)?.position) resume.remove();
     if (active) repaint();
     else start();
@@ -333,21 +345,22 @@
   async function sync() {
     if (!chrome.runtime?.id) return stop();
     const seq = ++syncSeq;
-    const state = await chrome.storage.local.get(['consent', 'capture', 'lang']);
+    const state = await chrome.storage.local.get(['consent', 'capture', 'lang', 'wlbViewerId']);
     if (seq !== syncSeq) return;
-    if (!state.consent || !state.capture) return stop();
+    if (!state.consent) return stop();
+    capture = !!state.capture;
     const id = account();
     if (viewer !== id) stop();
     viewer = id;
-    if (!/^\d{1,25}$/.test(id)) return stop();
+    if (!/^\d{1,25}$/.test(id) || (state.wlbViewerId && state.wlbViewerId !== id)) return stop();
     en = state.lang === 'en' || (state.lang !== 'zh' && !/^zh\b/i.test(chrome.i18n.getUILanguage()));
     const key = 'wlbTrail:' + viewer;
     const saved = await chrome.storage.local.get(key);
-    if (seq === syncSeq) load(saved[key]);
+    if (seq === syncSeq && account() === id) load(saved[key]);
   }
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes.consent && !changes.consent.newValue) resetViews();
+    if (changes.consent && !changes.consent.newValue) { resetViews(); stop(); }
     const local = changes['wlbTrail:' + viewer];
     if (changes.consent || changes.capture || changes.lang || changes.wlbViewerId || (local && !active)) sync();
     else if (local) load(local.newValue);

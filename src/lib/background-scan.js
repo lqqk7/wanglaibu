@@ -43,7 +43,9 @@ async function notify(job) {
   if (job.taskId) return;
   const done = job.phase === 'complete';
   if (!await chrome.permissions.contains({ permissions: ['notifications'] })) return;
-  const en = pickLang((await store.get('lang')).lang, chrome.i18n.getUILanguage()) === 'en';
+  const { lang, wlbTaskNotifications } = await store.get(['lang', 'wlbTaskNotifications']);
+  if (wlbTaskNotifications === false) return;
+  const en = pickLang(lang, chrome.i18n.getUILanguage()) === 'en';
   await chrome.notifications.create(key(job.viewerId), {
     type: 'basic', iconUrl: chrome.runtime.getURL('icons/128.png'), title: en ? 'Wanglaibu' : '往来簿',
     message: done && job.quick ? (en ? 'Quick scan complete. Open the roster for results.' : '快速扫描已完成，打开往来簿查看结果。')

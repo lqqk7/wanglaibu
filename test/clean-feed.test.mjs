@@ -68,3 +68,17 @@ test('规则去重、校验长度，拒绝任意正则、网址、脚本和非�
   assert.equal(clean({ added: Array.from({ length: limit + 5 }, (_, i) => '测试' + i) }).added.length, limit);
   assert.deepEqual(clean(null), { added: [], removed: [] });
 });
+
+test('互关的必回后缀和装饰表情不影响匹配，问句、转述及否定仍放行', () => {
+  for (const s of ['互关必回！', '互关，必回关。', '求互粉必回', '互关互赞，必回！', '互关互赞🔥',
+    '早安！蓝V互关👇', '互关互赞👍🏻', '互關互讚，必回關！', '週末早安，互關互讚💙'])
+    assert.equal(reason(s), 'mutual', s);
+  for (const s of ['必回', '必回关！', '我不互关必回', '互关必回？', '我说，互关必回', '互关，必回这事不现实',
+    '有人说互关必回。', '“互关必回”', '互关必回❓', '互关🚫', '早安🔥', '互关🔥这不可能', '我喜欢互赞👍🏻', '来交个朋友，必回'])
+    assert.equal(reason(s), '', s);
+  const match = globalThis.wlbInvites.compile({ added: ['来组个队'], removed: ['互关'] });
+  assert.equal(match('互关必回！'), '');
+  assert.equal(match('早安！来组个队👋🏻'), 'custom');
+  assert.equal(match('来组个队🔥'), 'custom');
+  assert.equal(match('来组个队🔥下午三点'), '');
+});

@@ -1,0 +1,41 @@
+/* 今日的待回入口与「值得读」保持同一边距。展开后才显示列表和可选设置。 */
+#replyInbox { margin: 9px var(--gutter) 12px; border: 1px solid var(--rule); border-radius: 11px; background: var(--sheet); overflow: clip; }
+#replyInbox button:focus-visible { outline-offset: -3px; }
+#replyInbox .inboxToggle { display: flex; justify-content: start; width: 100%; border: 0; gap: 8px; padding: 11px 12px; min-height: 45px; white-space: normal; }
+.inboxToggle .glyph { color: var(--in); width: 19px; height: 19px; }
+.inboxToggle strong { font-weight: 600; white-space: nowrap; }
+.inboxToggle span { color: var(--in); margin-left: auto; font-size: 13px; }
+.inboxToggle::after { content: ""; display: block; width: 6px; height: 6px; margin-right: 2px; border: solid var(--in); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px); }
+.inboxToggle[aria-expanded=true]::after { transform: rotate(225deg) translate(-1px, -1px); }
+#replyBody { padding: 0 12px 11px; }
+.inboxTabs { display: flex; gap: 3px; border-radius: 10px; padding: 3px; background: var(--bg); }
+.inboxTabs button { flex: 1 1 auto; min-width: 0; min-height: 34px; gap: 5px; flex-wrap: wrap; padding: 4px 5px; background: transparent; border: 0; border-radius: 8px; font-size: 13px; font-weight: 550; color: var(--dim); }
+.inboxTabs button span { font-size: 12px; }
+.inboxTabs [aria-pressed=true] { background: var(--sheet); color: var(--in); box-shadow: 0 1px 3px #10131a19; font-weight: 700; }
+.inboxHint, .inboxStatus { margin-top: 9px; color: var(--dim); font-size: 13px; }
+.inboxStatus { color: var(--in); }
+.inboxHint button, .inboxStatus button, #replyBody > button { background: none; border: 0; border-radius: 4px; padding: 0 4px; color: var(--in); min-height: 28px; font-size: 13px; }
+.inboxList li { padding: 12px 0; }
+.inboxList li + li { border-top: 1px solid var(--rule); }
+.inboxBy { display: flex; align-items: baseline; justify-content: space-between; gap: 3px 8px; flex-wrap: wrap; }
+.inboxBy a { min-width: 0; overflow-wrap: anywhere; text-decoration: none; }
+.inboxBy strong { color: var(--name); }
+.inboxBy a span, .inboxBy small { color: var(--dim); font-size: 12px; }
+.inboxExcerpt { font-size: 14px; margin-top: 4px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: pre-line; }
+.inboxTime, #replyInbox .inboxDue { font-size: 13px; color: var(--fans); font-weight: 600; }
+.inboxTime { margin-top: 5px; color: var(--in); }
+.inboxActions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.inboxActions :is(button, select, a) { padding: 3px 9px; min-height: 32px; border-radius: 8px; font-size: 13px; font-weight: 550; }
+.inboxActions select { max-width: 6.7em; padding: 0 3px; cursor: pointer; }
+.inboxActions a { display: inline-flex; align-items: center; text-decoration: none; color: var(--on); background: var(--in); }
+.inboxActions a:hover, .inboxBy a:hover { text-decoration: underline; }
+.inboxPrefs { display: grid; gap: 3px; padding-top: 9px; border-top: 1px solid var(--rule); margin-top: 6px; }
+.inboxPrefs label { display: flex; min-height: 30px; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; }
+.inboxPrefs input { width: 16px; height: 16px; margin: 0; flex: none; }
+.inboxPrefs:first-child { border-top: 0; margin-top: 0; padding: 0 0 12px; }
+@media (max-width: 355px) {
+  #replyBody { padding-inline: 9px; }
+  .inboxTabs button { gap: 3px; padding-inline: 3px; }
+  .inboxActions :is(a, button) { padding-inline: 6px; }
+  .inboxActions { gap: 4px; }
+}
